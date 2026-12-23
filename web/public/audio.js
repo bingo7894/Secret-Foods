@@ -1,0 +1,143 @@
+// Everything you hear is synthesised: no audio files.
+let ctx = null, muted = false, bus = null, music = null, verb = null, hiss = null, tense = null, white = null;
+const now = () => ctx.currentTime;
+
+/** One enveloped oscillator. `to` slides the pitch. */
+function osc(f, t, dur, vol, { type = 'sine', to = f, attack = 0.004, out = bus, wet = 0 } = {}) {
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(f, t);
+  o.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + dur);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(out);
+  if (wet) { const w = ctx.createGain(); w.gain.value = wet; g.connect(w).connect(verb); }
+  o.start(t);
+  o.stop(t + dur + 0.05);
+}
+/** Filtered noise burst. */
+function air(t, dur, vol, { f = 1200, to = f, q = 0.8, type = 'bandpass', attack = 0.005, out = bus, wet = 0 } = {}) {
+  const s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = ctx.createGain();
+  s.buffer = white;
+  b.type = type;
+  b.Q.value = q;
+  b.frequency.setValueAtTime(f, t);
+  b.frequency.exponentialRampToValueAtTime(to, t + dur);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(vol, t + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(b).connect(g).connect(out);
+  if (wet) { const w = ctx.createGain(); w.gain.value = wet; g.connect(w).connect(verb); }
+  s.start(t, Math.random());
+  s.stop(t + dur + 0.05);
+}
+const notes = (list, gap, dur, vol, o) => list.forEach((f, i) => osc(f, now() + i * gap, dur, vol, o));
+
+const SFX = {
+  // Cast-iron pan: a thump, a slap, and partials that do not line up like a musical note.
+  bonk() {
+    const t = now();
+    osc(170, t, 0.2, 0.9, { to: 48 });
+    air(t, 0.05, 0.7, { f: 2600, q: 0.5 });
+    [[523, 0.34, 0.85], [1217, 0.22, 0.6], [1949, 0.13, 0.42], [3083, 0.08, 0.3]].forEach(([f, v, d]) => osc(f, t, d, v, { to: f * 0.985, wet: 0.5 }));
+  },
+  chop() { const t = now(); for (const d of [0, 0.09, 0.17]) { air(t + d, 0.045, 0.5, { f: 3200, to: 900 }); osc(210, t + d, 0.07, 0.4, { to: 90 }); } },
+  sizzle() { air(now(), 0.9, 0.34, { f: 5200, to: 3400, q: 0.6, attack: 0.03 }); },
+  serve() { notes([784, 1047, 1319], 0.07, 0.5, 0.2, { type: 'triangle', wet: 0.5 }); osc(2637, now() + 0.2, 0.9, 0.07, { wet: 0.8 }); },
+  mop() { const t = now(); air(t, 0.2, 0.36, { f: 700, to: 2100, q: 2.5, attack: 0.05 }); osc(480, t + 0.05, 0.13, 0.1, { to: 980 }); },
+  burn() { const t = now(); air(t, 0.8, 0.6, { f: 260, to: 1300, q: 0.5, attack: 0.07 }); osc(70, t, 0.6, 0.4, { to: 45 }); },
+  alert() { notes([880, 1175, 880, 1175], 0.075, 0.12, 0.24, { type: 'square', wet: 0.3 }); },
+  busted() {
+    const t = now();
+    for (let i = 0; i < 4; i++) { osc(620, t + i * 0.44, 0.24, 0.16, { type: 'sawtooth', to: 930, wet: 0.3 }); osc(930, t + i * 0.44 + 0.22, 0.24, 0.16, { type: 'sawtooth', to: 620, wet: 0.3 }); }
+  },
+  pass() { notes([523, 659, 784, 1047, 1319], 0.1, 0.7, 0.2, { type: 'triangle', wet: 0.6 }); },
+  grind() { const t = now(); for (let i = 0; i < 13; i++) { osc(88 + (i % 3) * 21, t + i * 0.16, 0.17, 0.2, { type: 'sawtooth' }); air(t + i * 0.16, 0.12, 0.2, { f: 700 + (i % 2) * 500 }); } },
+  hide() { const t = now(); air(t, 0.22, 0.4, { f: 500, to: 180, attack: 0.03 }); osc(130, t + 0.14, 0.18, 0.6, { to: 62 }); air(t + 0.14, 0.05, 0.4, { f: 1800 }); },
+  soda() { const t = now(); air(t, 0.7, 0.24, { f: 7000, to: 4200, type: 'highpass', attack: 0.03 }); for (let i = 0; i < 7; i++) osc(500 + Math.random() * 900, t + 0.1 + i * 0.07, 0.06, 0.09, { to: 1700 }); },
+  radio() { air(now(), 0.25, 0.2, { f: 1800, to: 3600, q: 3 }); notes([392, 523, 440, 659, 523], 0.11, 0.2, 0.1, { type: 'square' }); },
+  sign() { const t = now(); osc(330, t, 0.09, 0.22, { type: 'triangle', to: 220 }); osc(247, t + 0.09, 0.13, 0.2, { type: 'triangle', to: 180 }); },
+};
+
+// ------------------------------------------------------------------ music: a sneaky after-hours lounge trio
+const hz = (m) => 440 * 2 ** ((m - 69) / 12);
+const CHORDS = [[45, [60, 64, 67]], [45, [60, 64, 66]], [50, [57, 60, 65]], [52, [56, 62, 65]]]; // Am, Am6, Dm7, E7b9
+const WALK = [[0, 3, 7, 6], [5, 7, 3, 1], [0, 3, 7, 5], [0, 4, 7, 11]];
+const TUNE = [76, 0, 0, 75, 76, 0, 72, 0, 69, 0, 0, 0, 71, 72, 0, 0, 74, 0, 0, 72, 74, 0, 77, 0, 76, 0, 0, 74, 71, 0, 68, 0];
+const BEAT = 60 / 112;
+let step = 0, nextAt = 0;
+function sequence() {
+  if (document.hidden || ctx.state !== 'running') return;
+  if (nextAt < now()) nextAt = now() + 0.06;
+  while (nextAt < now() + 0.3) {
+    const s = step % 32, bar = Math.floor(s / 8), [root, chord] = CHORDS[bar], swing = s % 2 ? BEAT * 0.12 : 0, t = nextAt + swing;
+    if (s % 2 === 0) osc(hz(root - 12 + WALK[bar][(s % 8) / 2]), t, 0.42, 0.3, { type: 'triangle', out: music });
+    if (s % 8 === 3 || s % 8 === 6) for (const n of chord) osc(hz(n), t, 0.2, 0.035, { type: 'triangle', out: music, wet: 0.2 });
+    if (TUNE[s] && step % 128 >= 32) osc(hz(TUNE[s]), t, 0.85, 0.075, { out: music, attack: 0.008, wet: 0.35 });
+    air(t, 0.05, s % 4 === 2 ? 0.09 : 0.032, { f: 8200, type: 'highpass', out: music });
+    if (s % 8 === 4) air(t, 0.1, 0.055, { f: 1900, q: 0.6, out: music });
+    step++;
+    nextAt += BEAT / 2;
+  }
+}
+
+/** Must be called from a click/tap: browsers block audio before that. */
+export function initAudio() {
+  if (ctx) { ctx.resume(); return; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return;
+  ctx = new AC();
+  const gain = (v, to) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g; };
+  const comp = ctx.createDynamicsCompressor();
+  comp.connect(ctx.destination);
+  bus = gain(0.62, comp);
+  music = gain(0.5, comp);
+
+  white = ctx.createBuffer(1, ctx.sampleRate * 2.5, ctx.sampleRate);
+  const w = white.getChannelData(0);
+  for (let i = 0; i < w.length; i++) w[i] = Math.random() * 2 - 1;
+
+  verb = ctx.createConvolver();
+  const ir = ctx.createBuffer(2, ctx.sampleRate * 1.1, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 4; }
+  verb.buffer = ir;
+  verb.connect(gain(0.5, comp));
+
+  // Grill hiss and a low pulse that swells with suspicion; audioMood() rides their volume.
+  const loop = (type, f, q) => {
+    const s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = gain(0, comp);
+    s.buffer = white;
+    s.loop = true;
+    b.type = type;
+    b.frequency.value = f;
+    b.Q.value = q;
+    s.connect(b).connect(g);
+    s.start();
+    return g;
+  };
+  hiss = loop('bandpass', 5200, 0.5);
+  tense = gain(0, comp);
+  const o = ctx.createOscillator(), lfo = ctx.createOscillator(), trem = gain(0.5, tense), depth = gain(0.5, trem.gain);
+  o.type = 'triangle';
+  o.frequency.value = 58;
+  lfo.frequency.value = 2.3;
+  o.connect(trem);
+  lfo.connect(depth);
+  o.start();
+  lfo.start();
+  setInterval(sequence, 90);
+}
+
+export function sfx(name) {
+  if (ctx?.state === 'running') SFX[name]?.();
+}
+export function audioMood(suspicion, grilling) {
+  if (!ctx) return;
+  hiss.gain.setTargetAtTime(grilling ? 0.035 : 0, now(), 0.2);
+  tense.gain.setTargetAtTime(Math.max(0, (suspicion - 45) / 55) * 0.34, now(), 0.5);
+}
+export function toggleMusic() {
+  muted = !muted;
+  music?.gain.setTargetAtTime(muted ? 0 : 0.5, now(), 0.05);
+}

@@ -1,0 +1,140 @@
+// The two ways to play. Both expose the same interface to main.js:
+//   frame(dt) -> { a, b, t, own } for the view, `last` snapshot for the HUD, next(), stop().
+import { Sim, DT, moveChef } from '/shared/sim.js';
+import { readSeat } from './input.js';
+
+const clampDt = (v) => Math.min(v, 0.25);
+
+/** Solo, or two players on one keyboard. Everything runs in this tab. */
+export class LocalGame {
+  constructor({ seats, tutorial, onEvent }) {
+    this.seats = seats;
+    this.onEvent = onEvent;
+    this.sim = new Sim({ tutorial });
+    for (let i = 0; i < seats; i++) this.sim.addPlayer(`p${i + 1}`);
+    this.prev = this.last = this.sim.snapshot();
+    this.acc = 0;
+  }
+  frame(dt) {
+    this.acc += clampDt(dt);
+    while (this.acc >= DT) {
+      this.acc -= DT;
+      for (let i = 0; i < this.seats; i++) this.sim.command(`p${i + 1}`, ...readSeat(i));
+      this.sim.step();
+      this.prev = this.last;
+      this.last = this.sim.snapshot();
+      for (const e of this.sim.takeEvents()) this.onEvent(e);
+    }
+    return { a: this.prev, b: this.last, t: this.acc / DT };
+  }
+  next() { this.sim.nextNight(); }
+  status() { return this.seats === 2 ? 'P1 + P2 on this keyboard' : 'Solo'; }
+  stop() {}
+}
+
+const DELAY = 0.1; // seconds other characters are shown in the past, to hide network jitter
+
+/** Online co-op. The server owns the rules; we only predict our own chef's movement. */
+export class OnlineGame {
+  constructor({ onEvent, onLobby, onStart, onError, onClose }) {
+    Object.assign(this, { onEvent, onLobby, onStart, onError, onClose });
+    this.snaps = [];
+    this.last = null;
+    this.cmds = [];
+    this.out = [];
+    this.seq = 0;
+    this.acc = 0;
+    this.err = { x: 0, z: 0 };
+    this.rtt = 0;
+    this.code = '';
+    this.started = false;
+    this.closed = false;
+  }
+
+  connect(hello) {
+    const ws = (this.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`));
+    ws.onopen = () => {
+      this.send(hello);
+      this.pinger = setInterval(() => this.send({ t: 'ping', at: performance.now() }), 2000);
+    };
+    ws.onmessage = (e) => this.message(JSON.parse(e.data));
+    ws.onclose = () => {
+      clearInterval(this.pinger);
+      if (!this.closed) { this.closed = true; this.onClose(); }
+    };
+  }
+  send(m) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(m)); }
+
+  message(m) {
+    if (m.t === 'joined') { this.code = m.code; this.id = m.id; this.slot = m.slot; }
+    else if (m.t === 'lobby') {
+      this.slots = m.slots;
+      if (m.started && !this.started) { this.started = true; this.onStart(); }
+      this.onLobby();
+    } else if (m.t === 'error') this.onError(m.msg);
+    else if (m.t === 'pong') this.rtt = performance.now() - m.at;
+    else if (m.t === 'snap') this.snap(m);
+  }
+
+  snap({ s, e, ack }) {
+    this.last = s;
+    this.snaps.push(s);
+    if (this.snaps.length > 40) this.snaps.shift();
+    const time = s.tick * DT;
+    // Follow the server clock gently; jump only when far off (first snapshot, long stall).
+    const want = time - DELAY;
+    if (this.clock === undefined || Math.abs(want - this.clock) > 0.5) this.clock = want;
+    else this.clock += (want - this.clock) * 0.08;
+
+    const me = s.players.find((p) => p.id === this.id);
+    if (me) {
+      this.cmds = this.cmds.filter((c) => c[0] > ack);
+      const old = this.me;
+      this.me = { id: me.id, x: me.x, z: me.z, r: me.r, fx: me.fx, fz: me.fz, mv: me.mv };
+      this.dragging = !!me.drag;
+      if (s.state === 'active') for (const c of this.cmds) moveChef(this.me, c[1], c[2], this.dragging);
+      if (old) {
+        this.err.x += old.x - this.me.x;
+        this.err.z += old.z - this.me.z;
+        if (Math.hypot(this.err.x, this.err.z) > 1.5) this.err = { x: 0, z: 0 };
+      }
+    }
+    for (const ev of e) this.onEvent(ev);
+  }
+
+  frame(dt) {
+    if (!this.last || !this.me) return null;
+    this.acc += clampDt(dt);
+    while (this.acc >= DT) {
+      this.acc -= DT;
+      const [mx, mz, act] = readSeat(0);
+      const c = [++this.seq, Math.round(mx * 100) / 100, Math.round(mz * 100) / 100, act];
+      this.cmds.push(c);
+      if (this.cmds.length > 120) this.cmds.shift();
+      this.out.push(c);
+      if (this.last.state === 'active') moveChef(this.me, c[1], c[2], this.dragging);
+    }
+    if (this.out.length >= 2) {
+      this.send({ t: 'in', c: this.out.slice(-30) });
+      this.out = [];
+    }
+    const k = Math.exp(-12 * dt);
+    this.err.x *= k;
+    this.err.z *= k;
+
+    this.clock += dt;
+    let i = this.snaps.length - 1;
+    while (i > 0 && this.snaps[i - 1].tick * DT > this.clock) i--;
+    const b = this.snaps[i], a = this.snaps[i - 1] || b;
+    const span = (b.tick - a.tick) * DT;
+    const t = span > 0 ? Math.min(Math.max((this.clock - a.tick * DT) / span, 0), 1) : 1;
+    return { a, b, t, own: { ...this.me, x: this.me.x + this.err.x, z: this.me.z + this.err.z } };
+  }
+  start() { this.send({ t: 'start' }); }
+  next() { this.send({ t: 'next' }); }
+  status() {
+    const n = this.slots?.length || 1;
+    return `Room ${this.code}, ${n === 2 ? `${Math.round(this.rtt)} ms` : 'waiting for P2'}`;
+  }
+  stop() { this.closed = true; clearInterval(this.pinger); this.ws?.close(); }
+}

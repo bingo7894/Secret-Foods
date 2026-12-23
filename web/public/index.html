@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Bite &amp; Hide</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": { "three": "/three/build/three.module.js", "three/addons/": "/three/examples/jsm/" } }
+</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="labels" aria-hidden="true"></div>
+
+<div id="hud" hidden>
+  <div id="orders"></div>
+  <div id="police">
+    <i class="dome red"></i>
+    <div id="meter">
+      <div class="row"><span>Suspicion</span><b id="ev"></b></div>
+      <div id="bar"><i id="fill"></i><i id="floor"></i></div>
+    </div>
+    <i class="dome blue"></i>
+  </div>
+  <div id="stats">
+    <div class="row"><span id="night"></span><b id="clock"></b></div>
+    <div id="cash"></div>
+    <div id="goal"><i id="goalFill"></i><span></span><span></span><span></span></div>
+    <small id="goalText"></small>
+    <small id="coop"></small>
+  </div>
+  <div id="foot">
+    <div id="keys"></div>
+    <div id="tut"><b id="tutStep"></b><span id="tutText"></span></div>
+  </div>
+  <button id="leave" title="Back to menu" aria-label="Back to menu">✕</button>
+</div>
+
+<div id="touch" hidden>
+  <div id="stick"><i></i></div>
+  <div id="pads">
+    <button data-act="4">Toss</button>
+    <button data-act="2">Bonk<small>or mop</small></button>
+    <button data-act="1">Use<small>grab, serve</small></button>
+  </div>
+</div>
+
+<div id="menu" class="screen">
+  <div class="check-pad">
+    <h1 class="mark"></h1>
+    <p class="sub">Serve aliens. Bonk aliens. Leave no evidence.</p>
+    <div id="main">
+      <button id="solo" class="line"><span>Play solo</span><small>1 chef</small></button>
+      <button id="local" class="line"><span>Share this keyboard</span><small>2 chefs</small></button>
+      <button id="create" class="line"><span>Create online room</span><small>2 chefs</small></button>
+      <form id="joinForm" class="line">
+        <label for="code">Join a room</label>
+        <input id="code" maxlength="4" placeholder="Code" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <button>Join</button>
+      </form>
+      <label class="tick"><input type="checkbox" id="skip"> Skip the Night 1 tutorial</label>
+    </div>
+    <div id="lobby" hidden>
+      <p>Room code</p>
+      <div id="roomCode"></div>
+      <button id="copy" class="line"><span>Copy invite link</span></button>
+      <button id="start" class="line"><span>Start shift</span></button>
+      <button id="back" class="line quiet"><span>Leave room</span></button>
+      <p id="who"></p>
+    </div>
+    <p id="msg" role="status"></p>
+  </div>
+</div>
+
+<div id="over" class="screen" hidden>
+  <div class="check-pad bill">
+    <h2 id="overTitle"></h2>
+    <div id="overStars" aria-hidden="true"></div>
+    <dl id="overStats"></dl>
+    <p id="overNote"></p>
+    <button id="next" class="stamp"></button>
+  </div>
+</div>
+<script type="module" src="main.js"></script>
+</body>
+</html>
