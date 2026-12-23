@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="PlantData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/plant_data.gd" id="1_pd"]
+
+[resource]
+script = ExtResource("1_pd")
+id = "plump_berry"
+display_name = "Plump Berry"
+input_stimulus = 2
+output_stimulus = 4
+preview_shape = 0
+action_range = 2
+max_charges = 3
+cost = 50
+base_value = 25
+accent_color = Color(1, 0.302, 0.431, 1)
+model_path = "res://assets/models/plant_plump_berry.glb"
+float_height = 0.0
+arc_height = 0.92

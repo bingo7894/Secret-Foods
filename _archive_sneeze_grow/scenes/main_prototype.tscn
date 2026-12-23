@@ -1,0 +1,86 @@
+[gd_scene load_steps=13 format=3]
+
+[ext_resource type="Script" path="res://scripts/grid_manager.gd" id="1_grid"]
+[ext_resource type="Script" path="res://scripts/player_controller.gd" id="2_player"]
+[ext_resource type="Script" path="res://scripts/prototype_hud.gd" id="3_hud"]
+[ext_resource type="Script" path="res://scripts/wave_manager.gd" id="4_wave"]
+[ext_resource type="Script" path="res://scripts/greenhouse_environment.gd" id="5_env"]
+[ext_resource type="Script" path="res://scripts/order_manager.gd" id="6_order"]
+[ext_resource type="Script" path="res://scripts/saboteur_manager.gd" id="7_sab"]
+[ext_resource type="Script" path="res://scripts/network_manager.gd" id="8_net"]
+[ext_resource type="Script" path="res://scripts/stage_architect.gd" id="9_arch"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_cozy"]
+sky_top_color = Color(0.42, 0.66, 0.85, 1)
+sky_horizon_color = Color(0.84, 0.9, 0.79, 1)
+ground_bottom_color = Color(0.37, 0.47, 0.29, 1)
+ground_horizon_color = Color(0.65, 0.76, 0.54, 1)
+
+[sub_resource type="Sky" id="Sky_cozy"]
+sky_material = SubResource("ProceduralSkyMaterial_cozy")
+
+[sub_resource type="Environment" id="Environment_cozy"]
+background_mode = 2
+sky = SubResource("Sky_cozy")
+ambient_light_source = 3
+ambient_light_energy = 0.34
+tonemap_mode = 3
+tonemap_exposure = 0.92
+tonemap_white = 1.2
+glow_enabled = false
+
+[node name="MainPrototype" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_cozy")
+
+[node name="KeyLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.848048, -0.359605, 0.389191, 0, 0.73445, 0.678663, -0.529919, -0.575538, 0.622854, 4, 8, 4)
+light_color = Color(1, 0.91, 0.77, 1)
+light_energy = 0.95
+shadow_enabled = true
+shadow_blur = 2.4
+shadow_opacity = 0.72
+
+[node name="FillLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(-0.866025, 0.25, -0.433013, 0, 0.866025, 0.5, 0.5, 0.433013, -0.75, -5, 6, -4)
+light_color = Color(0.91, 0.84, 0.72, 1)
+light_energy = 0.24
+
+[node name="RimLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.766044, -0.321394, -0.55667, 0, 0.866025, -0.5, 0.642788, 0.383022, 0.663414, -4, 5, -5)
+light_color = Color(1, 0.87, 0.69, 1)
+light_energy = 0.38
+
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.76991, 0.63815, 0, -0.63815, 0.76991, 0.15, 9.75, 12.75)
+fov = 33.0
+
+[node name="GreenhouseEnv" type="Node3D" parent="."]
+script = ExtResource("5_env")
+
+[node name="OrderManager" type="Node" parent="."]
+script = ExtResource("6_order")
+
+[node name="GridManager" type="Node3D" parent="."]
+script = ExtResource("1_grid")
+
+[node name="SaboteurManager" type="Node3D" parent="."]
+script = ExtResource("7_sab")
+
+[node name="StageArchitect" type="Node3D" parent="."]
+script = ExtResource("9_arch")
+
+[node name="WaveManager" type="Node" parent="."]
+script = ExtResource("4_wave")
+
+[node name="NetworkManager" type="Node" parent="."]
+script = ExtResource("8_net")
+
+[node name="Player1" type="CharacterBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.8, 0, 3.25)
+script = ExtResource("2_player")
+player_index = 0
+
+[node name="HUD" type="CanvasLayer" parent="."]
+script = ExtResource("3_hud")

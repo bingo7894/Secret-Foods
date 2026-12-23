@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="PlantData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/plant_data.gd" id="1_pd"]
+
+[resource]
+script = ExtResource("1_pd")
+id = "pop_corn"
+display_name = "Pop-Corn"
+input_stimulus = 1
+output_stimulus = 3
+preview_shape = 1
+action_range = 2
+max_charges = 3
+cost = 40
+base_value = 20
+accent_color = Color(1, 0.824, 0.247, 1)
+model_path = "res://assets/models/plant_popcorn.glb"
+float_height = 0.0
+arc_height = 0.95

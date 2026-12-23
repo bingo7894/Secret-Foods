@@ -1,0 +1,1 @@
+# Ignore raw .blend source files so Godot imports exported .glb files cleanly.
