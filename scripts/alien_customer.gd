@@ -81,9 +81,9 @@ func setup(p_species: Species, p_table_idx: int, p_desired: ItemEntity.ItemKind,
 	_build_vision_cone()
 	_build_status_label()
 
-	var seat := DinerWorld.TABLE_SEATS[clampi(table_index, 0, DinerWorld.TABLE_SEATS.size() - 1)]
+	var approach := DinerWorld.TABLE_APPROACH[clampi(table_index, 0, DinerWorld.TABLE_APPROACH.size() - 1)]
 	position = DinerWorld.ENTRANCE_POS
-	_waypoints = [seat]
+	_waypoints = [approach]
 	state = State.ENTERING
 	routine_timer = randf_range(6.5, 11.0)
 
@@ -139,8 +139,8 @@ func _physics_process(delta: float) -> void:
 	# Wet Floor Sign intercepts approaching restroom customers
 	if state == State.GOING_RESTROOM and diner_world != null and diner_world.is_restroom_blocked():
 		if global_position.z > -0.82 and global_position.distance_to(DinerWorld.RESTROOM_DOOR) < 1.75:
-			var seat := DinerWorld.TABLE_SEATS[clampi(table_index, 0, DinerWorld.TABLE_SEATS.size() - 1)]
-			_waypoints = [seat]
+			var approach := DinerWorld.TABLE_APPROACH[clampi(table_index, 0, DinerWorld.TABLE_APPROACH.size() - 1)]
+			_waypoints = [Vector3(-3.15, 0.0, 0.25), Vector3(-3.15, 0.0, 2.15), approach]
 			state = State.ENTERING
 			routine_timer = randf_range(8.0, 12.0)
 			if game_manager:
@@ -157,10 +157,18 @@ func _physics_process(delta: float) -> void:
 			_scan_for_evidence()
 
 
+func _step_out_of_booth() -> void:
+	var idx := clampi(table_index, 0, DinerWorld.TABLE_SEATS.size() - 1)
+	var seat := DinerWorld.TABLE_SEATS[idx]
+	if state == State.SEATED or global_position.y > 0.05 or global_position.distance_to(seat) < 0.55:
+		global_position = DinerWorld.TABLE_APPROACH[idx]
+
+
 func _on_arrived() -> void:
 	match state:
 		State.ENTERING:
 			state = State.SEATED
+			global_position = DinerWorld.TABLE_SEATS[clampi(table_index, 0, DinerWorld.TABLE_SEATS.size() - 1)]
 			_forward_vec = Vector3(-1.0, 0.0, 0.0)
 			_visual_root.rotation.y = atan2(-1.0, 0.0)
 			_update_badge()
@@ -181,11 +189,22 @@ func _on_arrived() -> void:
 			queue_free()
 
 
+func _route_to_restroom() -> Array[Vector3]:
+	return [Vector3(-3.15, 0.0, 2.15), Vector3(-3.15, 0.0, 0.25), DinerWorld.RESTROOM_DOOR, DinerWorld.RESTROOM_SPOT]
+
+
+func _route_to_smoking() -> Array[Vector3]:
+	if table_index == 2:
+		return [Vector3(-0.48, 0.0, 2.15), Vector3(-0.48, 0.0, 0.35), DinerWorld.ALLEY_SIDE_DOOR, DinerWorld.SMOKING_SPOT]
+	return [Vector3(-0.48, 0.0, 2.15), Vector3(-0.48, 0.0, 0.35), DinerWorld.ALLEY_SIDE_DOOR, DinerWorld.SMOKING_SPOT]
+
+
 func force_restroom_break() -> bool:
 	if has_been_bonked or is_served or state == State.PANIC_WITNESS or state == State.LEAVING:
 		return false
+	_step_out_of_booth()
 	state = State.GOING_RESTROOM
-	_waypoints = [Vector3(-4.2, 0.0, 0.4), DinerWorld.RESTROOM_DOOR, DinerWorld.RESTROOM_SPOT]
+	_waypoints = _route_to_restroom()
 	wants_smoke_next = true
 	if _status_label:
 		_status_label.text = "URGENT RESTROOM!!"
@@ -196,8 +215,9 @@ func force_restroom_break() -> bool:
 func force_smoking_break() -> bool:
 	if has_been_bonked or is_served or state == State.PANIC_WITNESS or state == State.LEAVING:
 		return false
+	_step_out_of_booth()
 	state = State.GOING_SMOKING
-	_waypoints = [Vector3(1.9, 0.0, 0.85), DinerWorld.ALLEY_SIDE_DOOR, DinerWorld.SMOKING_SPOT]
+	_waypoints = _route_to_smoking()
 	wants_smoke_next = false
 	if _status_label:
 		_status_label.text = "Radio -> Smoke Break!"
@@ -209,15 +229,16 @@ func _start_secluded_break() -> void:
 	if not wants_smoke_next and diner_world != null and diner_world.is_restroom_blocked():
 		routine_timer = 3.0
 		return
+	_step_out_of_booth()
 	if wants_smoke_next:
 		state = State.GOING_SMOKING
-		_waypoints = [Vector3(1.9, 0.0, 0.85), DinerWorld.ALLEY_SIDE_DOOR, DinerWorld.SMOKING_SPOT]
+		_waypoints = _route_to_smoking()
 		if _status_label:
 			_status_label.text = "Smoke Break..."
 			_status_label.modulate = Color("#FF74B8")
 	else:
 		state = State.GOING_RESTROOM
-		_waypoints = [Vector3(-4.2, 0.0, 0.4), DinerWorld.RESTROOM_DOOR, DinerWorld.RESTROOM_SPOT]
+		_waypoints = _route_to_restroom()
 		if _status_label:
 			_status_label.text = "Restroom..."
 			_status_label.modulate = Color("#7AE0FF")
@@ -225,19 +246,20 @@ func _start_secluded_break() -> void:
 
 
 func _return_to_seat() -> void:
-	var seat := DinerWorld.TABLE_SEATS[clampi(table_index, 0, DinerWorld.TABLE_SEATS.size() - 1)]
+	var approach := DinerWorld.TABLE_APPROACH[clampi(table_index, 0, DinerWorld.TABLE_APPROACH.size() - 1)]
 	if state == State.IN_RESTROOM:
-		_waypoints = [DinerWorld.RESTROOM_DOOR, Vector3(-4.2, 0.0, 0.4), seat]
+		_waypoints = [DinerWorld.RESTROOM_DOOR, Vector3(-3.15, 0.0, 0.25), Vector3(-3.15, 0.0, 2.15), approach]
 	else:
-		_waypoints = [DinerWorld.ALLEY_SIDE_DOOR, Vector3(1.9, 0.0, 0.85), seat]
+		_waypoints = [DinerWorld.ALLEY_SIDE_DOOR, Vector3(-0.48, 0.0, 0.35), Vector3(-0.48, 0.0, 2.15), approach]
 	state = State.ENTERING
 	routine_timer = randf_range(9.0, 14.0)
 	_update_badge()
 
 
 func _start_leaving() -> void:
+	_step_out_of_booth()
 	state = State.LEAVING
-	_waypoints = [DinerWorld.ENTRANCE_POS]
+	_waypoints = [Vector3(global_position.x, 0.0, 2.55), DinerWorld.ENTRANCE_POS]
 	if _status_label:
 		_status_label.text = "Bye!"
 
@@ -259,6 +281,7 @@ func fulfill_order(is_wrong_dish: bool = false) -> void:
 func trigger_panic(reason: String = "WITNESS!") -> void:
 	if state == State.PANIC_WITNESS or has_been_bonked:
 		return
+	_step_out_of_booth()
 	state = State.PANIC_WITNESS
 	if _vision_mat:
 		_vision_mat.albedo_color = Color(1.0, 0.22, 0.18, 0.42)
@@ -267,11 +290,11 @@ func trigger_panic(reason: String = "WITNESS!") -> void:
 		_status_label.modulate = Color("#FF3B30")
 	# Route back to front entrance through doorway cleanly
 	if global_position.x < -2.45 and global_position.z < -0.85:
-		_waypoints = [DinerWorld.RESTROOM_DOOR, DinerWorld.ENTRANCE_POS]
+		_waypoints = [DinerWorld.RESTROOM_DOOR, Vector3(-3.15, 0.0, 0.25), Vector3(-3.15, 0.0, 2.55), DinerWorld.ENTRANCE_POS]
 	elif global_position.x > 2.65:
-		_waypoints = [DinerWorld.ALLEY_SIDE_DOOR, DinerWorld.ENTRANCE_POS]
+		_waypoints = [DinerWorld.ALLEY_SIDE_DOOR, Vector3(-0.48, 0.0, 0.35), Vector3(-0.48, 0.0, 2.55), DinerWorld.ENTRANCE_POS]
 	else:
-		_waypoints = [DinerWorld.ENTRANCE_POS]
+		_waypoints = [Vector3(global_position.x, 0.0, 2.55), DinerWorld.ENTRANCE_POS]
 
 
 func can_see_point(world_pos: Vector3) -> bool:

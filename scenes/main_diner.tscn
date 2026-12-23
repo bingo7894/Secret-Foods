@@ -50,8 +50,8 @@ light_color = Color(0.62, 0.76, 0.98, 1)
 light_energy = 0.28
 
 [node name="Camera3D" type="Camera3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 0.71934, 0.694658, 0, -0.694658, 0.71934, 0.15, 11.2, 11.4)
-fov = 31.5
+transform = Transform3D(1, 0, 0, 0, 0.71934, 0.694658, 0, -0.694658, 0.71934, 0.10, 12.1, 12.4)
+fov = 32.5
 
 [node name="DinerSound" type="Node" parent="."]
 script = ExtResource("1_snd")
@@ -63,7 +63,7 @@ script = ExtResource("2_wld")
 script = ExtResource("3_gm")
 
 [node name="Chef1" type="CharacterBody3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.4, 0, -2.1)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.5, 0, -2.6)
 script = ExtResource("4_chef")
 player_index = 0
 

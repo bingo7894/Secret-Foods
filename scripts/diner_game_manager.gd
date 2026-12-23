@@ -70,7 +70,7 @@ func _clamp_suspicion(val: float) -> float:
 
 func _tutorial_hint(step: int) -> String:
 	match step:
-		1: return "TUTORIAL 1/5: Take Starter Meat [E] → Chop → Grill → Serve a Customer!"
+		1: return "TUTORIAL 1/5: [E] Take START MEAT → [E] Place & [E] Chop on CHOP BOARD → GRILL → SERVE!"
 		2: return "TUTORIAL 2/5: Follow the customer to the RESTROOM and press [Space] BONK!"
 		3: return "TUTORIAL 3/5: Drag body [E] → hide inside the RESTROOM STALL [E]!"
 		4: return "TUTORIAL 4/5: Mop the Goo [Space ×2] & burn Evidence at INCINERATOR [E]!"
@@ -135,7 +135,8 @@ func start_night(p_night: int) -> void:
 
 	if night == 1 and tutorial_enabled:
 		c0.routine_timer = 999.0
-		c1.routine_timer = 999.0
+		c1.routine_timer = 11.0
+		c1.wants_smoke_next = false
 		_set_tutorial_step(1)
 	else:
 		_set_tutorial_step(0)
@@ -206,7 +207,9 @@ func _process(delta: float) -> void:
 func _update_tutorial() -> void:
 	match tutorial_step:
 		1:
-			if served_count >= 1:
+			if bonk_count >= 1:
+				_set_tutorial_step(3)
+			elif served_count >= 1:
 				_set_tutorial_step(2)
 				for c_var in customers:
 					if is_instance_valid(c_var):

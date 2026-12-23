@@ -32,14 +32,19 @@ const ALLEY_BACK_DOOR := Vector3(2.60, 0.0, -2.75)
 const SMOKING_SPOT := Vector3(4.85, 0.0, -1.05)
 
 const TABLE_CENTERS: Array[Vector3] = [
-	Vector3(-4.5, 0.0, 1.55),
-	Vector3(-1.8, 0.0, 1.55),
-	Vector3( 0.85, 0.0, 1.55),
+	Vector3(-4.5, 0.0, 1.40),
+	Vector3(-1.8, 0.0, 1.40),
+	Vector3( 0.85, 0.0, 1.40),
+]
+const TABLE_APPROACH: Array[Vector3] = [
+	Vector3(-4.08, 0.0, 2.15),
+	Vector3(-1.38, 0.0, 2.15),
+	Vector3( 1.27, 0.0, 2.15),
 ]
 const TABLE_SEATS: Array[Vector3] = [
-	Vector3(-3.82, 0.0, 1.55),
-	Vector3(-1.12, 0.0, 1.55),
-	Vector3( 1.52, 0.0, 1.55),
+	Vector3(-4.08, 0.20, 1.40),
+	Vector3(-1.38, 0.20, 1.40),
+	Vector3( 1.27, 0.20, 1.40),
 ]
 
 var stations: Array = []  # Array of Dictionary {id, kind, pos, node, item, progress, bar_mesh, processing_species, label_node}
@@ -149,14 +154,12 @@ func _refresh_soda_label() -> void:
 	for st_var in stations:
 		var st: Dictionary = st_var
 		if str(st["id"]) == "soda_machine":
-			var lbl: Label3D = st["label_node"]
-			if lbl:
-				if soda_uses_left > 0:
-					lbl.text = "CHILI SODA (%d/%d) [E]" % [soda_uses_left, MAX_SODA_USES]
-					lbl.modulate = Color("#FF8A80")
-				else:
-					lbl.text = "SODA EMPTY"
-					lbl.modulate = Color("#B0A8A0")
+			if soda_uses_left > 0:
+				st["title"] = "CHILI SODA (%d)" % soda_uses_left
+				st["prompt"] = "CHILI SODA (%d/%d) [E]" % [soda_uses_left, MAX_SODA_USES]
+			else:
+				st["title"] = "SODA EMPTY"
+				st["prompt"] = "SODA EMPTY"
 
 
 func _process(delta: float) -> void:
@@ -202,13 +205,12 @@ func _process(delta: float) -> void:
 				var meat_kind := ItemEntity.ItemKind.RAW_BOAR if sp_int == AlienCustomer.Species.BOAR else ItemEntity.ItemKind.RAW_DEER
 				var meat := ItemEntity.new()
 				meat.setup(meat_kind)
+				meat.set_label_visible(false)
 				st_node.add_child(meat)
 				meat.position = Vector3(0.0, 0.96, 0.0)
 				st["item"] = meat
 				st["processing_species"] = -1
-				var lbl_p: Label3D = st["label_node"]
-				if lbl_p:
-					lbl_p.text = "MEAT PROCESSOR [E]"
+				st["prompt"] = "MEAT PROCESSOR [E]"
 				if _sound:
 					_sound.play_serve()
 				var gm := get_parent().get_node_or_null("DinerGameManager") as DinerGameManager
@@ -254,14 +256,36 @@ func _process(delta: float) -> void:
 				var cp := (ch as Node3D).global_position
 				chef_positions.append(Vector2(cp.x, cp.z))
 
-	# Auto-declutter: show station/hide/prop [E] prompts only when a Chef is nearby or actively busy!
+	# Always-on short titles + bright gold contextual [E] upgrade when Chef is nearby or busy!
 	for st_var in stations:
 		var st: Dictionary = st_var
 		var lbl_s: Label3D = st["label_node"]
-		if lbl_s:
-			var sp: Vector3 = st["pos"]
-			var busy := (int(st["processing_species"]) >= 0) or (str(st["kind"]) == "grill" and st["item"] != null and is_instance_valid(st["item"]))
-			lbl_s.visible = busy or _is_any_chef_near(chef_positions, sp, 2.15)
+		if lbl_s == null:
+			continue
+		var sp: Vector3 = st["pos"]
+		var st_kind := str(st["kind"])
+		var st_it: ItemEntity = st["item"]
+		var has_item := (st_it != null and is_instance_valid(st_it))
+		var processing := (int(st["processing_species"]) >= 0)
+		var busy := processing or (st_kind == "grill" and has_item)
+		var near := _is_any_chef_near(chef_positions, sp, 1.58)
+		lbl_s.visible = true
+		if near or busy:
+			var dynamic_text := str(st["prompt"])
+			if processing:
+				dynamic_text = "PROCESSING..."
+			elif st_kind == "chop" and has_item:
+				dynamic_text = "[E] CHOP MEAT!" if st_it.is_raw_meat() else "[E] TAKE %s" % st_it.get_display_name()
+			elif (st_kind == "crate" or st_kind == "processor" or st_kind == "grill") and has_item:
+				dynamic_text = "[E] TAKE %s" % st_it.get_display_name()
+			lbl_s.text = dynamic_text
+			lbl_s.scale = Vector3.ONE
+			lbl_s.modulate = Color("#5CE66E") if (has_item and st_it.is_cooked_dish()) else Color("#FFD23F")
+			lbl_s.modulate.a = 1.0
+		else:
+			lbl_s.text = str(st["title"])
+			lbl_s.scale = Vector3(0.86, 0.86, 0.86)
+			lbl_s.modulate = Color(1.0, 0.96, 0.88, 0.76)
 
 	for spot_var in hide_spots:
 		var spot: Dictionary = spot_var
@@ -271,7 +295,17 @@ func _process(delta: float) -> void:
 		var lbl_h: Label3D = spot["label_node"]
 		if lbl_h:
 			var hp: Vector3 = spot["pos"]
-			lbl_h.visible = occupied or _is_any_chef_near(chef_positions, hp, 2.25)
+			var near_h := _is_any_chef_near(chef_positions, hp, 2.25)
+			lbl_h.visible = true
+			if near_h or occupied:
+				lbl_h.text = "%s: HIDDEN! [E] TAKE" % str(spot["name"]) if occupied else "%s [E] HIDE" % str(spot["name"])
+				lbl_h.scale = Vector3.ONE
+				lbl_h.modulate = Color("#7AE0FF") if occupied else Color("#FFD23F")
+				lbl_h.modulate.a = 1.0
+			else:
+				lbl_h.text = str(spot["name"])
+				lbl_h.scale = Vector3(0.86, 0.86, 0.86)
+				lbl_h.modulate = Color(1.0, 0.96, 0.88, 0.76)
 		if lid == null:
 			continue
 		if occupied:
@@ -281,9 +315,34 @@ func _process(delta: float) -> void:
 			lid.rotation_degrees.z = 0.0
 
 	if _wet_sign_label and _wet_sign_node:
-		_wet_sign_label.visible = (wet_sign_timer > 0.0) or _is_any_chef_near(chef_positions, _wet_sign_node.global_position, 2.15)
+		_wet_sign_label.visible = true
+		var near_ws := _is_any_chef_near(chef_positions, _wet_sign_node.global_position, 2.05)
+		if wet_sign_timer > 0.0:
+			_wet_sign_label.scale = Vector3.ONE
+			_wet_sign_label.modulate = Color("#FF6A4E")
+		elif near_ws:
+			_wet_sign_label.text = "WET SIGN [E] BLOCK"
+			_wet_sign_label.scale = Vector3.ONE
+			_wet_sign_label.modulate = Color("#FFD23F")
+		else:
+			_wet_sign_label.text = "WET SIGN"
+			_wet_sign_label.scale = Vector3(0.85, 0.85, 0.85)
+			_wet_sign_label.modulate = Color(1.0, 0.94, 0.70, 0.76)
+
 	if _radio_label and _radio_node:
-		_radio_label.visible = (radio_timer > 0.0) or _is_any_chef_near(chef_positions, _radio_node.global_position, 2.15)
+		_radio_label.visible = true
+		var near_rd := _is_any_chef_near(chef_positions, _radio_node.global_position, 2.05)
+		if radio_timer > 0.0:
+			_radio_label.scale = Vector3.ONE
+			_radio_label.modulate = Color("#FFD23F")
+		elif near_rd:
+			_radio_label.text = "RADIO [E] LURE BOAR"
+			_radio_label.scale = Vector3.ONE
+			_radio_label.modulate = Color("#7AE0FF")
+		else:
+			_radio_label.text = "RADIO"
+			_radio_label.scale = Vector3(0.85, 0.85, 0.85)
+			_radio_label.modulate = Color(0.75, 0.94, 1.0, 0.76)
 
 
 func _is_any_chef_near(chef_positions: Array[Vector2], target_pos: Vector3, radius: float) -> bool:
@@ -404,12 +463,11 @@ func reset_starter_crate() -> void:
 		if st_node:
 			st_node.scale = Vector3.ONE
 		if str(st["id"]) == "processor":
-			var lbl_p: Label3D = st["label_node"]
-			if lbl_p:
-				lbl_p.text = "MEAT PROCESSOR [E]"
+			st["prompt"] = "MEAT PROCESSOR [E]"
 		if str(st["id"]) == "crate_starter":
 			var starter := ItemEntity.new()
 			starter.setup(ItemEntity.ItemKind.RAW_BOAR)
+			starter.set_label_visible(false)
 			st_node.add_child(starter)
 			starter.position = Vector3(0.0, 0.90, 0.0)
 			st["item"] = starter
@@ -512,6 +570,22 @@ func _add_box(parent: Node3D, pos: Vector3, size: Vector3, mat: Material) -> Mes
 	return mi
 
 
+func _add_prop_collider(pos: Vector3, size: Vector3) -> StaticBody3D:
+	# Layer 1 (World) ONLY so waist-high props block movement without blocking Layer 2 eye-level Vision Cones!
+	var body := StaticBody3D.new()
+	body.collision_layer = 1
+	body.collision_mask = 0
+	body.position = pos
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = size
+	cs.shape = bs
+	cs.position = Vector3(0.0, size.y * 0.5, 0.0)
+	body.add_child(cs)
+	add_child(body)
+	return body
+
+
 func _add_wall(pos: Vector3, size: Vector3, mat: Material, cap_mat: Material = null, visual_height: float = -1.0) -> void:
 	# Layer 1 (World) | Layer 2 (VisionWall) = 3 -> blocks BOTH movement AND alien raycast vision!
 	# Keep CollisionShape3D at full height so raycasts stay occluded even when cutaway visuals are lowered.
@@ -605,11 +679,11 @@ func _build_cutaway_walls() -> void:
 	# Outer Alley fence (low cutaway)
 	_add_wall(Vector3(6.45, 0.55, -0.15), Vector3(0.26, 1.10, 9.0), brick_m, cap_m, 0.62)
 
-	# Crisp High-Contrast Overhead Room Signs (along back edge so HUD never overlaps!)
-	_add_sign(Vector3(-4.5, 1.72, -4.45), "RESTROOM", Color("#7AE0FF"), self, 32, 11)
-	_add_sign(Vector3(-0.1, 1.72, -4.45), "KITCHEN", Color("#FFD23F"), self, 32, 11)
-	_add_sign(Vector3( 4.6, 1.72, -4.35), "SMOKE BREAK", Color("#FF74B8"), self, 32, 11)
-	_add_sign(Vector3(-1.8, 1.10,  4.35), "EXIT / ENTRY", Color("#FFF3D6"), self, 28, 10)
+	# Crisp High-Contrast Overhead Room Signs (clear of top HUD cards!)
+	_add_sign(Vector3(-4.5, 1.42, -4.18), "RESTROOM", Color("#7AE0FF"), self, 28, 10)
+	_add_sign(Vector3(-0.1, 1.42, -4.18), "KITCHEN", Color("#FFD23F"), self, 28, 10)
+	_add_sign(Vector3( 4.6, 1.48, -4.20), "SMOKE BREAK", Color("#FF74B8"), self, 28, 10)
+	_add_sign(Vector3(-1.8, 0.92,  4.40), "EXIT / ENTRY", Color("#FFF3D6"), self, 26, 9)
 
 
 func _build_dining_booths() -> void:
@@ -617,18 +691,11 @@ func _build_dining_booths() -> void:
 		var pos := TABLE_CENTERS[i]
 		var booth := _load_prop(BOOTH_MODEL_PATH, Vector3(0.9, 0.8, 1.0), Color("#D94343"))
 		booth.position = pos
+		booth.scale = Vector3(0.76, 0.88, 0.84)
 		add_child(booth)
 
-		var body := StaticBody3D.new()
-		body.collision_layer = 1
-		body.position = pos
-		var cs := CollisionShape3D.new()
-		var bs := BoxShape3D.new()
-		bs.size = Vector3(0.95, 0.85, 1.02)
-		cs.shape = bs
-		cs.position = Vector3(0.0, 0.42, 0.0)
-		body.add_child(cs)
-		add_child(body)
+		# Full-booth solid collider covering both red benches and center table!
+		_add_prop_collider(pos, Vector3(1.34, 0.85, 0.82))
 
 
 func _build_restroom_props() -> void:
@@ -637,6 +704,7 @@ func _build_restroom_props() -> void:
 	stall_node.name = "HideSpot_RestroomStall"
 	stall_node.position = Vector3(-5.85, 0.0, -3.45)
 	add_child(stall_node)
+	_add_prop_collider(Vector3(-5.85, 0.0, -3.45), Vector3(0.96, 1.15, 1.06))
 
 	var stall_mesh := _load_prop(STALL_MODEL_PATH, Vector3(1.0, 1.15, 1.15), Color("#5CAED6"))
 	stall_node.add_child(stall_mesh)
@@ -648,8 +716,7 @@ func _build_restroom_props() -> void:
 		stall_node.add_child(door_node)
 		_add_box(door_node, Vector3.ZERO, Vector3(0.92, 0.98, 0.08), _make_mat(Color("#7DC7EA"), 0.55))
 
-	var stall_lbl := _add_sign(Vector3(0.0, 1.62, 0.15), "STALL [E] HIDE", Color("#FFF8E8"), stall_node, 30, 11)
-	stall_lbl.visible = false
+	var stall_lbl := _add_sign(Vector3(0.0, 1.62, 0.15), "STALL", Color("#FFF8E8"), stall_node, 28, 10)
 	hide_spots.append({
 		"id": "restroom_hide",
 		"name": "STALL",
@@ -664,6 +731,7 @@ func _build_restroom_props() -> void:
 	var sink := _load_prop(SINK_MODEL_PATH, Vector3(0.76, 0.84, 0.48), Color("#FFFFFF"))
 	sink.position = Vector3(-3.35, 0.0, -4.05)
 	add_child(sink)
+	_add_prop_collider(Vector3(-3.35, 0.0, -4.05), Vector3(0.74, 0.95, 0.48))
 
 
 func _build_smoking_alley_props() -> void:
@@ -672,6 +740,7 @@ func _build_smoking_alley_props() -> void:
 	dump_node.name = "HideSpot_AlleyDumpster"
 	dump_node.position = Vector3(5.60, 0.0, -3.65)
 	add_child(dump_node)
+	_add_prop_collider(Vector3(5.60, 0.0, -3.65), Vector3(1.22, 1.00, 0.84))
 
 	var dump_mesh := _load_prop(DUMPSTER_MODEL_PATH, Vector3(1.25, 0.96, 0.85), Color("#3F7D4C"))
 	dump_node.add_child(dump_mesh)
@@ -683,8 +752,7 @@ func _build_smoking_alley_props() -> void:
 		dump_node.add_child(lid_node)
 		_add_box(lid_node, Vector3.ZERO, Vector3(1.28, 0.12, 0.88), _make_mat(Color("#2D5235"), 0.65))
 
-	var dump_lbl := _add_sign(Vector3(0.0, 1.62, 0.0), "DUMPSTER [E] HIDE", Color("#FFF8E8"), dump_node, 30, 11)
-	dump_lbl.visible = false
+	var dump_lbl := _add_sign(Vector3(0.0, 1.62, 0.0), "DUMPSTER", Color("#FFF8E8"), dump_node, 28, 10)
 	hide_spots.append({
 		"id": "dumpster_hide",
 		"name": "DUMPSTER",
@@ -697,6 +765,7 @@ func _build_smoking_alley_props() -> void:
 
 	# Glowing retro streetlamp + warm pool light
 	_add_box(self, Vector3(5.85, 1.25, -1.05), Vector3(0.10, 2.50, 0.10), _make_mat(Color("#2E2C33"), 0.5))
+	_add_prop_collider(Vector3(5.85, 0.0, -1.05), Vector3(0.22, 1.50, 0.22))
 	var lamp := MeshInstance3D.new()
 	var sp := SphereMesh.new()
 	sp.radius = 0.22
@@ -714,39 +783,39 @@ func _build_smoking_alley_props() -> void:
 
 	# Ash tray barrel beside smoking spot
 	_add_box(self, Vector3(5.45, 0.36, -0.35), Vector3(0.32, 0.72, 0.32), _make_mat(Color("#7A4929"), 0.68))
+	_add_prop_collider(Vector3(5.45, 0.0, -0.35), Vector3(0.34, 0.80, 0.34))
 
 
 func _build_kitchen_stations() -> void:
-	_add_station("crate_starter", "crate", Vector3(-1.60, 0.0, -1.55), "START MEAT [E]", Color("#C49A5A"), CRATE_MODEL_PATH)
-	_add_station("processor", "processor", Vector3(0.15, 0.0, -1.55), "MEAT PROCESSOR [E]", Color("#B5BFC7"), PROCESSOR_MODEL_PATH)
-	_add_station("chop_board", "chop", Vector3(-1.55, 0.0, -3.65), "CHOP BOARD [E]", Color("#E8CFA6"), CHOP_MODEL_PATH)
-	_add_station("grill_1", "grill", Vector3(-0.25, 0.0, -3.65), "GRILL 1 [E]", Color("#3B3A42"), GRILL_MODEL_PATH)
-	_add_station("grill_2", "grill", Vector3( 0.85, 0.0, -3.65), "GRILL 2 [E]", Color("#3B3A42"), GRILL_MODEL_PATH)
-	_add_station("incinerator", "incinerator", Vector3(1.90, 0.0, -3.65), "BURN EVIDENCE [E]", Color("#D94E2B"), INCINERATOR_MODEL_PATH)
-	_add_station("soda_machine", "soda", Vector3(-5.75, 0.0, 0.25), "CHILI SODA (3/3) [E]", Color("#D94343"), SODA_MACHINE_MODEL_PATH)
+	_add_station("crate_starter", "crate", Vector3(-1.60, 0.0, -1.55), "START MEAT", "START MEAT [E]", Color("#C49A5A"), CRATE_MODEL_PATH)
+	_add_station("processor", "processor", Vector3(0.15, 0.0, -1.55), "PROCESSOR", "MEAT PROCESSOR [E]", Color("#B5BFC7"), PROCESSOR_MODEL_PATH)
+	_add_station("chop_board", "chop", Vector3(-1.55, 0.0, -3.65), "CHOP BOARD", "CHOP BOARD [E]", Color("#E8CFA6"), CHOP_MODEL_PATH)
+	_add_station("grill_1", "grill", Vector3(-0.25, 0.0, -3.65), "GRILL 1", "GRILL 1 [E]", Color("#3B3A42"), GRILL_MODEL_PATH)
+	_add_station("grill_2", "grill", Vector3( 0.85, 0.0, -3.65), "GRILL 2", "GRILL 2 [E]", Color("#3B3A42"), GRILL_MODEL_PATH)
+	_add_station("incinerator", "incinerator", Vector3(1.90, 0.0, -3.65), "INCINERATOR", "BURN EVIDENCE [E]", Color("#D94E2B"), INCINERATOR_MODEL_PATH)
+	_add_station("soda_machine", "soda", Vector3(-5.75, 0.0, 0.25), "CHILI SODA (3)", "CHILI SODA (3/3) [E]", Color("#D94343"), SODA_MACHINE_MODEL_PATH)
 	reset_starter_crate()
 
 
 func _build_phase_a_props() -> void:
-	# Wet Floor Sign (docked cleanly beside Restroom door)
+	# Wet Floor Sign (NO physics collider so Chefs always pass freely through Restroom door!)
 	_wet_sign_node = Node3D.new()
 	_wet_sign_node.name = "Prop_WetFloorSign"
 	_wet_sign_node.position = WET_SIGN_DOCK_POS
 	add_child(_wet_sign_node)
 	var sign_mesh := _load_prop(WET_SIGN_MODEL_PATH, Vector3(0.50, 0.72, 0.42), Color("#FFD23F"))
 	_wet_sign_node.add_child(sign_mesh)
-	_wet_sign_label = _add_sign(Vector3(0.0, 1.24, 0.0), "WET SIGN [E] BLOCK", Color("#FFD23F"), _wet_sign_node, 26, 10)
-	_wet_sign_label.visible = false
+	_wet_sign_label = _add_sign(Vector3(0.0, 1.24, 0.0), "WET SIGN", Color("#FFD23F"), _wet_sign_node, 26, 10)
 
 	# Squeaky Diner Radio (sits on Dining Room east side, lures Boar-folk to Smoking Alley)
 	_radio_node = Node3D.new()
 	_radio_node.name = "Prop_DinerRadio"
 	_radio_node.position = RADIO_POS
 	add_child(_radio_node)
+	_add_prop_collider(RADIO_POS, Vector3(0.50, 0.85, 0.36))
 	var radio_mesh := _load_prop(RADIO_MODEL_PATH, Vector3(0.54, 0.80, 0.36), Color("#34A0A4"))
 	_radio_node.add_child(radio_mesh)
-	_radio_label = _add_sign(Vector3(0.0, 1.48, 0.0), "RADIO [E] LURE BOAR", Color("#7AE0FF"), _radio_node, 26, 10)
-	_radio_label.visible = false
+	_radio_label = _add_sign(Vector3(0.0, 1.48, 0.0), "RADIO", Color("#7AE0FF"), _radio_node, 26, 10)
 
 
 func _build_diner_dressings() -> void:
@@ -784,11 +853,12 @@ func _build_diner_dressings() -> void:
 		_add_box(self, Vector3(-1.8 + (0.18 if i % 2 == 1 else -0.14), -0.06, 4.9 + float(i) * 0.78), Vector3(0.75, 0.06, 0.45), stone_m)
 
 
-func _add_station(sid: String, kind: String, pos: Vector3, label_text: String, col: Color, model_path: String = "") -> void:
+func _add_station(sid: String, kind: String, pos: Vector3, title_text: String, prompt_text: String, col: Color, model_path: String = "") -> void:
 	var node := Node3D.new()
 	node.name = "Station_" + sid
 	node.position = pos
 	add_child(node)
+	_add_prop_collider(pos, Vector3(0.78, 0.92, 0.68))
 
 	var prop := _load_prop(model_path, Vector3(0.86, 0.80, 0.76), col)
 	node.add_child(prop)
@@ -802,8 +872,7 @@ func _add_station(sid: String, kind: String, pos: Vector3, label_text: String, c
 	bar.visible = false
 	node.add_child(bar)
 
-	var lbl := _add_sign(Vector3(0.0, 1.52, 0.0), label_text, Color("#FFF8E8"), node, 30, 11)
-	lbl.visible = false
+	var lbl := _add_sign(Vector3(0.0, 1.50, 0.0), title_text, Color(1.0, 0.96, 0.88, 0.76), node, 28, 10)
 
 	stations.append({
 		"id": sid,
@@ -815,6 +884,8 @@ func _add_station(sid: String, kind: String, pos: Vector3, label_text: String, c
 		"bar_mesh": bar,
 		"processing_species": -1,
 		"label_node": lbl,
+		"title": title_text,
+		"prompt": prompt_text,
 	})
 
 

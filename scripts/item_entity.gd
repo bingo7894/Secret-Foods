@@ -26,7 +26,14 @@ var _end_pos: Vector3 = Vector3.ZERO
 var _flight_t: float = 0.0
 var _flight_dur: float = 0.35
 var _label: Label3D = null
+var _label_visible_override: bool = true
 var _visual_root: Node3D = null
+
+
+func set_label_visible(vis: bool) -> void:
+	_label_visible_override = vis
+	if _label:
+		_label.visible = vis
 
 
 func setup(p_kind: ItemKind) -> void:
@@ -149,6 +156,7 @@ func _rebuild_visual() -> void:
 	_label.modulate = label_col
 	_label.outline_size = 10
 	_label.outline_modulate = Color("#1A100B")
+	_label.visible = _label_visible_override
 	add_child(_label)
 
 

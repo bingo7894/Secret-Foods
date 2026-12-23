@@ -146,7 +146,7 @@ func try_interact() -> bool:
 
 	# 0. When dragging a knocked-out alien body: feed processor, hide in spot, or drop!
 	if dragged_body != null:
-		var proc_st := diner_world.find_nearest_station(global_position, 1.60)
+		var proc_st := diner_world.find_nearest_station(global_position, 1.72)
 		if not proc_st.is_empty() and str(proc_st["kind"]) == "processor":
 			if diner_world.start_processing_body(proc_st, dragged_body):
 				game_manager.consume_knocked_body(dragged_body)
@@ -156,7 +156,7 @@ func try_interact() -> bool:
 			game_manager.spawn_popup((proc_st["node"] as Node3D).global_position + Vector3(0.0, 1.5, 0.0), "PROCESSOR BUSY!", Color("#FF5A4E"))
 			return false
 
-		var hide_spot := diner_world.find_nearest_hide_spot(global_position, 1.80)
+		var hide_spot := diner_world.find_nearest_hide_spot(global_position, 1.95)
 		if not hide_spot.is_empty():
 			if diner_world.stash_body_in_spot(hide_spot, dragged_body):
 				dragged_body = null
@@ -180,21 +180,31 @@ func try_interact() -> bool:
 
 	# 1. Serve Lure Soda or cooked dish to seated customer!
 	if held_item != null and held_item.is_lure_soda():
-		var lure_cust := game_manager.find_nearest_customer(global_position, 1.85, true)
+		var lure_cust := game_manager.find_nearest_customer(global_position, 2.05, true)
 		if lure_cust != null and game_manager.serve_lure_soda_to_customer(held_item, lure_cust):
 			held_item = null
 			return true
 
 	if held_item != null and held_item.is_cooked_dish():
-		var customer := game_manager.find_nearest_customer(global_position, 1.85, true)
+		var customer := game_manager.find_nearest_customer(global_position, 2.05, true)
 		if customer != null:
 			var served := game_manager.serve_dish_to_customer(held_item, customer)
 			if served:
 				held_item = null
 				return true
 
+	# 1b. Helpful feedback if player presses E beside a seated diner while holding wrong item
+	if held_item != null and not held_item.is_cooked_dish() and not held_item.is_lure_soda():
+		var near_diner := game_manager.find_nearest_customer(global_position, 2.05, true)
+		if near_diner != null:
+			var hint := "BURN IN INCINERATOR!" if (held_item.is_evidence() or held_item.kind == ItemEntity.ItemKind.BURNT_DISH) else "CHOP & GRILL FIRST!"
+			if game_manager.sound:
+				game_manager.sound.play_sign()
+			game_manager.spawn_popup(near_diner.global_position + Vector3(0.0, 1.65, 0.0), hint, Color("#FFD23F"))
+			return false
+
 	# 2. Interact with nearest kitchen station
-	var st := diner_world.find_nearest_station(global_position, 1.48)
+	var st := diner_world.find_nearest_station(global_position, 1.62)
 	if not st.is_empty():
 		var kind := str(st["kind"])
 		var st_item: ItemEntity = st["item"]
@@ -219,12 +229,14 @@ func try_interact() -> bool:
 		if kind == "chop":
 			if held_item != null and held_item.is_raw_meat() and st_item == null:
 				_reparent_item_to(held_item, st_node, Vector3(0.0, 0.88, 0.0))
+				held_item.set_label_visible(false)
 				st["item"] = held_item
 				held_item = null
 				return true
 			elif st_item != null and st_item.is_raw_meat() and held_item == null:
 				var prepped_k := ItemEntity.ItemKind.PREPPED_BOAR if st_item.kind == ItemEntity.ItemKind.RAW_BOAR else ItemEntity.ItemKind.PREPPED_DEER
 				st_item.setup(prepped_k)
+				st_item.set_label_visible(false)
 				if game_manager.sound:
 					game_manager.sound.play_chop()
 				game_manager.spawn_popup(st_node.global_position + Vector3(0.0, 1.35, 0.0), "CHOPPED!", Color("#FFD23F"))
@@ -233,6 +245,7 @@ func try_interact() -> bool:
 		if kind == "grill":
 			if held_item != null and held_item.is_prepped_meat() and st_item == null:
 				_reparent_item_to(held_item, st_node, Vector3(0.0, 0.88, 0.0))
+				held_item.set_label_visible(false)
 				st["item"] = held_item
 				st["progress"] = 0.0
 				held_item = null
@@ -246,6 +259,24 @@ func try_interact() -> bool:
 			st["progress"] = 0.0
 			_pickup_item(st_item)
 			return true
+
+		# Incompatible held item in front of a station -> explain instead of silently dropping on the floor!
+		if held_item != null:
+			var msg := "HANDS FULL! ([Q] TOSS)"
+			if kind == "grill" and held_item.is_raw_meat():
+				msg = "CHOP ON BOARD FIRST!"
+			elif kind == "grill" and st_item != null:
+				msg = "GRILL FULL!"
+			elif kind == "chop" and st_item != null:
+				msg = "BOARD FULL! [E] EMPTY HAND"
+			elif kind == "processor":
+				msg = "DRAG KO BODY HERE!"
+			elif kind == "incinerator":
+				msg = "ONLY EVIDENCE / BURNT!"
+			if game_manager.sound:
+				game_manager.sound.play_sign()
+			game_manager.spawn_popup(st_node.global_position + Vector3(0.0, 1.55, 0.0), msg, Color("#FFD23F"))
+			return false
 
 	# 3. Empty-handed: Wet Sign / Radio / retrieve hidden body / grab KO'd body / loose item
 	if held_item == null:
@@ -263,7 +294,7 @@ func try_interact() -> bool:
 				game_manager.spawn_popup(global_position + Vector3(0.0, 1.5, 0.0), "RADIO OFF", Color("#B0A8A0"))
 			return true
 
-		var occ_spot := diner_world.find_nearest_hide_spot(global_position, 1.80)
+		var occ_spot := diner_world.find_nearest_hide_spot(global_position, 1.95)
 		if not occ_spot.is_empty():
 			var hb: KnockedOutBody = occ_spot["hidden_body"]
 			if hb != null and is_instance_valid(hb):
@@ -291,6 +322,7 @@ func try_interact() -> bool:
 		var drop_p := global_position + forward_vec * 0.55
 		drop_p.y = 0.05
 		_reparent_item_to(held_item, game_manager.get_parent(), drop_p)
+		held_item.set_label_visible(true)
 		game_manager.loose_items.append(held_item)
 		held_item = null
 		return true
@@ -309,13 +341,13 @@ func try_bonk_or_mop() -> bool:
 	tw.tween_property(_visual_root, "scale", Vector3.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 	# 1. BONK priority over MOP (Section 8.1); seated diners are excluded from accidental bonk!
-	var target := game_manager.find_nearest_bonkable_customer(global_position, 1.65)
+	var target := game_manager.find_nearest_bonkable_customer(global_position, 1.72)
 	if target != null:
 		game_manager.perform_bonk(target)
 		return true
 
 	# 2. Scrub nearby alien goo puddle!
-	var puddle := game_manager.find_nearest_puddle(global_position, 1.55)
+	var puddle := game_manager.find_nearest_puddle(global_position, 1.60)
 	if puddle != null:
 		var cleaned := puddle.scrub(0.55)
 		if game_manager.sound:
@@ -324,6 +356,14 @@ func try_bonk_or_mop() -> bool:
 		if cleaned:
 			game_manager.goo_puddles.erase(puddle)
 		return true
+
+	# 3. Helpful feedback when pressing Space beside a seated diner in public!
+	var seated := game_manager.find_nearest_customer(global_position, 1.85, true)
+	if seated != null:
+		if game_manager.sound:
+			game_manager.sound.play_sign()
+		game_manager.spawn_popup(seated.global_position + Vector3(0.0, 1.65, 0.0), "TOO PUBLIC! WAIT ALONE OR LURE!", Color("#FFD23F"))
+		return false
 
 	return false
 
@@ -342,6 +382,7 @@ func try_toss() -> bool:
 	end_p.z = clampf(end_p.z, -3.9, 3.6)
 	end_p.y = 0.06
 	_reparent_item_to(it, game_manager.get_parent(), global_position + Vector3(0.0, 0.8, 0.0))
+	it.set_label_visible(true)
 	it.toss_to(global_position + Vector3(0.0, 0.8, 0.0), end_p, 0.36)
 	game_manager.loose_items.append(it)
 	return true
@@ -361,6 +402,7 @@ func _start_dragging_body(body: KnockedOutBody) -> void:
 
 func _pickup_item(it: ItemEntity) -> void:
 	held_item = it
+	it.set_label_visible(true)
 	_reparent_item_to(it, _hold_anchor, Vector3.ZERO)
 
 

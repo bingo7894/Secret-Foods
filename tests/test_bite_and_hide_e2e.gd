@@ -360,6 +360,42 @@ func _process(delta: float) -> bool:
 		if not has_p2:
 			_ok = false
 
+		print("=== 11. PHYSICS COLLIDERS & NO-SILENT-DROP GUARD ===")
+		# Drive Chef1 straight north into Grill 2 (0.85, 0, -3.65)
+		_chef1.global_position = Vector3(0.85, 0.0, -2.55)
+		for _f in range(25):
+			_chef1.velocity = Vector3(0.0, 0.0, -5.2)
+			_chef1.move_and_slide()
+		var d_grill := Vector2(_chef1.global_position.x, _chef1.global_position.z).distance_to(Vector2(0.85, -3.65))
+		print("Grill 2 collision distance: %.2f (want > 0.52)" % d_grill)
+		if d_grill <= 0.52:
+			print("FAIL: Chef1 walked through Grill 2!")
+			_ok = false
+
+		# Holding RAW_BOAR in front of Grill 2 must NOT silently drop it onto the floor!
+		var raw_test := ItemEntity.new()
+		raw_test.setup(ItemEntity.ItemKind.RAW_BOAR)
+		_main.add_child(raw_test)
+		_chef1._pickup_item(raw_test)
+		var interact_res := _chef1.try_interact()
+		var kept_item := (_chef1.held_item == raw_test)
+		print("Grill 2 w/ RAW_BOAR: returned=%s (want false), kept_item=%s (want true)" % [interact_res, kept_item])
+		if interact_res or not kept_item:
+			print("FAIL: incompatible station interaction dropped held item!")
+			_ok = false
+		_chef1.reset_carried()
+
+		# Drive Chef1 straight north into Booth 1 (-1.8, 0, 1.40) from front aisle
+		_chef1.global_position = Vector3(-1.8, 0.0, 2.55)
+		for _f in range(25):
+			_chef1.velocity = Vector3(0.0, 0.0, -5.2)
+			_chef1.move_and_slide()
+		var d_booth := Vector2(_chef1.global_position.x, _chef1.global_position.z).distance_to(Vector2(-1.8, 1.40))
+		print("Booth 1 collision distance: %.2f (want > 0.52)" % d_booth)
+		if d_booth <= 0.52:
+			print("FAIL: Chef1 walked through Booth 1!")
+			_ok = false
+
 		print("PASS:", _ok)
 		quit(0 if _ok else 1)
 		return true
