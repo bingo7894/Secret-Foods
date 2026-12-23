@@ -11,11 +11,13 @@ enum ItemKind {
 	BURNT_DISH,
 	EVIDENCE_BOAR_CAP,
 	EVIDENCE_DEER_CASE,
+	LURE_SODA,
 }
 
 const MODEL_BOAR_MEAT := "res://assets/models/item_meat_boar.glb"
 const MODEL_DEER_MEAT := "res://assets/models/item_meat_deer.glb"
 const MODEL_PLATE := "res://assets/models/item_plate_dish.glb"
+const MODEL_LURE_SODA := "res://assets/models/item_lure_soda.glb"
 
 var kind: ItemKind = ItemKind.RAW_BOAR
 var is_flying: bool = false
@@ -48,6 +50,10 @@ func is_prepped_meat() -> bool:
 	return kind == ItemKind.PREPPED_BOAR or kind == ItemKind.PREPPED_DEER
 
 
+func is_lure_soda() -> bool:
+	return kind == ItemKind.LURE_SODA
+
+
 func get_display_name() -> String:
 	match kind:
 		ItemKind.RAW_BOAR: return "RAW BOAR"
@@ -59,6 +65,7 @@ func get_display_name() -> String:
 		ItemKind.BURNT_DISH: return "BURNT!"
 		ItemKind.EVIDENCE_BOAR_CAP: return "EVIDENCE: CAP!"
 		ItemKind.EVIDENCE_DEER_CASE: return "EVIDENCE: ANTLER!"
+		ItemKind.LURE_SODA: return "CHILI SODA!"
 	return "ITEM"
 
 
@@ -114,6 +121,9 @@ func _rebuild_visual() -> void:
 			label_col = Color("#FF5A4E")
 		ItemKind.EVIDENCE_DEER_CASE:
 			label_col = Color("#FF5A4E")
+		ItemKind.LURE_SODA:
+			model_path = MODEL_LURE_SODA
+			label_col = Color("#FF6B6B")
 
 	if model_path != "" and ResourceLoader.exists(model_path):
 		var sc: PackedScene = load(model_path)
@@ -133,12 +143,12 @@ func _rebuild_visual() -> void:
 		_label.queue_free()
 	_label = Label3D.new()
 	_label.text = get_display_name()
-	_label.font_size = 24
-	_label.position = Vector3(0.0, 0.54, 0.0)
+	_label.font_size = 26
+	_label.position = Vector3(0.0, 0.62, 0.0)
 	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_label.modulate = label_col
-	_label.outline_size = 7
-	_label.outline_modulate = Color("#241812")
+	_label.outline_size = 10
+	_label.outline_modulate = Color("#1A100B")
 	add_child(_label)
 
 

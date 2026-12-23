@@ -7,10 +7,10 @@
 [ext_resource type="Script" path="res://scripts/diner_hud.gd" id="5_hud"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_diner"]
-sky_top_color = Color(0.42, 0.66, 0.85, 1)
-sky_horizon_color = Color(0.88, 0.90, 0.80, 1)
-ground_bottom_color = Color(0.32, 0.42, 0.28, 1)
-ground_horizon_color = Color(0.62, 0.74, 0.54, 1)
+sky_top_color = Color(0.14, 0.21, 0.34, 1)
+sky_horizon_color = Color(0.32, 0.37, 0.48, 1)
+ground_bottom_color = Color(0.10, 0.13, 0.16, 1)
+ground_horizon_color = Color(0.22, 0.26, 0.32, 1)
 
 [sub_resource type="Sky" id="Sky_diner"]
 sky_material = SubResource("ProceduralSkyMaterial_diner")
@@ -19,10 +19,17 @@ sky_material = SubResource("ProceduralSkyMaterial_diner")
 background_mode = 2
 sky = SubResource("Sky_diner")
 ambient_light_source = 3
-ambient_light_energy = 0.36
+ambient_light_energy = 0.24
 tonemap_mode = 3
-tonemap_exposure = 0.94
-tonemap_white = 1.2
+tonemap_exposure = 0.78
+tonemap_white = 1.35
+ssao_enabled = true
+ssao_radius = 0.85
+ssao_intensity = 1.45
+glow_enabled = true
+glow_intensity = 0.20
+glow_bloom = 0.04
+glow_hdr_threshold = 1.45
 
 [node name="MainDiner" type="Node3D"]
 
@@ -31,20 +38,20 @@ environment = SubResource("Environment_diner")
 
 [node name="KeyLight" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.848048, -0.359605, 0.389191, 0, 0.73445, 0.678663, -0.529919, -0.575538, 0.622854, 5, 10, 6)
-light_color = Color(1, 0.92, 0.79, 1)
-light_energy = 0.96
+light_color = Color(1, 0.90, 0.75, 1)
+light_energy = 0.76
 shadow_enabled = true
-shadow_blur = 2.2
-shadow_opacity = 0.68
+shadow_blur = 2.0
+shadow_opacity = 0.62
 
 [node name="RimLight" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.766044, -0.321394, -0.55667, 0, 0.866025, -0.5, 0.642788, 0.383022, 0.663414, -5, 6, -6)
-light_color = Color(0.95, 0.88, 0.78, 1)
-light_energy = 0.34
+light_color = Color(0.62, 0.76, 0.98, 1)
+light_energy = 0.28
 
 [node name="Camera3D" type="Camera3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 0.71934, 0.694658, 0, -0.694658, 0.71934, 0.0, 12.2, 12.6)
-fov = 35.0
+transform = Transform3D(1, 0, 0, 0, 0.71934, 0.694658, 0, -0.694658, 0.71934, 0.15, 11.2, 11.4)
+fov = 31.5
 
 [node name="DinerSound" type="Node" parent="."]
 script = ExtResource("1_snd")

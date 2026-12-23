@@ -48,11 +48,13 @@ var _forward_vec: Vector3 = Vector3(0.0, 0.0, 1.0)
 static var _outline_mat: StandardMaterial3D = null
 
 
-func setup(p_species: Species, p_table_idx: int, p_desired: ItemEntity.ItemKind, p_smoke_pref: bool) -> void:
+func setup(p_species: Species, p_table_idx: int, p_desired: ItemEntity.ItemKind, p_smoke_pref: bool, p_patience: float = 75.0) -> void:
 	species = p_species
 	table_index = p_table_idx
 	desired_dish = p_desired
 	wants_smoke_next = p_smoke_pref
+	order_max_time = p_patience
+	order_time_left = p_patience
 	name = "Alien_%s_%d" % ["Boar" if species == Species.BOAR else "Deer", p_table_idx]
 
 	collision_layer = 4
@@ -134,6 +136,19 @@ func _physics_process(delta: float) -> void:
 			if secluded_timer <= 0.0:
 				_return_to_seat()
 
+	# Wet Floor Sign intercepts approaching restroom customers
+	if state == State.GOING_RESTROOM and diner_world != null and diner_world.is_restroom_blocked():
+		if global_position.z > -0.82 and global_position.distance_to(DinerWorld.RESTROOM_DOOR) < 1.75:
+			var seat := DinerWorld.TABLE_SEATS[clampi(table_index, 0, DinerWorld.TABLE_SEATS.size() - 1)]
+			_waypoints = [seat]
+			state = State.ENTERING
+			routine_timer = randf_range(8.0, 12.0)
+			if game_manager:
+				game_manager.spawn_popup(global_position + Vector3(0.0, 1.55, 0.0), "WET FLOOR!", Color("#FFD23F"))
+			if _status_label:
+				_status_label.text = "Wet Floor! Returning..."
+				_status_label.modulate = Color("#FFD23F")
+
 	# Periodically scan vision cone for alien goo or dropped evidence!
 	if state != State.PANIC_WITNESS and state != State.LEAVING:
 		_scan_timer -= delta
@@ -166,7 +181,34 @@ func _on_arrived() -> void:
 			queue_free()
 
 
+func force_restroom_break() -> bool:
+	if has_been_bonked or is_served or state == State.PANIC_WITNESS or state == State.LEAVING:
+		return false
+	state = State.GOING_RESTROOM
+	_waypoints = [Vector3(-4.2, 0.0, 0.4), DinerWorld.RESTROOM_DOOR, DinerWorld.RESTROOM_SPOT]
+	wants_smoke_next = true
+	if _status_label:
+		_status_label.text = "URGENT RESTROOM!!"
+		_status_label.modulate = Color("#FF6B6B")
+	return true
+
+
+func force_smoking_break() -> bool:
+	if has_been_bonked or is_served or state == State.PANIC_WITNESS or state == State.LEAVING:
+		return false
+	state = State.GOING_SMOKING
+	_waypoints = [Vector3(1.9, 0.0, 0.85), DinerWorld.ALLEY_SIDE_DOOR, DinerWorld.SMOKING_SPOT]
+	wants_smoke_next = false
+	if _status_label:
+		_status_label.text = "Radio -> Smoke Break!"
+		_status_label.modulate = Color("#FF74B8")
+	return true
+
+
 func _start_secluded_break() -> void:
+	if not wants_smoke_next and diner_world != null and diner_world.is_restroom_blocked():
+		routine_timer = 3.0
+		return
 	if wants_smoke_next:
 		state = State.GOING_SMOKING
 		_waypoints = [Vector3(1.9, 0.0, 0.85), DinerWorld.ALLEY_SIDE_DOOR, DinerWorld.SMOKING_SPOT]
@@ -200,11 +242,15 @@ func _start_leaving() -> void:
 		_status_label.text = "Bye!"
 
 
-func fulfill_order() -> void:
+func fulfill_order(is_wrong_dish: bool = false) -> void:
 	is_served = true
 	if _status_label:
-		_status_label.text = "YUM! ★"
-		_status_label.modulate = Color("#5CE66E")
+		if is_wrong_dish:
+			_status_label.text = "WRONG?! 😠"
+			_status_label.modulate = Color("#FF9B3D")
+		else:
+			_status_label.text = "YUM! ★"
+			_status_label.modulate = Color("#5CE66E")
 	var tw := create_tween()
 	tw.tween_interval(1.2)
 	tw.tween_callback(_start_leaving)
@@ -215,7 +261,7 @@ func trigger_panic(reason: String = "WITNESS!") -> void:
 		return
 	state = State.PANIC_WITNESS
 	if _vision_mat:
-		_vision_mat.albedo_color = Color(1.0, 0.22, 0.18, 0.36)
+		_vision_mat.albedo_color = Color(1.0, 0.22, 0.18, 0.42)
 	if _status_label:
 		_status_label.text = "! %s" % reason
 		_status_label.modulate = Color("#FF3B30")
@@ -306,7 +352,7 @@ func _build_vision_cone() -> void:
 	var im := ImmediateMesh.new()
 	im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	var half_rad := deg_to_rad(VISION_HALF_ANGLE_DEG)
-	var segs := 10
+	var segs := 14
 	for i in range(segs):
 		var a0 := lerpf(-half_rad, half_rad, float(i) / float(segs))
 		var a1 := lerpf(-half_rad, half_rad, float(i + 1) / float(segs))
@@ -319,18 +365,42 @@ func _build_vision_cone() -> void:
 	_vision_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_vision_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_vision_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_vision_mat.albedo_color = Color(1.0, 0.90, 0.32, 0.16)
+	_vision_mat.albedo_color = Color(1.0, 0.84, 0.20, 0.24)
 	_vision_mesh.material_override = _vision_mat
 	_visual_root.add_child(_vision_mesh)
+
+	# Crisp outer arc boundary ribbon so vision range reads unmistakably!
+	var rim := MeshInstance3D.new()
+	var rm := ImmediateMesh.new()
+	rm.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	var r_in := VISION_RANGE - 0.08
+	for i in range(segs):
+		var a0 := lerpf(-half_rad, half_rad, float(i) / float(segs))
+		var a1 := lerpf(-half_rad, half_rad, float(i + 1) / float(segs))
+		var p0 := Vector3(sin(a0) * r_in, 0.048, cos(a0) * r_in)
+		var p1 := Vector3(sin(a0) * VISION_RANGE, 0.048, cos(a0) * VISION_RANGE)
+		var p2 := Vector3(sin(a1) * VISION_RANGE, 0.048, cos(a1) * VISION_RANGE)
+		var p3 := Vector3(sin(a1) * r_in, 0.048, cos(a1) * r_in)
+		rm.surface_add_vertex(p0); rm.surface_add_vertex(p1); rm.surface_add_vertex(p2)
+		rm.surface_add_vertex(p0); rm.surface_add_vertex(p2); rm.surface_add_vertex(p3)
+	rm.surface_end()
+	rim.mesh = rm
+	var rim_mat := StandardMaterial3D.new()
+	rim_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	rim_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	rim_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	rim_mat.albedo_color = Color(1.0, 0.88, 0.24, 0.72)
+	rim.material_override = rim_mat
+	_visual_root.add_child(rim)
 
 
 func _build_status_label() -> void:
 	_status_label = Label3D.new()
-	_status_label.position = Vector3(0.0, 1.65, 0.0)
-	_status_label.font_size = 24
+	_status_label.position = Vector3(0.0, 1.72, 0.0)
+	_status_label.font_size = 28
 	_status_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_status_label.outline_size = 7
-	_status_label.outline_modulate = Color("#241812")
+	_status_label.outline_size = 10
+	_status_label.outline_modulate = Color("#1A100B")
 	_status_label.text = "Entering..."
 	add_child(_status_label)
 
@@ -351,11 +421,15 @@ func _apply_face_and_outline(node: Node) -> void:
 				if mat is StandardMaterial3D:
 					var mn := mat.resource_name.to_lower()
 					var cloned := mat.duplicate() as StandardMaterial3D
-					if "face" in mn or "atlas" in mn or "face" in mi.name.to_lower():
-						cloned.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-						cloned.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-						cloned.render_priority = 2
+					var is_face_detail := ("face" in mn or "atlas" in mn or "eye" in mn or "highlight" in mn or "blush" in mn or "brow" in mn or "face" in mi.name.to_lower())
+					if is_face_detail:
 						cloned.next_pass = null
+						if "atlas" in mn:
+							cloned.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+							cloned.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+							cloned.render_priority = 2
+						elif "highlight" in mn:
+							cloned.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 					else:
 						cloned.next_pass = _outline_mat
 					mi.set_surface_override_material(s, cloned)

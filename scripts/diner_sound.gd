@@ -19,6 +19,9 @@ var _w_busted: AudioStreamWAV
 var _w_pass: AudioStreamWAV
 var _w_grind: AudioStreamWAV
 var _w_hide: AudioStreamWAV
+var _w_soda: AudioStreamWAV
+var _w_radio: AudioStreamWAV
+var _w_sign: AudioStreamWAV
 
 
 func _ready() -> void:
@@ -39,6 +42,9 @@ func _ready() -> void:
 	_w_pass = _make_arp([523.25, 659.25, 783.99, 1046.5], 0.10, 0.48)
 	_w_grind = _make_arp([140.0, 185.0, 155.0, 210.0, 165.0], 0.08, 0.45)
 	_w_hide = _make_tone(180.0, 0.14, 0.50, 0.40, 0.65)
+	_w_soda = _make_arp([587.33, 783.99, 1046.5, 1318.5], 0.055, 0.38)
+	_w_radio = _make_arp([392.0, 523.25, 440.0, 659.25], 0.075, 0.36)
+	_w_sign = _make_tone(520.0, 0.07, 0.42, 0.50, 0.45)
 
 	_bgm_player = AudioStreamPlayer.new()
 	_bgm_player.volume_db = -19.0
@@ -61,6 +67,9 @@ func play_busted() -> void: _play(_w_busted, 1.0, -3.0)
 func play_pass() -> void: _play(_w_pass, 1.0, -4.0)
 func play_grind() -> void: _play(_w_grind, 1.0, -4.0)
 func play_hide() -> void: _play(_w_hide, 1.0, -4.5)
+func play_soda() -> void: _play(_w_soda, 1.0, -4.5)
+func play_radio() -> void: _play(_w_radio, 1.0, -5.0)
+func play_sign() -> void: _play(_w_sign, 1.0, -5.0)
 
 
 func toggle_bgm() -> bool:

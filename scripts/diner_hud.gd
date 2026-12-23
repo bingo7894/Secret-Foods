@@ -4,6 +4,10 @@ var _gm: DinerGameManager
 var _orders_box: HBoxContainer
 var _susp_bar: ProgressBar
 var _susp_fill: StyleBoxFlat
+var _floor_rect: ColorRect
+var _floor_label: Label
+var _tut_panel: PanelContainer
+var _tut_label: Label
 var _ev_label: Label
 var _timer_label: Label
 var _cash_label: Label
@@ -22,6 +26,7 @@ func _ready() -> void:
 		_gm.stats_changed.connect(_on_stats_changed)
 		_gm.orders_updated.connect(_on_orders_updated)
 		_gm.shift_finished.connect(_on_shift_finished)
+		_gm.tutorial_updated.connect(_on_tutorial_updated)
 
 
 func _process(_delta: float) -> void:
@@ -73,6 +78,20 @@ func _on_stats_changed(cash: int, susp: float, ev_count: int, served: int) -> vo
 		_susp_fill.bg_color = Color("#5CE66E")
 	_ev_label.text = "⚠ %d EVIDENCE!" % ev_count if ev_count > 0 else "CLEAN ✓"
 	_ev_label.add_theme_color_override("font_color", Color("#FF6A4E") if ev_count > 0 else Color("#8EF567"))
+	if _gm and _floor_rect:
+		var fl_ratio := clampf(_gm.suspicion_floor / 100.0, 0.0, 1.0)
+		_floor_rect.anchor_right = fl_ratio
+		_floor_rect.visible = _gm.suspicion_floor > 0.0
+	if _gm and _floor_label:
+		_floor_label.visible = _gm.suspicion_floor > 0.0
+		_floor_label.text = "LOCKED FLOOR: %d%%" % int(_gm.suspicion_floor)
+
+
+func _on_tutorial_updated(step: int, hint: String) -> void:
+	if _tut_panel == null or _tut_label == null:
+		return
+	_tut_panel.visible = step > 0 and hint != ""
+	_tut_label.text = hint
 
 
 func _on_orders_updated(customers: Array) -> void:
@@ -171,7 +190,40 @@ func _build_ui() -> void:
 	_susp_fill = StyleBoxFlat.new()
 	_susp_fill.bg_color = Color("#5CE66E")
 	_susp_bar.add_theme_stylebox_override("fill", _susp_fill)
+	_floor_rect = ColorRect.new()
+	_floor_rect.color = Color("#7A1616")
+	_floor_rect.anchor_left = 0.0
+	_floor_rect.anchor_right = 0.0
+	_floor_rect.anchor_top = 0.0
+	_floor_rect.anchor_bottom = 1.0
+	_floor_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_floor_rect.visible = false
+	_susp_bar.add_child(_floor_rect)
 	sv.add_child(_susp_bar)
+	_floor_label = Label.new()
+	_floor_label.add_theme_font_size_override("font_size", 10)
+	_floor_label.add_theme_color_override("font_color", Color("#FF8A80"))
+	_floor_label.visible = false
+	sv.add_child(_floor_label)
+
+	# Night 1 Tutorial Hint Banner (docked cleanly above bottom bar, never blocking room headers!)
+	_tut_panel = PanelContainer.new()
+	_tut_panel.anchor_left = 0.5; _tut_panel.anchor_right = 0.5
+	_tut_panel.anchor_top = 1.0; _tut_panel.anchor_bottom = 1.0
+	_tut_panel.offset_left = -330; _tut_panel.offset_right = 330
+	_tut_panel.offset_top = -90; _tut_panel.offset_bottom = -52
+	var tut_sb := ps.duplicate() as StyleBoxFlat
+	tut_sb.border_width_left = 2; tut_sb.border_width_right = 2
+	tut_sb.border_width_top = 2; tut_sb.border_width_bottom = 2
+	tut_sb.border_color = Color("#FFD23F")
+	_tut_panel.add_theme_stylebox_override("panel", tut_sb)
+	_tut_panel.visible = false
+	add_child(_tut_panel)
+	_tut_label = Label.new()
+	_tut_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_tut_label.add_theme_font_size_override("font_size", 13)
+	_tut_label.add_theme_color_override("font_color", Color("#FFD23F"))
+	_tut_panel.add_child(_tut_label)
 
 	# Top-right Cash & Clock
 	var rp := PanelContainer.new()

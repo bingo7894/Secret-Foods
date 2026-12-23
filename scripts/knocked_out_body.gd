@@ -131,11 +131,15 @@ func _apply_face_and_outline(node: Node) -> void:
 				if mat is StandardMaterial3D:
 					var mn := mat.resource_name.to_lower()
 					var cloned := mat.duplicate() as StandardMaterial3D
-					if "face" in mn or "atlas" in mn or "face" in mi.name.to_lower():
-						cloned.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-						cloned.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-						cloned.render_priority = 2
+					var is_face_detail := ("face" in mn or "atlas" in mn or "eye" in mn or "highlight" in mn or "blush" in mn or "brow" in mn or "face" in mi.name.to_lower())
+					if is_face_detail:
 						cloned.next_pass = null
+						if "atlas" in mn:
+							cloned.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+							cloned.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+							cloned.render_priority = 2
+						elif "highlight" in mn:
+							cloned.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 					else:
 						cloned.next_pass = _outline_mat
 					mi.set_surface_override_material(s, cloned)

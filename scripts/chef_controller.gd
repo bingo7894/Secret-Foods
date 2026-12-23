@@ -178,10 +178,16 @@ func try_interact() -> bool:
 		body_to_drop.set_dragged(false)
 		return true
 
-	# 1. Serve cooked dish to seated customer ordering it!
+	# 1. Serve Lure Soda or cooked dish to seated customer!
+	if held_item != null and held_item.is_lure_soda():
+		var lure_cust := game_manager.find_nearest_customer(global_position, 1.85, true)
+		if lure_cust != null and game_manager.serve_lure_soda_to_customer(held_item, lure_cust):
+			held_item = null
+			return true
+
 	if held_item != null and held_item.is_cooked_dish():
 		var customer := game_manager.find_nearest_customer(global_position, 1.85, true)
-		if customer != null and customer.desired_dish == held_item.kind:
+		if customer != null:
 			var served := game_manager.serve_dish_to_customer(held_item, customer)
 			if served:
 				held_item = null
@@ -193,6 +199,16 @@ func try_interact() -> bool:
 		var kind := str(st["kind"])
 		var st_item: ItemEntity = st["item"]
 		var st_node := st["node"] as Node3D
+
+		if kind == "soda" and held_item == null:
+			var cup := diner_world.dispense_lure_soda()
+			if cup != null:
+				game_manager.get_parent().add_child(cup)
+				_pickup_item(cup)
+				game_manager.spawn_popup(st_node.global_position + Vector3(0.0, 1.45, 0.0), "CHILI SODA! SERVE TO LURE!", Color("#FF6B6B"))
+				return true
+			game_manager.spawn_popup(st_node.global_position + Vector3(0.0, 1.45, 0.0), "OUT OF SODA!", Color("#B0A8A0"))
+			return false
 
 		if kind == "incinerator" and held_item != null:
 			if held_item.is_evidence() or held_item.kind == ItemEntity.ItemKind.BURNT_DISH:
@@ -231,8 +247,22 @@ func try_interact() -> bool:
 			_pickup_item(st_item)
 			return true
 
-	# 3. Empty-handed: retrieve hidden body, grab floor KO'd body, or pick up loose item
+	# 3. Empty-handed: Wet Sign / Radio / retrieve hidden body / grab KO'd body / loose item
 	if held_item == null:
+		if diner_world.is_near_wet_sign(global_position, 1.55) and not diner_world.is_restroom_blocked():
+			if diner_world.deploy_wet_sign():
+				game_manager.spawn_popup(global_position + Vector3(0.0, 1.5, 0.0), "RESTROOM BLOCKED (9s)!", Color("#FFD23F"))
+				return true
+
+		if diner_world.is_near_radio(global_position, 1.55):
+			var radio_on := diner_world.toggle_radio()
+			if radio_on:
+				game_manager.trigger_radio_lure()
+				game_manager.spawn_popup(global_position + Vector3(0.0, 1.5, 0.0), "RADIO ON! BOARS -> ALLEY!", Color("#7AE0FF"))
+			else:
+				game_manager.spawn_popup(global_position + Vector3(0.0, 1.5, 0.0), "RADIO OFF", Color("#B0A8A0"))
+			return true
+
 		var occ_spot := diner_world.find_nearest_hide_spot(global_position, 1.80)
 		if not occ_spot.is_empty():
 			var hb: KnockedOutBody = occ_spot["hidden_body"]
@@ -278,7 +308,13 @@ func try_bonk_or_mop() -> bool:
 	_visual_root.scale = Vector3(1.18, 0.86, 1.18)
 	tw.tween_property(_visual_root, "scale", Vector3.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
-	# 1. Scrub nearby alien goo puddle first!
+	# 1. BONK priority over MOP (Section 8.1); seated diners are excluded from accidental bonk!
+	var target := game_manager.find_nearest_bonkable_customer(global_position, 1.65)
+	if target != null:
+		game_manager.perform_bonk(target)
+		return true
+
+	# 2. Scrub nearby alien goo puddle!
 	var puddle := game_manager.find_nearest_puddle(global_position, 1.55)
 	if puddle != null:
 		var cleaned := puddle.scrub(0.55)
@@ -287,12 +323,6 @@ func try_bonk_or_mop() -> bool:
 		game_manager.spawn_popup(puddle.global_position + Vector3(0.0, 0.9, 0.0), "SPARKLING CLEAN!" if cleaned else "SCRUB!", Color("#7AE0FF"))
 		if cleaned:
 			game_manager.goo_puddles.erase(puddle)
-		return true
-
-	# 2. BONK nearby alien customer with Frying Pan!
-	var target := game_manager.find_nearest_customer(global_position, 1.65, false)
-	if target != null:
-		game_manager.perform_bonk(target)
 		return true
 
 	return false
@@ -325,6 +355,8 @@ func _start_dragging_body(body: KnockedOutBody) -> void:
 	body.position = Vector3.ZERO
 	body.rotation = Vector3.ZERO
 	body.set_dragged(true)
+	if game_manager:
+		game_manager.notify_body_dragged()
 
 
 func _pickup_item(it: ItemEntity) -> void:
@@ -340,7 +372,17 @@ func _reparent_item_to(it: ItemEntity, new_parent: Node, local_pos: Vector3) -> 
 	it.rotation = Vector3.ZERO
 
 
+static var _outline_mat: StandardMaterial3D = null
+
+
 func _tint_and_fix_materials(node: Node, accent: Color) -> void:
+	if _outline_mat == null:
+		_outline_mat = StandardMaterial3D.new()
+		_outline_mat.cull_mode = BaseMaterial3D.CULL_FRONT
+		_outline_mat.grow = true
+		_outline_mat.grow_amount = 0.015
+		_outline_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_outline_mat.albedo_color = Color("#4A2E1B")
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		if mi.mesh:
@@ -349,12 +391,20 @@ func _tint_and_fix_materials(node: Node, accent: Color) -> void:
 				if mat is StandardMaterial3D:
 					var mn := mat.resource_name.to_lower()
 					var cloned := mat.duplicate() as StandardMaterial3D
+					var is_face_detail := ("face" in mn or "atlas" in mn or "eye" in mn or "highlight" in mn or "blush" in mn or "brow" in mn or "face" in mi.name.to_lower())
 					if "accent" in mn:
 						cloned.albedo_color = accent
-					elif "face" in mn or "atlas" in mn or "face" in mi.name.to_lower():
-						cloned.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-						cloned.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-						cloned.render_priority = 2
+						cloned.next_pass = _outline_mat
+					elif is_face_detail:
+						cloned.next_pass = null
+						if "atlas" in mn:
+							cloned.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+							cloned.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+							cloned.render_priority = 2
+						elif "highlight" in mn:
+							cloned.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+					else:
+						cloned.next_pass = _outline_mat
 					mi.set_surface_override_material(s, cloned)
 	for ch in node.get_children():
 		_tint_and_fix_materials(ch, accent)
