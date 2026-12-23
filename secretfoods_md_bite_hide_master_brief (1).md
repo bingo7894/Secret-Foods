@@ -378,4 +378,29 @@ godot_console --headless --path "C:\workspace\PlantGame" --script "res://tests/t
 
 ## 9. Proposals & Open Questions (Unapproved)
 
-None at the moment. Add new ideas here.
+> **Status:** Proposals from a spec review on 2026-12-23. **Unapproved.** Do not implement any item until the owner approves it. When approved, move the item into Section 8 and update the baseline sections only after the code changes.
+
+### 9.1 Police: what a BONK does to an officer (C1 / C2 gap)
+- **Problem:** C1 says a BONK from outside the officer's vision cone cancels the radio call, but never says what happens to the officer. From C2 on, later raids send a helmeted officer who cannot be bonked, so the player has no way to stop a radio call at all.
+- **Proposed fix (C1, before C2 exists):** BONK stuns the officer for `4.0 s` (dizzy stars, no `KnockedOutBody`, no goo, no evidence, cannot be dragged). The radio call is cancelled and the patrol resumes from the current waypoint. Each officer can be stunned once per raid; a second detection runs the full `3.0 s` call. A customer who sees the BONK still triggers the normal `+18` witness rule.
+- **Proposed fix (C2, helmeted officer):** pan BONK gives `*CLANG!*` (same feedback as the Rhino) and does not cancel the call. A `Q` toss stuns the officer for `2.0 s` (reuse Witness Domino) and pauses the radio; if the evidence is still visible when the stun ends, the call restarts from `0`.
+
+### 9.2 Soap Trap vs. the Rhino's break route
+- **Problem:** the Soap Trap works only in the Restroom, but customers alternate Restroom / Smoking Alley (`wants_smoke_next`). With 1 Rhino per shift, the trap may never fire.
+- **Proposed fix:** the Rhino's first break is always the Restroom (`wants_smoke_next = false` on spawn), and `LURE_SODA` works on the Rhino so the player can force a second Restroom visit.
+
+### 9.3 Regular Customer `+25`: when it counts
+- **Problem:** "their disappearance adds `+25` suspicion" does not say when it applies or whether it stacks with other events.
+- **Proposed fix:** apply `+25` once, when the processor consumes the Regular's body, or at shift end if the body is still hidden or unprocessed. Never twice for the same Regular. It stacks with `+18` (witnessed BONK) and `+15` (body spotted), because those are separate events.
+
+### 9.4 Wake-Up Timer reset exploit
+- **Problem:** Phase B does not say whether the timer restarts when a body is taken out of a hide spot and hidden again. If it restarts, players can stretch it forever.
+- **Proposed fix:** the timer belongs to the body (`KnockedOutBody.wake_timer`), not the hide spot. It starts on the first hide (`25–30 s`) and keeps counting while dragged and while hidden again; it never resets. Snooze Bonk stays once per body. If it reaches `0` while being dragged, the alien wakes in the Chef's grip and becomes `PANIC_WITNESS`.
+
+### 9.5 Serve payout range in the Section 3 flowchart
+- **Problem:** the flowchart says `(+$60–$90)`, but the menu table gives Boar Steak `$60 + $5..$20` and Venison Burger `$70 + $5..$20`.
+- **Proposed fix:** change the flowchart label to `(+$65–$90)`.
+
+### 9.6 Active evidence count: avoid a double decrement
+- **Problem:** Section 3.3 says hiding a body "subtracts 1 from active evidence", while `get_active_evidence_count()` already skips hidden bodies. If code also decrements by hand, one hide counts twice.
+- **Proposed fix:** remove the "subtracts 1" wording; always derive the count from `get_active_evidence_count()`. Add an E2E assertion: hiding one body lowers the count by exactly `1`, and retrieving it raises it by exactly `1`.

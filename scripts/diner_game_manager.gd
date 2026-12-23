@@ -179,7 +179,7 @@ func _process(delta: float) -> void:
 			var seat_idx := _find_free_table()
 			if seat_idx != -1:
 				var sp := AlienCustomer.Species.BOAR if _next_species_boar else AlienCustomer.Species.DEER
-				var dish := ItemEntity.ItemKind.DISH_DEER_BURGER if _next_species_boar else ItemEntity.ItemKind.DISH_BOAR_STEAK
+				var dish := ItemEntity.ItemKind.DISH_BOAR_STEAK if _next_species_boar else ItemEntity.ItemKind.DISH_DEER_BURGER
 				_next_species_boar = not _next_species_boar
 				spawn_customer(sp, seat_idx, dish, seat_idx % 2 == 1)
 
