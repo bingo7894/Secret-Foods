@@ -1,0 +1,26 @@
+# Hosts the web version on Render: the page and the online co-op rooms share one address.
+# Reference: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: bite-and-hide
+    runtime: node
+    plan: free
+    region: singapore
+    branch: web-coop
+    # The build also reads assets/models, so it starts from the repo root.
+    buildCommand: npm --prefix web ci && npm --prefix web run build
+    startCommand: node web/server.js
+    healthCheckPath: /online
+    autoDeployTrigger: commit
+    # Only changes that can change the game start a new deploy: a deploy closes the open rooms.
+    buildFilter:
+      paths:
+        - web/**
+        - assets/models/**
+        - render.yaml
+      ignoredPaths:
+        - web/tests/**
+        - web/README.md
+    envVars:
+      - key: NODE_VERSION
+        value: 24.22.2
