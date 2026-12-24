@@ -131,7 +131,7 @@ export class Puppet {
 
 // ------------------------------------------------------------------ chefs
 /**
- * o: phase, go (0..1 walking), T (seconds), held (has something in hand), drag, push (the cart), charge 0..1, work (at the board),
+ * o: phase, go (0..1 walking), T (seconds), held (has something in hand), drag, push (the cart), charge 0..1, work (at the board), zip (at a hook),
  * act: { k: 'strike' | 'mop' | 'toss' | 'catch' | 'snooze' | 'clang' | 'serve', t: seconds since }, down 0..1, happy, sad,
  * aim 0..1 (about to throw), daze (seconds left with stars around the head)
  */
@@ -239,6 +239,17 @@ export function poseChef(p, o) {
     p.brows(c);
     p.squash = full ? 0.03 + shake * 0.4 : 0.05 * c;
     rate = 30;
+  } else if (o.zip) { // the pointed knife goes down the front of a guest, slowly, the tongue between the teeth
+    const w = (T * 0.75) % 1;
+    p.show('Knife', 0);
+    p.show('Sheath');
+    p.turn('ArmR', -1.95 + w * 0.75 + Math.sin(T * 30) * 0.03, 0, 0.18);
+    p.turn('ArmL', -1.35, 0, -0.35);
+    p.turn('Body', 0.08 + w * 0.12);
+    p.turn('Head', 0.02 + w * 0.2, 0, Math.sin(T * 3) * 0.06);
+    p.brows(0.4);
+    p.show('Open', 0.5);
+    rate = 24;
   } else if (o.work) { // chopping, one stroke per beat of the sound
     const w = Math.abs(Math.sin(T * 14.28));
     p.turn('ArmR', -0.95 - w * 0.95, 0, 0.12);
@@ -370,6 +381,27 @@ export function poseGuest(p, o) {
       p.turn('Head', 0.05, Math.sin(t * 3) * 0.2);
       p.brows(-0.8);
       break;
+    case 'cover': // hands over the eyes until the thunder is gone
+      if (o.seated) sit(p, sp);
+      p.arms(-2.32 + Math.sin(T * 34) * 0.03, -0.42);
+      p.turn('Head', 0.3, 0, Math.sin(T * 30) * 0.03);
+      p.turn('Body', 0.16);
+      p.show('Eyes', 0.12);
+      p.show('Open', 0.7);
+      p.squash = 0.07 + Math.sin(T * 34) * 0.006;
+      rate = 30;
+      break;
+    case 'fright': // petrified: stares, and shakes from head to toe
+      if (o.seated) sit(p, sp);
+      p.arms(-1.7 + Math.sin(T * 46) * 0.06, 0.62);
+      p.turn('Head', -0.12, Math.sin(T * 50) * 0.04, Math.sin(T * 44) * 0.03);
+      p.turn('Top', 0, 0, Math.sin(T * 48) * 0.09);
+      p.show('Eyes', 1.35);
+      p.show('Open', 1.3);
+      p.brows(-1.7);
+      p.squash = -0.05 + Math.sin(T * 50) * 0.008;
+      rate = 40;
+      break;
     case 'shock':
       p.arms(-2.9 + Math.sin(T * 40) * 0.08, 0.45);
       p.move('Body', 0, Math.abs(Math.sin(T * 16)) * 0.14, 0);
@@ -443,6 +475,22 @@ export function poseOut(p, { T, dragged, waking }) {
   p.turn('Head', -0.1 + w * 0.5, 0, Math.sin(T * 2.6) * 0.14 + w);
   p.squash = -0.02;
   return 14;
+}
+
+/** Upside right on a hook, sound asleep. busy: somebody opens the zip. flat: nothing left inside. */
+export function poseHang(p, { T, busy, flat }) {
+  p.rest();
+  p.show('KO');
+  p.show('Eyes', 0);
+  const t = T * 1.5 + p.seed, breath = Math.sin(t), tickle = busy ? Math.sin(T * 26) : 0;
+  p.arms(-0.08 + tickle * 0.18, flat ? 0.12 : 0.42 + breath * 0.05 + Math.abs(tickle) * 0.2);
+  p.legs(0.05 + tickle * 0.12, 0.1);
+  p.turn('LegL', Math.sin(t * 0.9) * 0.12);
+  p.turn('LegR', Math.sin(t * 0.9 + 1) * 0.12);
+  p.turn('Head', 0.22 + breath * 0.035, tickle * 0.1, (flat ? 0.3 : 0.16) + tickle * 0.07);
+  if (busy || breath > 0.5) p.show('Open', busy ? 1 : 0.6); // snores, or giggles
+  p.squash = flat ? 0.05 : breath * 0.014 + Math.abs(tickle) * 0.03;
+  return busy ? 34 : 10;
 }
 
 /** o: phase, go, T, call 0..1 (reporting on the radio), stun, look (scanning a room), angry */

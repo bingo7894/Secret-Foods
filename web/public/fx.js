@@ -39,15 +39,15 @@ export class Particles {
     scene.add(this.points);
   }
 
-  /** o: { n, x, y, z, spread, vel, up, life, size, grow, g, drag, color, alpha, kind } */
+  /** `low` is the height of the floor there. o: { n, x, y, z, spread, vel, up, life, size, grow, g, drag, color, alpha, kind } */
   emit(o) {
-    const { n = 1, spread = 0, vel = 0, up = 0, life = 0.6, size = 0.2, grow = 0, g = 0, drag = 2, color = '#fff', alpha = 1, kind = PUFF } = o;
+    const { n = 1, spread = 0, vel = 0, up = 0, life = 0.6, size = 0.2, grow = 0, g = 0, drag = 2, color = '#fff', alpha = 1, kind = PUFF, low = 0 } = o;
     for (let i = 0; i < n && this.list.length < MAX; i++) {
       const a = Math.random() * 6.283, q = Math.sqrt(Math.random()), v = vel * (0.45 + Math.random() * 0.75);
       const c = new THREE.Color(Array.isArray(color) ? color[(Math.random() * color.length) | 0] : color);
       if (kind === GLOW) c.multiplyScalar(2.2);
       this.list.push({
-        x: o.x + Math.cos(a) * spread * q, y: o.y + (Math.random() - 0.5) * spread, z: o.z + Math.sin(a) * spread * q,
+        x: o.x + Math.cos(a) * spread * q, low, y: o.y + low + (Math.random() - 0.5) * spread, z: o.z + Math.sin(a) * spread * q,
         vx: Math.cos(a) * v, vy: up * (0.6 + Math.random() * 0.7), vz: Math.sin(a) * v,
         age: 0, life: life * (0.7 + Math.random() * 0.6), size: size * (0.7 + Math.random() * 0.6), grow, g, drag,
         c, alpha, kind, rot: a, spin: (Math.random() - 0.5) * 8,
@@ -65,7 +65,7 @@ export class Particles {
       const k = Math.exp(-p.drag * dt), t = p.age / p.life;
       p.vx *= k; p.vz *= k; p.vy = p.vy * k - p.g * dt;
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
-      if (p.y < 0.04 && p.g > 0) { p.y = 0.04; p.vy *= -0.35; }
+      if (p.y < p.low + 0.04 && p.g > 0) { p.y = p.low + 0.04; p.vy *= -0.35; }
       at.position.setXYZ(i, p.x, p.y, p.z);
       at.aCol.setXYZW(i, p.c.r, p.c.g, p.c.b, p.alpha * Math.min(1, t * 8) * (1 - t * t));
       at.aInfo.setXYZ(i, p.size * (1 + p.grow * t), p.kind, p.rot + p.spin * p.age);

@@ -255,9 +255,11 @@ function storage(d) {
 export function castleSet(d) {
   const { map } = d, { rim } = map, leaf = ['#e8842e', '#f29a3a', '#d96a2a', '#ffb347'];
   storage(d);
-  d.beat = 'around';
+  d.off = { w: 0, e: 0, s: 0 }; // laid out for this very castle
+  d.beat = 'stay';
   const [px0, px1, pz0, pz1] = [map.rooms.cellar.x0 - 0.1, rim.x1 + 0.12, map.rooms.cellar.z0 - 0.1, rim.z1 + 0.1];
   for (const [a, b, c, e] of [[-60, 60, -50, pz0], [-60, px0, pz0, pz1], [px1, 60, pz0, pz1], [-60, 60, pz1, 40]]) d.floor(a, b, c, e, 'moor', -0.1); // nothing may cover the cellar
+  d.beat = 'around';
   /** A round tower with battlements and a pointed roof. */
   const tower = (x, z, r, h, roof, flag) => {
     d.add(at(cyl(r, r * 1.08, h, 22), x, h / 2 - 0.1, z), '#b8abca', 0.9);
@@ -295,7 +297,7 @@ export function castleSet(d) {
     put(at(new THREE.TorusGeometry(r * 0.36, r * 0.075, 6, 16, Math.PI), 0, r * 0.72, r * 1.05, 0, 0, Math.PI), '#ffe27a', 0.5, 0, 2.4);
   };
   for (const p of [[-7.0, 5.75, 0.34, true, 0.25], [-2.55, 5.72, 0.26, false], [0.35, 5.72, 0.3, true, -0.15], [7.35, 5.2, 0.4, true, -0.35], [-8.5, 0.6, 0.42, true, 0.7], [-8.75, 1.35, 0.27, false], [7.9, -2.4, 0.36, true, -0.6], [8.3, -1.75, 0.24, false], [-8.3, -3.0, 0.24, false]]) pumpkin(...p);
-  d.bushes([[-6.2, 5.2, 0.4], [-3.6, 5.2, 0.42], [1.5, 5.2, 0.38], [-7.9, -1.6, 0.6], [7.8, 1.6, 0.62], [8.0, -4.4, 0.8]], ['#6d5aa8', '#8a5cc2', '#5b4a92', '#7d6cb8', '#ff9d3a']);
+  d.bushes([[-6.2, 5.85, 0.36], [-3.6, 5.85, 0.36], [1.5, 5.85, 0.34], [-7.9, -1.6, 0.6], [7.8, 1.6, 0.62], [8.0, -4.4, 0.8]], ['#6d5aa8', '#8a5cc2', '#5b4a92', '#7d6cb8', '#ff9d3a']);
   // Torches along the path
   for (const [x, z] of [[-8.6, 5.9], [2.55, 6.1], [7.6, 6.5]]) {
     d.add(at(cyl(0.045, 0.06, 1.15, 10), x, 0.48, z), DARK, 0.7, 0, 0, 'wood');
