@@ -4,7 +4,7 @@
 // 'alley' grew out of the map in the master brief (scripts/diner_world.gd). Guests look along their table, so whoever hugs
 // the kitchen wall can slip a body past them. West is -x, north (the back wall) is -z.
 
-import { kindOfGear } from './gear.js';
+import { GEAR, kindOfGear } from './gear.js';
 
 export const SEAT_Y = 0.2;
 export const ALIEN_R = 0.28;
@@ -221,15 +221,16 @@ const LAYOUTS = {
     bounds: [-7.0, 5.8, -3.9, 4.8], span: [-7.9, 6.7],
     onWall: { board: -0.4, clock: -2.9, pans: 0, poster: -5.29 },
   },
-  /** Between two shifts: the night shop, see market.js. Tools along the back wall, things for one shift in the middle, the way out in the east. */
+  /** Between two shifts: the night shop, see market.js. Tools along the back wall, things for one shift in the middle, the big machines and the way out in the east. */
   shop: {
     theme: 'market', rim: { x0: -6.5, x1: 6.5, z1: 3.7 },
     walls: [...alongX(-4.1, -6.64, 6.64, 1.3), ...alongZ(-6.5, -4.2, 3.8, 0.62), ...alongZ(6.5, -4.2, 3.8, 0.62, [[0.1, 1.7]]), ...alongX(3.7, -6.6, 6.6, 0.36)],
     tables: [], stations: [], hides: [], ducks: [], staff: [],
     stands: [
-      ...kindOfGear('tool').map((id, i) => ({ id, x: -5.7 + i * 0.97, z: -3.4, w: 0.88, d: 0.66 })),
-      ...kindOfGear('treat').map((id, i) => ({ id, x: -4.1 + i * 1.5, z: -0.75, w: 0.8, d: 0.7 })),
-      ...kindOfGear('gadget').map((id, i) => ({ id, x: -4.1 + i * 1.5, z: 1.75, w: 0.8, d: 0.7 })),
+      ...kindOfGear('tool').filter((id) => !GEAR[id].big).map((id, i) => ({ id, x: -5.7 + i * 1.14, z: -3.4, w: 0.88, d: 0.66 })),
+      ...kindOfGear('treat').map((id, i) => ({ id, x: -4.95 + i * 1.12, z: -0.75, w: 0.8, d: 0.7 })),
+      ...kindOfGear('gadget').map((id, i) => ({ id, x: -4.95 + i * 1.12, z: 1.75, w: 0.8, d: 0.7 })),
+      ...kindOfGear('tool').filter((id) => GEAR[id].big).map((id, i) => ({ id, x: 2.95 + (i % 2) * 1.87, z: i < 2 ? -0.7 : 1.85, w: 1.16, d: 0.96 })),
     ],
     till: { x: 5.45, z: -2.35, w: 1.3, d: 0.6 }, keeper: { x: 5.45, z: -3.15 }, exit: { x: 6.1, z: 0.9 },
     entrance: { x: 6.1, z: 0.9 }, spawns: [{ x: -5.6, z: 0.1 }, { x: -5.6, z: 0.9 }, { x: -4.7, z: 0.1 }, { x: -4.7, z: 0.9 }],
@@ -408,7 +409,51 @@ export class Nav {
       if (best === i) break;
       i = best;
     }
-    pts.push({ x: to.x, z: to.z });
+    return this.straighten(from, [...pts, { x: to.x, z: to.z }]);
+  }
+  /** The same way for a goal that is asked for only once, such as somebody who walks about: looks for this one way instead of mapping the whole floor. */
+  route(from, to) {
+    const goal = this.cell(to), start = this.cell(from);
+    if (goal < 0 || start < 0) return null;
+    const gx = goal % NX, gz = (goal - gx) / NX, cost = new Float32Array(NX * NZ).fill(Infinity), back = new Int16Array(NX * NZ).fill(-1), heap = [], rank = [];
+    const put = (i, f) => { let n = heap.length; for (; n > 0; n = (n - 1) >> 1) { const up = (n - 1) >> 1; if (rank[up] <= f) break; heap[n] = heap[up]; rank[n] = rank[up]; } heap[n] = i; rank[n] = f; };
+    const take = () => {
+      const top = heap[0], i = heap.pop(), f = rank.pop(), len = heap.length;
+      if (!len) return top;
+      let n = 0;
+      for (let k = 1; k < len; k = 2 * n + 1) { if (k + 1 < len && rank[k + 1] < rank[k]) k++; if (rank[k] >= f) break; heap[n] = heap[k]; rank[n] = rank[k]; n = k; }
+      heap[n] = i;
+      rank[n] = f;
+      return top;
+    };
+    cost[start] = 0;
+    put(start, 0);
+    const seen = new Uint8Array(NX * NZ);
+    while (heap.length) {
+      const i = take();
+      if (i === goal) break;
+      if (seen[i]) continue;
+      seen[i] = 1;
+      const x = i % NX, z = (i - x) / NX;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+        const a = x + dx, b = z + dz, j = b * NX + a;
+        if ((!dx && !dz) || a < 0 || b < 0 || a >= NX || b >= NZ || !this.open[j] || seen[j]) continue;
+        if (dx && dz && (!this.open[z * NX + a] || !this.open[b * NX + x])) continue; // no cutting corners
+        const c = cost[i] + (dx && dz ? 1.414 : 1) * (this.open[j] === 1 ? 1.6 : 1);
+        if (c >= cost[j] - 1e-4) continue;
+        cost[j] = c;
+        back[j] = i;
+        const ax = Math.abs(a - gx), az = Math.abs(b - gz);
+        put(j, c + Math.max(ax, az) + 0.414 * Math.min(ax, az));
+      }
+    }
+    if (cost[goal] === Infinity) return null;
+    const pts = [{ x: to.x, z: to.z }];
+    for (let i = goal; i >= 0; i = back[i]) pts.push({ x: X0 + (i % NX) * CELL, z: Z0 + Math.floor(i / NX) * CELL });
+    return this.straighten(from, pts.reverse());
+  }
+  /** Leave out every point of a way that can be skipped. */
+  straighten(from, pts) {
     const out = [];
     let at = { x: from.x, z: from.z }, k = 0;
     while (k < pts.length) {

@@ -2,9 +2,10 @@
 import { LEVELS } from '../shared/levels.js';
 import { GEAR, validKit } from '../shared/gear.js';
 import { DARE_PAY, daresOf } from '../shared/twists.js';
+import { ORDERS } from '../shared/robot.js';
 
 const KEY = 'bite-and-hide', RULES = 3; // RULES goes up when best takings are no longer comparable
-const data = { rules: RULES, stars: {}, cash: {}, learned: [], saved: 0, gear: {}, kit: {}, dares: {} }; // gear: { mop: true } is in use, false is put away; kit: { cake: 2 }; dares: { 3: ['happy'] }
+const data = { rules: RULES, stars: {}, cash: {}, learned: [], saved: 0, gear: {}, kit: {}, dares: {}, bot: ORDERS[0] }; // gear: { mop: true } is in use, false is put away; kit: { cake: 2 }; dares: { 3: ['happy'] }
 try {
   const old = JSON.parse(localStorage.getItem(KEY)) || {};
   for (let n = 1; n <= LEVELS.length; n++) {
@@ -17,6 +18,7 @@ try {
   data.saved = old.saved >= 0 ? Math.trunc(old.saved) : old.rules >= 2 ? Object.values(old.cash || {}).reduce((a, v) => a + (Math.trunc(v) || 0), 0) : 0;
   for (const id of Object.keys(GEAR)) if (GEAR[id].kind === 'tool' && typeof old.gear?.[id] === 'boolean') data.gear[id] = old.gear[id];
   data.kit = validKit(old.kit);
+  if (ORDERS.includes(old.bot)) data.bot = old.bot;
 } catch { /* private mode or damaged data: start fresh */ }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* no storage */ } };
 
@@ -72,6 +74,9 @@ export function buy(id) {
   return true;
 }
 export function toggleGear(id) { gear[id] = !gear[id]; save(); }
+/** What the robot was last told to take care of. */
+export const botOrders = () => data.bot;
+export function orderBot(what) { data.bot = what; save(); }
 /** @returns {boolean} true when this is a new best */
 export function record(n, stars, cash) {
   const best = stars > 0 && cash > bestOf(n);

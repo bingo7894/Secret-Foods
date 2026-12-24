@@ -6,6 +6,7 @@ import { groundOf } from '../shared/twists.js';
 import { mapFor } from '../shared/levels.js';
 import { jostle } from '../shared/crowd.js';
 import { enterShop } from '../shared/market.js';
+import { BOT } from '../shared/robot.js';
 import { readSeat } from './input.js';
 
 /* global __COOP_SERVER__ -- set by build.mjs; empty means the host this page came from */
@@ -25,10 +26,11 @@ const clampDt = (v) => Math.min(v, 0.25);
 /** One to four chefs at one screen. Everything runs in this tab. */
 export class LocalGame {
   /** `shop`: a walk through the night shop that leads back to the level board. */
-  constructor({ seats, level, learned, gear, kit, onEvent, shop = false }) {
+  constructor({ seats, level, learned, gear, kit, orders, onEvent, shop = false }) {
     this.seats = seats;
     this.onEvent = onEvent;
     this.sim = new Sim({ level, learned, gear, kit });
+    this.sim.tellRobot(orders);
     for (let i = 0; i < seats; i++) this.sim.addPlayer(`p${i + 1}`);
     if (shop) enterShop(this.sim, 0);
     this.prev = this.last = this.sim.snapshot();
@@ -51,8 +53,10 @@ export class LocalGame {
   next(retry, shop) { this.sim.advance(retry, shop); }
   /** Something was bought or put away. */
   setGear(gear, kit) { this.sim.setGear(gear, kit); }
+  /** What the robot is to take care of, see ORDERS in shared/robot.js. */
+  tell(what) { this.sim.tellRobot(what); }
   /** Does this player use the bag of this page? */
-  mine() { return true; }
+  mine(who) { return who !== BOT; }
   status() { return this.seats > 1 ? `${this.seats} chefs` : 'Solo'; }
   stop() {}
 }
@@ -174,6 +178,7 @@ export class OnlineGame {
   skip() { this.send({ t: 'skip' }); }
   next(retry, shop) { this.send({ t: 'next', retry: !!retry, shop: !!shop }); }
   setGear(gear, kit) { this.send({ t: 'gear', gear, kit }); }
+  tell(what) { this.send({ t: 'bot', what }); }
   mine(who) { return who === this.id; }
   status(short) {
     const n = this.slots?.length || 1, ms = `${Math.round(this.rtt)} ms`;

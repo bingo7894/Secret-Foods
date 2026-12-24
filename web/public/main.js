@@ -4,9 +4,10 @@ import { View } from './view.js';
 import { LocalGame, OnlineGame, onlineAvailable } from './game.js';
 import { initInput, setSeats, clearInput, describe, namesOf, padsHere, pollPads, recentDevice, rumble } from './input.js';
 import { initAudio, sfx, toggleMusic, audioMood, wakeAudio } from './audio.js';
-import { bestOf, buy, dared, earn, freeShop, furthest, gearInUse, hurdle, isOpen, kitInBag, learn, learned, meetDare, owns, record, savings, starsOf, toggleGear, useUp } from './progress.js';
+import { bestOf, botOrders, buy, dared, earn, freeShop, furthest, gearInUse, hurdle, isOpen, kitInBag, learn, learned, meetDare, orderBot, owns, record, savings, starsOf, toggleGear, useUp } from './progress.js';
 import { GEAR } from '../shared/gear.js';
 import { shopTarget } from '../shared/market.js';
+import { ORDERS } from '../shared/robot.js';
 import { DARE_PAY, dareState, daresOf, running, startTwist } from '../shared/twists.js';
 import { morningPaper } from './paper.js';
 import { NEWS } from './cards.js';
@@ -58,8 +59,10 @@ const LESSONS = {
   belt: `Knock your guest out, drag the body onto the belt and let go with {use}. It rides to the kitchen.`,
 };
 const event = (id) => (s) => s.twist?.id === id;
+const people = (s) => s.players.filter((p) => !p.bot);
 /** Shown once each, the first time the situation comes up. */
 const HINTS = [
+  ['Chef Bot', (s) => s.players.some((p) => p.bot), 'It works on its own and stays out of your way. Throw it something and it knows what to do. The pause menu sets its jobs.'],
   ['Lights out', event('blackout'), 'Guests only see what is right in front of them. Even somebody at a table can be knocked out now.'],
   ['Happy hour', event('happy'), 'Every dish pays half as much again, and more guests come in. Serve as fast as you can!'],
   ['Disco!', event('disco'), 'Everybody dances and nobody looks, not even the police. Drag bodies wherever you like!'],
@@ -72,11 +75,11 @@ const HINTS = [
   ['Food critic', (s) => s.customers.some((c) => c.vip && !c.served), 'The guest with the tall hat wants a Rainbow Salad, fast and correct. Keep everything clean around that table.'],
   ['The Howler', (s) => s.customers.some((c) => c.wolf && !c.served), 'Give it any three finished plates. Every howl makes the other guests less patient.'],
   ['Raccoon', (s) => !!s.raccoon, 'It takes whatever lies on the floor, hats and dinner alike. Press {knife} beside it and it drops its loot.'],
-  ['Teamwork', (s) => s.players.length > 1 && s.players.some((p) => p.drag) && s.players.some((p) => !p.drag && !p.held && !p.lift) && s.bodies.some((b) => b.by && !b.help && !b.cart), 'Another chef can take the other end with {use}. Together you drag as fast as you walk.'],
-  ['Mind the others', (s) => s.players.length > 1 && s.players.some((p) => p.press > 0.25), 'Nobody walks through anybody here. If you are stuck in a doorway, keep pushing and you squeeze past.'],
+  ['Teamwork', (s) => people(s).length > 1 && people(s).some((p) => p.drag) && people(s).some((p) => !p.drag && !p.held && !p.lift) && s.bodies.some((b) => b.by && !b.help && !b.cart), 'Another chef can take the other end with {use}. Together you drag as fast as you walk.'],
+  ['Mind the others', (s) => people(s).length > 1 && people(s).some((p) => p.press > 0.25), 'Nobody walks through anybody here. If you are stuck in a doorway, keep pushing and you squeeze past.'],
   ['One at a time', (s) => s.customers.some((c) => c.urge), 'Only one guest fits into the restroom. The next one waits at the table and goes as soon as it is free.'],
   ['Witness!', (s) => s.customers.some((c) => c.st === S.PANIC), `Stop them before the door. Hold {toss} to aim anything at them, let go to throw, then use the knife.`],
-  ['Catch!', (s) => s.players.length > 1 && s.players.some((p) => p.aim > 0.3), `Empty hands catch what you throw, and a plate takes what fits on it. A chef with full hands gets a bump on the head.`],
+  ['Catch!', (s) => people(s).length > 1 && people(s).some((p) => p.aim > 0.3), `Empty hands catch what you throw, and a plate takes what fits on it. A chef with full hands gets a bump on the head.`],
   ['Burn that radio', (s) => s.beep > 0, 'It calls the whole station when the time runs out. Take it to the incinerator!'],
   ['Helmet', (s) => s.cop?.helmet, `The knife only goes clang. Hold {toss} to aim something at them: a hit makes them dizzy for two seconds.`],
   ['Health inspector', (s) => s.inspect && !s.inspect.who, 'Somebody saw food on the floor and made a call. Pick everything up before the inspector comes. Bodies, goo and hats must go, too!'],
@@ -87,8 +90,8 @@ const HINTS = [
   ['Not what they ordered', (s) => s.customers.some((c) => c.no), 'Guests only take exactly what is on their ticket. Carry a finished plate and the order of the right guest lights up.'],
   ['In your pocket', (s) => s.players.some((p) => game.mine(p.id) && p.pick), 'You carry what you bought in the night shop. {item} uses the item that is on top, even with full hands. {swap} switches to the next one.'],
   ['Curious guest', (s) => s.customers.some((c) => c.st === S.CHECKING), 'Somebody saw something odd and gets up to look. Take it out of sight before they are sure!'],
-  ['Wrong plate?', (s) => s.players.some((p) => p.held && isPlate(p.held[1]) && !s.customers.some((c) => !c.served && c.dish && (RECIPES[c.dish].parts & (p.held[1] - PLATE)) === p.held[1] - PLATE)) && s.stations.filter((q) => q.item && isPlate(q.item[1])).length > 0, 'You can throw a plate that nobody wants into the incinerator.'],
-  ['Room service', (s) => s.cart === 0 && s.players.some((p) => p.drag), `Bring the body to the cart in the restroom and press {use}. Under the cloth you can walk past everybody. Keep away from the tables!`],
+  ['Wrong plate?', (s) => people(s).some((p) => p.held && isPlate(p.held[1]) && !s.customers.some((c) => !c.served && c.dish && (RECIPES[c.dish].parts & (p.held[1] - PLATE)) === p.held[1] - PLATE)) && s.stations.filter((q) => q.item && isPlate(q.item[1])).length > 0, 'You can throw a plate that nobody wants into the incinerator.'],
+  ['Room service', (s) => s.cart === 0 && people(s).some((p) => p.drag), `Bring the body to the cart in the restroom and press {use}. Under the cloth you can walk past everybody. Keep away from the tables!`],
   ['Small talk', (s) => s.level > 1 && s.customers.some((c) => c.st === S.SEATED && !c.served && !c.talked) && s.bodies.length > 0, 'Press {use} beside a guest at a table. They look at you for five seconds, and away from everything else. Works once per guest.'],
   ['Filling wanted', (s) => s.customers.some((c) => !c.served && c.st === S.SEATED && RECIPES[c.dish]?.fill && s.bodies.some((b) => b.sp === c.meat && !b.flat)), 'Somebody ordered a dish made of filling. Hang that guest up and cut them open first. What is left can still be ground into meat.'],
   ['Only the skin is left', (s) => s.stations.some((q) => q.body?.flat && !q.item), 'Take it off the hook with {use}. It weighs nothing, it never wakes up, and the processor still makes meat of it.'],
@@ -229,7 +232,7 @@ function visitShop() {
   const then = onPick, seats = pickSeats;
   initAudio();
   view.clear();
-  game = new LocalGame({ seats: seats.length, level: furthest(), learned: learned(), gear: gearInUse(), kit: kitInBag(), onEvent, shop: true });
+  game = new LocalGame({ seats: seats.length, level: furthest(), learned: learned(), gear: gearInUse(), kit: kitInBag(), orders: botOrders(), onEvent, shop: true });
   game.back = () => { toMenu(); pickLevel(then, seats); };
   enterGame(seats);
 }
@@ -240,7 +243,7 @@ function cardGoals(s) {
   const now = `${s.level} ${s.goals}`;
   if (cache.goals === now) return;
   cache.goals = now;
-  $('cardWorld').textContent = `${WORLDS[levelConfig(s.level).world]}${s.players.length > 1 ? `, a shift for ${s.players.length} chefs` : ''}`;
+  $('cardWorld').textContent = `${WORLDS[levelConfig(s.level).world]}${people(s).length > 1 ? `, a shift for ${people(s).length} chefs` : ''}`;
   $('cardGoals').innerHTML = s.goals.map((v, i) => `<span>${stars(i + 1)}<b>$${v}</b></span>`).join('');
 }
 /** The opening card: what is new tonight and how much each star costs. The shift waits until it is closed. */
@@ -335,6 +338,9 @@ function openPause(note = '') {
   $('pauseNote').textContent = typeof note === 'string' && note ? note : shop ? 'In the night shop' : online ? 'The shift goes on while this is open!' : `Level ${s.level}: ${levelConfig(s.level).name}`;
   $('pauseDares').hidden = shop;
   $('pauseDares').innerHTML = daresHtml(s.level, (d, i) => dareState(d, s.dares[i], false), (d) => (dared(s.level, d.key) ? 'Paid' : `$${DARE_PAY}`));
+  const bot = s.players.find((p) => p.bot);
+  $('botJob').hidden = !bot;
+  if (bot) botJob(bot.orders);
   $('again').hidden = online || shop;
   $('leave').textContent = online ? 'Leave room' : 'Levels';
   $('pause').hidden = false;
@@ -342,6 +348,14 @@ function openPause(note = '') {
   if (!online) audioMood(0, false);
   $('resume').focus({ focusVisible: false });
 }
+const JOBS = { all: 'Does everything', cook: 'Only cooks and serves', dirty: 'Only the dirty work' };
+let job = '';
+function botJob(what) { job = what; $('botJob').lastElementChild.textContent = JOBS[what]; }
+$('botJob').onclick = () => {
+  botJob(ORDERS[(ORDERS.indexOf(job) + 1) % ORDERS.length]);
+  orderBot(job);
+  game.tell(job);
+};
 function closePause() { $('pause').hidden = true; document.activeElement?.blur(); clearInput(); }
 
 function toMenu(msg = '') {
@@ -422,7 +436,7 @@ function startLocal(devices, level) {
   initAudio();
   say('');
   view.clear();
-  game = new LocalGame({ seats: devices.length, level, learned: lessonsFor(), gear: gearInUse(), kit: kitInBag(), onEvent });
+  game = new LocalGame({ seats: devices.length, level, learned: lessonsFor(), gear: gearInUse(), kit: kitInBag(), orders: botOrders(), onEvent });
   game.devices = devices;
   enterGame(devices);
 }
@@ -472,7 +486,7 @@ function goOnline(hello) {
 
 $('solo').onclick = () => pickLevel((n) => startLocal(['all'], n));
 $('local').onclick = () => openCrew();
-$('create').onclick = () => pickLevel((n) => goOnline({ t: 'create', level: n, learned: lessonsFor(), gear: gearInUse(), kit: kitInBag() }));
+$('create').onclick = () => pickLevel((n) => goOnline({ t: 'create', level: n, learned: lessonsFor(), gear: gearInUse(), kit: kitInBag(), bot: botOrders() }));
 $('joinForm').onsubmit = (e) => {
   e.preventDefault();
   const code = $('code').value.trim().toUpperCase();
@@ -737,7 +751,7 @@ function hud(s) {
   const goal = goals.find((v) => s.score < v);
   put('goalText', goal ? `$${goal - s.score} to the next star` : 'All three stars!');
   put('coop', game.status(view.tiny || innerWidth <= 1120));
-  put('ev', s.ev ? `${s.ev} evidence left` : 'All clean');
+  put('ev', !s.ev ? 'All clean' : innerWidth > 480 ? `${s.ev} evidence left` : s.ev > 1 ? `${s.ev} clues` : '1 clue');
   $('ev').className = s.ev ? 'dirty' : '';
   $('fill').style.width = `${s.susp}%`;
   $('fill').style.background = s.susp >= 65 ? '#ff4a3d' : s.susp >= 30 ? '#ffb31f' : '#3dc25e';

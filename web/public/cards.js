@@ -4,6 +4,7 @@ import { K, BOAR, DEER, OCTO, P, PLATE, RECIPES } from '../shared/sim.js';
 import { part, uber } from './surfaces.js';
 import { bolt, hookPost } from './castle.js';
 import { Gore, Guts } from './butcher.js';
+import { poseBot } from './machines.js';
 import { Puppet, poseChef, poseCop, poseCupid, poseGuest, poseHang, poseInspector, poseOut, poseRaccoon } from './puppet.js';
 
 export const NEWS = {
@@ -119,6 +120,7 @@ function scenes(view) {
     belt: () => [[part(new THREE.BoxGeometry(2.4, 0.12, 0.95), '#4a4668', 0.6), 0, 0, 0, 0.25, 1], [part(new THREE.BoxGeometry(2.4, 0.16, 0.08).translate(0, 0, 0.5), '#31d3c6', 0.4), 0, 0, 0, 0.25, 1], [out(OCTO), 0.75, 0.42, -0.2, 0.25 + Math.PI / 2, 0.9, -Math.PI / 2]],
     special: () => [[posed(kinds.cop[1], poseCop, { call: 0 }), -0.35, 0, 0, 0.35, 1], [item(PLATE + RECIPES.special.parts), 0.68, 0, 0.5, 0, 1.8]],
     boar: () => [[guest(BOAR, 'happy'), 0, 0, 0, 0.35, 1]],
+    robot: () => { const p = new Puppet(kinds.chef[4]); poseChef(p, { T: 0.3, phase: 0, go: 0, charge: 0.7, down: 0 }); poseBot(p, { T: 0.3 }); p.settle(1); return [[p, 0, 0, 0, 0.42, 1]]; },
     cart: () => [[d.model('serving_cart'), 0.12, 0, 0.1, 0.6, 1], [chef({ push: true }), -0.36, 0, -0.62, 0.6, 1]],
     finale: () => [[chef({ happy: true, T: 0.2 }), -0.45, 0, 0, 0.35, 1], [chef({ happy: true, T: 0.4 }, 1), 0.45, 0, 0, -0.35, 1]],
     crash: () => [[chef({ go: 1, held: true }, 0), -0.52, 0, 0, 0.9, 1], [chef({ go: 1, held: true }, 1), 0.52, 0, 0, -0.9, 1], [view.angerGeo, 0, 1.75, 0.3, 0, 1.6, 0, '#ffb01f']],
@@ -137,10 +139,10 @@ export class Pictures {
   list(key) {
     const [what, id] = key.split(':'), { larder } = this.view;
     if (what === 'dish') return [[larder.item(PLATE + RECIPES[id].parts), 0, 0, 0, 0.35, 1]];
-    if (what === 'ware') return [[larder.ware(id), 0, 0, 0, 0.45, 1]];
+    if (what === 'ware' && id !== 'robot') return [[larder.ware(id), 0, 0, 0, 0.45, 1]];
     if (what === 'part') return [[larder.item(PART_ITEM[id]), 0, 0, 0, id >= P.BOAR ? 0.25 : 0.5, 1]];
     this.scenes ??= scenes(this.view);
-    return (this.scenes[key] || this.scenes.job)();
+    return (this.scenes[id || key] || this.scenes.job)();
   }
 
   /** A picture as a data URL. `other`: another size than usual, not kept. */

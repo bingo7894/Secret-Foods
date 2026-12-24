@@ -181,6 +181,34 @@ test('the night shop online: each page pays for its own chef, everybody shares, 
   assert.deepEqual([s.level, s.gear, s.players.map((p) => p.pocket)], [2, ['mop'], [{ cake: 2 }, { cake: 3, smoke: 1 }]]);
 });
 
+test('the robot online: one page brings it along, everybody sees it, and anybody may tell it what to do', async (t) => {
+  const srv = await startServer(0);
+  t.after(() => srv.close());
+  const a = client(srv.port), b = client(srv.port);
+  await Promise.all([a.open, b.open]);
+  let w = a.next((m) => m.t === 'joined');
+  a.send({ t: 'create', level: 4, learned: [], gear: ['robot'], bot: 'cook' });
+  const { code } = await w;
+  w = b.next((m) => m.t === 'joined');
+  b.send({ t: 'join', code });
+  assert.equal((await w).slot, 1);
+  w = b.next((m) => m.t === 'snap' && m.s.players.length === 3);
+  a.send({ t: 'start' });
+  const bot = (await w).s.players[2];
+  assert.deepEqual([bot.id, bot.slot, bot.bot, bot.orders], ['bot', 4, true, 'cook']);
+  a.send({ t: 'go' });
+  w = a.next((m) => m.t === 'snap' && m.s.players.at(-1).orders === 'dirty');
+  b.send({ t: 'bot', what: 'nonsense' });
+  b.send({ t: 'bot', what: 'dirty' });
+  assert.equal((await w).s.players.length, 3);
+  // The one who owns it leaves, and it stays until the shift is over: nobody is left alone in the middle of the work.
+  w = b.next((m) => m.t === 'snap' && m.s.players.length === 2);
+  a.ws.close();
+  assert.equal((await w).s.players.at(-1).id, 'bot');
+  w = b.next((m) => m.t === 'lobby' || m.t === 'snap');
+  assert.ok(await w);
+});
+
 test('static files are served and paths cannot escape', async (t) => {
   const srv = await startServer(0);
   t.after(() => srv.close());

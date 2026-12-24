@@ -161,6 +161,7 @@ function onMessage(ws, raw) {
     if (rooms.size >= MAX_ROOMS) return send(ws, { t: 'error', msg: 'Server is full, try again later.' });
     const learned = Array.isArray(m.learned) ? m.learned.slice(0, 40).filter((l) => typeof l === 'string' && l.length < 12) : [];
     const r = new Room(clampLevel(m.level), learned);
+    r.sim.tellRobot(m.bot);
     rooms.set(r.code, r);
     ws.room = r;
     r.join(ws, m.gear, m.kit);
@@ -174,6 +175,7 @@ function onMessage(ws, raw) {
     room.lobby();
   } else if (m.t === 'go' && room?.started) room.sim.begin();
   else if (m.t === 'skip' && room?.started) room.sim.skipLessons();
+  else if (m.t === 'bot' && room?.started) room.sim.tellRobot(m.what);
   else if (m.t === 'next' && room) {
     room.sim.advance(m.retry === true, m.shop === true);
   } else if (m.t === 'in' && room && room.started && Array.isArray(m.c)) {

@@ -1,7 +1,8 @@
 // Small models of what the night shop sells, built from simple shapes. A few are the real things from the kitchen.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { merge, part } from './surfaces.js';
+import { bakeModel, merge, part } from './surfaces.js';
+import { smartKit } from './machines.js';
 
 const at = (g, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1)));
 const slab = (w, h, d, r = 0.03) => new RoundedBoxGeometry(w, h, d, 3, Math.min(r, w / 2.1, h / 2.1, d / 2.1));
@@ -55,17 +56,6 @@ const MADE = {
     add(at(ring(0.032, 0.011, 4), 0, 0.195, 0.222, 0, 0, 3.7), GREEN, 0.5);
     for (const [x, z, r] of [[-0.07, 0.03, 0.5], [0.08, -0.05, -0.4]]) add(at(slab(0.13, 0.26, 0.02, 0.008), x, 0.54, z, 0, r, r * 0.5), '#8ddc7c', 0.8);
     for (const [x, z] of [[0.02, 0.09], [0.12, 0.05], [-0.1, -0.08]]) add(at(cyl(0.06, 0.06, 0.02), x, 0.47, z, 0.5, 0, x * 3), YELLOW, 0.25, 0.9);
-  },
-  grill(add) {
-    add(at(slab(0.66, 0.3, 0.46, 0.07), 0, 0.28, 0), '#4b4a68', 0.4, 0.3);
-    for (const [x, z] of [[-0.24, -0.15], [0.24, -0.15], [-0.24, 0.15], [0.24, 0.15]]) add(at(cyl(0.035, 0.03, 0.16), x, 0.08, z), INK, 0.5);
-    add(at(slab(0.52, 0.02, 0.32, 0.008), 0, 0.435, 0), '#ff7a1e', 0.5, 0, 1.6);
-    for (let i = -3; i <= 3; i++) add(at(slab(0.025, 0.03, 0.36, 0.01), i * 0.08, 0.455, 0), STEEL, 0.3, 0.9);
-    add(at(slab(0.34, 0.15, 0.03, 0.03), 0, 0.28, 0.235), '#14262e', 0.2);
-    for (const s of [-1, 1]) add(at(ball(0.03), s * 0.07, 0.3, 0.255), '#7fe6ff', 0.3, 0, 1.6);
-    add(at(ring(0.05, 0.01, Math.PI), 0, 0.27, 0.255, 0, 0, Math.PI), '#7fe6ff', 0.3, 0, 1.6);
-    add(at(cyl(0.01, 0.01, 0.2), 0.27, 0.52, -0.18), STEEL, 0.2, 0.9);
-    add(at(ball(0.035), 0.27, 0.64, -0.18), RED, 0.3, 0, 1);
   },
   gloves(add) {
     for (const [x, r] of [[-0.18, 0.18], [0.18, -0.18]]) {
@@ -202,6 +192,15 @@ const MADE = {
     add(at(star(0.12, 0.04), 0, 0.2, 0.17), '#ffffff', 0.4, 0, 1.2);
     for (const [x, y, z, r] of [[0.2, 0.38, 0.05, 0.055], [-0.23, 0.33, 0.06, 0.045], [-0.17, 0.05, 0.14, 0.04]]) add(at(star(r, 0.015), x, y, z), '#fff3b0', 0.4, 0, 1.8);
   },
+  bucket(add) { // comes with the turbo mop, on wheels and full of foam
+    add(at(slab(0.5, 0.34, 0.4, 0.07), 0, 0.25, 0), YELLOW, 0.45);
+    add(at(slab(0.56, 0.055, 0.46, 0.026), 0, 0.42, 0), '#ffe27a', 0.45);
+    add(at(slab(0.44, 0.03, 0.34, 0.014), 0, 0.445, 0), '#9fdcf2', 0.2);
+    for (const [x, z, r] of [[-0.14, -0.06, 0.1], [0.02, 0.07, 0.11], [0.15, -0.05, 0.085], [-0.1, 0.09, 0.07], [0.07, -0.1, 0.09], [0.17, 0.09, 0.055]]) add(at(ball(r, 1, 0.8, 1), x, 0.455, z), '#ffffff', 0.35, 0, 0.12);
+    for (const x of [-0.18, 0.18]) for (const z of [-0.13, 0.13]) add(at(cyl(0.055, 0.055, 0.05, 14), x, 0.055, z, 0, 0, Math.PI / 2), INK, 0.6);
+    add(at(ring(0.26, 0.016, Math.PI), 0, 0.44, -0.17, -0.5), STEEL, 0.2, 0.9);
+    add(at(star(0.09, 0.02), 0, 0.25, 0.205), RED, 0.5);
+  },
   disguise(add) { // origin between the lenses, see dressBody in twists.js
     for (const s of [-1, 1]) {
       add(at(ring(0.1, 0.022), s * 0.125, 0, 0), INK, 0.35);
@@ -217,9 +216,14 @@ const MADE = {
 const make = (id) => { const out = []; MADE[id]((geo, ...look) => out.push(part(geo, ...look))); return merge(out); };
 /** Glasses, nose and moustache in real size, to be worn. */
 export const disguise = () => make('disguise');
+/** The real things, as they stand in the kitchen. */
+const REAL = {
+  mop: (larder) => merge([larder.thing('turbo_mop').clone().rotateZ(-0.14).translate(0.2, 0.03, 0.2), make('bucket').rotateY(0.3).translate(-0.16, 0, -0.12)]), turbo: (larder) => larder.thing('booster').clone(), cart: (larder) => larder.thing('serving_cart').clone(),
+  grill: (larder) => merge([bakeModel(larder.models.prop_grill_station), smartKit()]),
+};
 /** The model of one thing from the shop, standing on the floor. Its longest side is one metre long. */
 export function ware(id, larder) {
-  const g = MADE[id] ? make(id) : (id === 'mop' ? larder.thing('turbo_mop') : id === 'turbo' ? larder.thing('booster') : larder.thing('serving_cart')).clone();
+  const g = MADE[id] ? make(id) : REAL[id](larder);
   g.computeBoundingBox();
   const b = g.boundingBox, s = b.getSize(new THREE.Vector3()), k = 1 / Math.max(s.x, s.y, s.z);
   g.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2).scale(k, k, k);

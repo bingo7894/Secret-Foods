@@ -53,12 +53,13 @@ function part(map, p, o, gap, give, free) {
 export function jostle(map, p, from, { players, customers, cop, clerk }, dt, met = null) {
   if (p.slip > 0) p.slip = Math.max(0, p.slip - dt);
   if (p.down > 0 || p.slip > 0) return; // lying on the floor: everybody steps over them
-  let touched = false;
-  const hit = (o, chef) => { touched = true; met?.(o, chef); };
-  for (const o of players) if (o.id !== p.id && !(o.down > 0) && !(o.slip > 0) && part(map, p, o, GAP_CHEF, o.work >= 0 ? 0 : CHEF_GIVES)) hit(o, true);
+  let touched = false, soon = 1;
+  const hit = (o, chef) => { touched = true; if (o.bot) soon = 3; met?.(o, chef); };
+  // The robot makes way for people and never pushes them.
+  for (const o of players) if (o.id !== p.id && !(o.down > 0) && !(o.slip > 0) && part(map, p, o, GAP_CHEF, p.bot || o.work >= 0 ? 0 : o.bot ? 1 : CHEF_GIVES)) hit(o, true);
   for (const c of customers) if (standing(c) && part(map, p, c, GAP_GUEST, c.mv ? GUEST_GIVES : 0, (x, z) => map.guests.free(x, z))) hit(c, false);
   for (const o of [cop, clerk]) if (o && part(map, p, o, GAP_CHEF, 0)) touched = true;
-  p.press = touched && p.mv && dist(p, from) < STUCK_PACE * dt ? p.press + dt : Math.max(0, p.press - dt);
+  p.press = touched && p.mv && dist(p, from) < STUCK_PACE * dt ? p.press + dt * soon : Math.max(0, p.press - dt);
   if (p.press > PRESS_TIME) Object.assign(p, { press: 0, slip: SQUEEZE_TIME });
 }
 
@@ -68,6 +69,7 @@ export function bump(sim, p, from, dt) {
   jostle(sim.map, p, from, { players: sim.players.values(), customers: sim.customers, cop: sim.raid?.cop, clerk: sim.inspect?.who }, dt, (o, chef) => {
     const toward = p.mv ? (p.fx * (o.x - p.x) + p.fz * (o.z - p.z)) / (dist(o, p) || 1) : 0;
     if (chef) {
+      if (p.bot || o.bot) return;
       if (toward > 0.6 && p.bump <= 0 && o.bump <= 0) {
         sim.tally.bumps++;
         sim.events.push({ t: 'k', a: p.id, b: o.id });

@@ -12,6 +12,14 @@ const clamp = (v, a = 0, b = 1) => Math.min(Math.max(v, a), b);
 const ease = (t) => t * t * (3 - 2 * t);
 const lerp = (a, b, t) => a + (b - a) * t;
 
+/** Tie a whole geometry to one bone. */
+export function rigid(g, id) {
+  const n = g.attributes.position.count;
+  g.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint8Array(n * 4).map((_, i) => (i % 4 ? 0 : id)), 4));
+  g.setAttribute('skinWeight', new THREE.BufferAttribute(new Uint8Array(n * 4).map((_, i) => (i % 4 ? 0 : 255)), 4, true));
+  return g;
+}
+
 /** Turn a loaded character into what all its puppets share. `skip` names parts this variant does not have. */
 export function carve(root, { skip = [], recolor } = {}) {
   const bones = [], geo = [], at = new Map();
@@ -23,10 +31,7 @@ export function carve(root, { skip = [], recolor } = {}) {
     bones.push({ name: o.name, up: at.get(o.parent) ?? -1, p });
     for (const m of o.children) {
       if (!m.isMesh) continue;
-      const g = paint(m, m.matrixWorld, recolor), n = g.attributes.position.count;
-      g.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint8Array(n * 4).map((_, i) => (i % 4 ? 0 : id)), 4));
-      g.setAttribute('skinWeight', new THREE.BufferAttribute(new Uint8Array(n * 4).map((_, i) => (i % 4 ? 0 : 255)), 4, true));
-      geo.push(g);
+      geo.push(rigid(paint(m, m.matrixWorld, recolor), id));
     }
   });
   return { bones, geo: merge(geo), inverse: bones.map((b) => new THREE.Matrix4().makeTranslation(-b.p.x, -b.p.y, -b.p.z)) };

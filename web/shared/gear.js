@@ -1,20 +1,21 @@
 // What the night shop sells, see market.js. Three kinds of things:
-//   tool    kept for good, can be put away again
+//   tool    kept for good, can be put away again. The `big` ones stand on a stage of their own, with their `short` name on it
 //   treat   counts for the whole next shift and is used up when it starts
 //   gadget  sits in the chef's pocket. One key picks which one is on top, another one uses it up, even with full hands.
 // `from` is the first level it is on sale for. `max`: how many of it fit into the bag.
 export const GEAR = {
+  robot: { kind: 'tool', big: true, short: 'Chef Bot', name: 'Chef Bot', price: 2400, from: 2, text: 'A chef of steel who works on its own: chops, grills, serves, hunts, hides and mops. It stays out of your way.' },
   knife: { kind: 'tool', name: 'Sharper Knife', price: 350, from: 1, text: 'Chop meat and vegetables twice as fast.' },
   tank: { kind: 'tool', name: 'Bigger Soda Tank', price: 450, from: 3, text: 'Five cans of chili soda per shift instead of three.' },
   turbo: { kind: 'tool', name: 'Overclocked Processor', price: 500, from: 1, text: 'Meat in half the time. It roars, so guests nearby turn their heads to the kitchen.' },
   shoes: { kind: 'tool', name: 'Running Shoes', price: 600, from: 1, text: 'Walk 12% faster. Spit on the floor no longer slows you down.' },
   tips: { kind: 'tool', name: 'Tip Jar', price: 650, from: 1, text: 'Every happy guest drops in $5 more.' },
-  grill: { kind: 'tool', name: 'Smart Grill', price: 700, from: 1, text: 'Cooks in half the time and never burns the meat.' },
+  grill: { kind: 'tool', big: true, short: 'Smart Grill', name: 'Smart Grill', price: 700, from: 1, text: 'Cooks in half the time and never burns the meat.' },
   gloves: { kind: 'tool', name: 'Strong Gloves', price: 800, from: 2, text: 'Bodies feel lighter: drag them almost at walking speed.' },
-  mop: { kind: 'tool', name: 'Turbo Mop', price: 900, from: 1, text: 'One wipe and the goo is gone.' },
+  mop: { kind: 'tool', big: true, short: 'Turbo Mop', name: 'Turbo Mop', price: 900, from: 1, text: 'One wipe and the goo is gone.' },
   pillow: { kind: 'tool', name: 'Goose Pillow', price: 950, from: 2, text: 'Whoever you hide sleeps 15 seconds longer.' },
   scanner: { kind: 'tool', name: 'Police Scanner', price: 1000, from: 5, text: 'You hear them coming: the police need twice as long to arrive.' },
-  cart: { kind: 'tool', name: 'Room Service Cart', price: 1600, from: 2, text: 'Parked in the restroom. Under the cloth nobody sees the body, and you walk at full speed. Do not bump into a table!' },
+  cart: { kind: 'tool', big: true, short: 'Cart', name: 'Room Service Cart', price: 1600, from: 2, text: 'Parked in the restroom. Under the cloth nobody sees the body, and you walk at full speed. Do not bump into a table!' },
 
   coffee: { kind: 'treat', name: 'Strong Coffee', price: 60, from: 1, max: 1, text: 'Everybody in the kitchen walks 10% faster for one shift.' },
   music: { kind: 'treat', name: 'Soft Music', price: 80, from: 1, max: 1, text: 'Guests wait 25% longer for their food.' },

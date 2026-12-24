@@ -11,6 +11,7 @@ const TALK = ['FELL OFF A SPACESHIP. HONEST!', 'NO QUESTIONS, NO RECEIPTS!', 'TH
 /** Walk in. `goTo` is the level the way out leads to, 0 means back to the level board. */
 export function enterShop(sim, goTo) {
   sim.startLevel(goTo || sim.level);
+  sim.callRobot(false); // it waits outside
   Object.assign(sim, { state: 'shop', goTo, map: shopMap(), stations: [], hides: [], duck: null, due: [], talk: 0 });
   for (const p of sim.players.values()) Object.assign(p, sim.map.spawns[p.slot], { r: Math.PI / 2, fx: 1, fz: 0, ready: false });
 }

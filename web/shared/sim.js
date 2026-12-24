@@ -18,6 +18,7 @@ import {
   FEAST, WOLF_PLATES, arrivalPace, attend, breakStreak, chat, chatTarget, daresOf, feed, groundOf, guestPace, payFor, planTwists, running, sightOf, updateTwists, wakePace,
 } from './twists.js';
 import { newRaccoon, raccoonSnapshot, shoo } from './raccoon.js';
+import { BOT, BOT_SLOT, ORDERS, Robot, robotSpot } from './robot.js';
 import { AIM_PACE, CATCH_R, DAZE_TIME, HEAD, SAFE_TIME, ahead, aimStep, arcY, catches, flight, restSpot, takes, tossSpot } from './toss.js';
 
 export * from './food.js';
@@ -132,7 +133,7 @@ export const paceOf = (p, dragged, splats, ground, feet = BAREFOOT) => (p.down >
 
 const kindOf = (i) => (i ? i.k ?? i[1] : -1); // an item in the sim, or [id, kind] in a snapshot
 /** How useful the interact key is at this station, 0 to 1. `has` is what lies there, both are item kinds or -1. */
-function useful(kind, { item, body }, held, drag) {
+export function useful(kind, { item, body }, held, drag) {
   const has = kindOf(item);
   if (kind === 'hook') return drag ? !body && !item : held < 0 && (!!body || has >= 0);
   if (drag) return kind === 'processor';
@@ -235,6 +236,8 @@ export class Sim {
     this.events = [];
     this.goTo = 0;
     this.crew = 1; // how many chefs the star goals are meant for
+    this.robot = null; // the helper from the night shop, see robot.js. It is among the players, but nobody plays it
+    this.orders = ORDERS[0]; // what it takes care of
     /** What was brought along: { who, gear, kit } for each player, or a single bag that belongs to '' when everybody plays on one screen. */
     this.bags = [{ who: '', gear: validGear(gear), kit: validKit(kit) }];
     this.startLevel(level);
@@ -280,16 +283,41 @@ export class Sim {
   }
 
   // ---------------------------------------------------------------- players
+  /** The chefs that somebody plays, without the robot. */
+  get people() { return [...this.players.values()].filter((p) => !p.bot); }
+  newChef(id, slot, at) { return { id, slot, ...at, r: 0, fx: 0, fz: 1, mv: false, cd: 0, down: 0, held: null, drag: null, lift: null, charge: 0, aim: 0, daze: 0, safe: 0, work: -1, ready: false, bump: 0, press: 0, slip: 0, pick: '' }; }
   addPlayer(id) {
-    const slots = new Set([...this.players.values()].map((p) => p.slot));
+    const slots = new Set(this.people.map((p) => p.slot));
     let slot = 0;
     while (slots.has(slot)) slot++;
     if (slot >= MAX_PLAYERS) return null;
-    const p = { id, slot, ...this.map.spawns[slot], r: 0, fx: 0, fz: 1, mv: false, cd: 0, down: 0, held: null, drag: null, lift: null, charge: 0, aim: 0, daze: 0, safe: 0, work: -1, ready: false, bump: 0, press: 0, slip: 0, pick: '' };
+    const p = this.newChef(id, slot, this.map.spawns[slot]);
     this.players.set(id, p);
-    if (this.state === 'ready' && this.players.size >= MANY !== this.big) this.startLevel(this.level); // the kitchen grows
-    if (this.state === 'ready' || this.state === 'prep') this.crew = this.players.size;
+    if (this.robot) { this.players.delete(BOT); this.players.set(BOT, this.robot.p); } // always the last one
+    const n = this.people.length;
+    if (this.state === 'ready' && n >= MANY !== this.big) this.startLevel(this.level); // the kitchen grows
+    if (this.state === 'ready' || this.state === 'prep') this.crew = n;
     return p;
+  }
+  /** The robot comes to work on every shift for which somebody has brought it along. */
+  callRobot(on) {
+    this.players.delete(BOT);
+    this.bots = (this.bots || []).filter((b) => b !== this.robot);
+    this.robot = null;
+    if (!on) return;
+    const p = Object.assign(this.newChef(BOT, BOT_SLOT, robotSpot(this.map)), { bot: true, task: 'idle' });
+    this.players.set(BOT, p);
+    this.robot = new Robot(this, p);
+  }
+  /** Tell it what to do from now on, see ORDERS. */
+  tellRobot(what) {
+    if (!ORDERS.includes(what) || what === this.orders) return;
+    this.orders = what;
+    if (!this.robot) return;
+    this.sfx('ready');
+    this.events = this.events.filter((e) => !e.told); // somebody tapped through the list: only the last word counts
+    this.popup(this.robot.p, 2.2, { all: 'ALL SYSTEMS GO!', cook: 'KNIFE AWAY. I JUST COOK!', dirty: 'LEAVE THE DIRTY WORK TO ME!' }[what], SKY);
+    this.events.at(-1).told = true;
   }
 
   removePlayer(id) {
@@ -299,8 +327,9 @@ export class Sim {
     if (p.held) this.dropHeld(p);
     this.letGo(p);
     this.players.delete(id);
-    if (this.players.size && this.state !== 'win' && this.state !== 'busted') this.crew = Math.min(this.crew, this.players.size); // whoever joins late does not make the stars dearer
-    if (this.state === 'shop' && this.players.size && [...this.players.values()].every((q) => q.ready)) leaveShop(this);
+    const { people } = this;
+    if (people.length && this.state !== 'win' && this.state !== 'busted') this.crew = Math.min(this.crew, people.length); // whoever joins late does not make the stars dearer
+    if (this.state === 'shop' && people.length && people.every((q) => q.ready)) leaveShop(this);
   }
 
   /** One tick of one player's input. Call once per DT per player. */
@@ -346,7 +375,7 @@ export class Sim {
     this.gear = validGear(this.bags.flatMap((b) => b.gear)); // everybody uses what any of them owns
     this.extras = []; // treats that count for this shift, see begin()
     this.feet = feetOf(this.gear, this.extras);
-    this.crew = Math.max(1, this.players.size);
+    this.crew = Math.max(1, this.people.length);
     this.big = this.crew >= MANY;
     const cfg = this.cfg = levelConfig(this.level), map = this.map = mapOf(this.level, this.gear, this.big);
     this.state = 'ready';
@@ -392,7 +421,8 @@ export class Sim {
     this.bag = []; // orders to come, see nextOrder
     this.spawnTimer = 0;
     this.breakTimer = 0;
-    for (const p of this.players.values()) Object.assign(p, { held: null, drag: null, lift: null, down: 0, charge: 0, aim: 0, daze: 0, safe: 0, work: -1, ready: false, bump: 0, press: 0, slip: 0 }, map.spawns[p.slot]);
+    for (const p of this.people) Object.assign(p, { held: null, drag: null, lift: null, down: 0, charge: 0, aim: 0, daze: 0, safe: 0, work: -1, ready: false, bump: 0, press: 0, slip: 0 }, map.spawns[p.slot]);
+    this.callRobot(this.gear.includes('robot'));
     this.tried = new Set();
     this.queue = this.teach ? cfg.lessons.filter((l) => !this.learned.has(l)) : [];
     this.lessons = this.queue.length;
@@ -449,6 +479,7 @@ export class Sim {
   step(dt = DT) {
     this.tick++;
     if (!this.active) return;
+    this.robot?.tick();
     if (this.lesson) { this.lessonTime += dt; this.runLesson(); }
     if (this.state === 'prep') {
       if (!this.lesson && (this.prep -= dt) <= 0) this.openShop();
@@ -478,7 +509,7 @@ export class Sim {
   /** Guests who still count as company: not running, not on their way out. */
   inside() { return this.customers.filter((c) => c.table >= 0 && c.st !== S.LEAVING && c.st !== S.PANIC); }
   /** How many guests fit in at once. Every further chef brings one more, and so do flyers. */
-  get room() { return this.cfg.max + Math.max(0, this.players.size - 1) + (this.extras.includes('flyers') ? 1 : 0); }
+  get room() { return this.cfg.max + Math.max(0, this.people.length - 1) + (this.extras.includes('flyers') ? 1 : 0); }
   /**
    * How many guests should be waiting for food right now: few for a chef who struggles or has a mess to hide, more for one
    * who keeps up. A shift starts gently and ends with a rush.
@@ -1195,7 +1226,7 @@ export class Sim {
       case 'body':
         if (o.by) return this.liftBody(p, o);
         this.grabBody(p, o);
-        return this.popup(p, 1.5, o.cart ? 'ROOM SERVICE!' : 'DRAGGING! (SLOW)', o.cart ? GOLD : ORANGE);
+        return p.bot || this.popup(p, 1.5, o.cart ? 'ROOM SERVICE!' : 'DRAGGING! (SLOW)', o.cart ? GOLD : ORANGE);
       default:
         this.items = this.items.filter((x) => x !== o);
         p.held = o;
@@ -1680,9 +1711,10 @@ export class Sim {
       this.popup(q, 1.95, how === 'plate' ? 'NICE CATCH!' : 'CAUGHT!', how === 'plate' ? GOLD : GREEN);
       return true;
     }
-    Object.assign(q, { daze: DAZE_TIME, safe: DAZE_TIME + SAFE_TIME, charge: 0, aim: 0, work: -1 }); // whatever they carry stays with them
+    if (!q.bot) Object.assign(q, { daze: DAZE_TIME, safe: DAZE_TIME + SAFE_TIME, charge: 0, aim: 0, work: -1 }); // whatever they carry stays with them
     const f = it.fly, d = Math.hypot(f.x1 - f.x0, f.z1 - f.z0) || 1;
     Object.assign(it, this.land(q, { x: q.x - ((f.x1 - f.x0) / d) * 0.5, z: q.z - ((f.z1 - f.z0) / d) * 0.5 }, 0.12), { fly: null, y: 0.05 });
+    if (q.bot) { q.safe = SAFE_TIME; this.sfx('clang'); this.popup(q, 1.95, 'CLANG! HANDS WERE FULL!', ORANGE); return true; } // a head made of steel
     this.tally.ouch++;
     this.sfx('ouch');
     this.popup(q, 1.95, 'OUCH! HANDS WERE FULL!', ORANGE);
@@ -1704,6 +1736,7 @@ export class Sim {
       players: [...this.players.values()].map((p) => ({
         id: p.id, slot: p.slot, x: r3(p.x), z: r3(p.z), r: r3(p.r), fx: r3(p.fx), fz: r3(p.fz), mv: p.mv, down: r2(p.down),
         held: p.held ? [p.held.id, p.held.k] : null, drag: p.drag ? p.drag.id : 0, lift: p.lift ? p.lift.id : 0, charge: r2(p.charge), aim: r2(p.aim), daze: r2(p.daze), work: p.work, ready: p.ready, press: r2(p.press), slip: r2(p.slip), pocket: pocketOf(this, p), pick: picked(this, p),
+        ...(p.bot && { bot: true, task: p.task, orders: this.orders }),
       })),
       customers: this.customers.map((c) => ({
         id: c.id, sp: c.sp, x: r3(c.x), y: c.y, z: r3(c.z), r: r3(c.r), st: c.st, mv: c.mv, table: c.table, seat: c.seat, dish: c.dish, meat: c.meat,

@@ -21,7 +21,7 @@ const IDS = kindOfGear('gadget');
 export const gadgetOf = (k) => IDS.find((id) => GADGET_ITEM[id] === k) || '';
 const BURSTS = ['toy', 'smoke', 'sparkle']; // go off where they land
 
-const bagOf = (sim, p) => sim.bags.find((b) => b.who === p.id) || sim.bags.find((b) => b.who === '');
+const bagOf = (sim, p) => (p.bot ? null : sim.bags.find((b) => b.who === p.id) || sim.bags.find((b) => b.who === '')); // the robot has no pockets
 /** What this chef has in the pocket: { smoke: 2 }, in shop order. */
 export function pocketOf(sim, p) {
   const kit = bagOf(sim, p)?.kit || {};

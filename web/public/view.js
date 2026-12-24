@@ -13,6 +13,7 @@ import { DRESS_REACH, GIVE_REACH, SMOKE_R, TOY_TIME, gadgetOf } from '../shared/
 import { GEAR } from '../shared/gear.js';
 import { chatTarget, running } from '../shared/twists.js';
 import { arcY, catches, flight, tossSpot } from '../shared/toss.js';
+import { BOT } from '../shared/robot.js';
 import { loadModels } from './models.js';
 import { fallen, makeSurfaces, part, merge, uber } from './surfaces.js';
 import { Puppet, carve, poseChef, poseCop, poseGuest, poseHang, poseInspector, poseOut, poseRaccoon } from './puppet.js';
@@ -22,11 +23,14 @@ import { BUILT, CHEFS_AT, Diner, makeEnvironment } from './diner.js';
 import { Particles, Post, GLOW, STAR, BUBBLE } from './fx.js';
 import { Party } from './twists.js';
 import { pointedKnife } from './castle.js';
+import { chefBot, poseBot, rockets } from './machines.js';
 import { FILL, GOO, Gore, Guts, Lens, gore, murk, splashes } from './butcher.js';
 
-/** One colour per chef: blue, coral, amber, green. The lighter ones are for name tags. */
-export const ACCENT = ['#3B7DD8', '#F26D5B', '#F2B735', '#4CB963'];
+/** One colour per chef: blue, coral, amber, green, and violet for the robot. The lighter ones are for name tags. */
+export const ACCENT = ['#3B7DD8', '#F26D5B', '#F2B735', '#4CB963', '#8A63E8'];
 const TAG = ['#8fc3ff', '#ff9d8c', '#ffd873', '#9be89a'];
+/** What the robot says it is doing, see doing() in shared/robot.js. */
+const BUSY = { idle: 'Standing by', watch: 'Learning from you', cook: 'Cooking', serve: 'Serving', hunt: 'Hunting', haul: 'Moving a body', gut: 'Gutting', clean: 'Cleaning up' };
 const HEADS = ['Head_A', 'Head_B', 'Head_C', 'Head_D'];
 const PRIVACY = 0.55; // no chef is drawn closer than this to somebody who is shown a moment late, see sync()
 const CONE_SEGS = 40;
@@ -275,10 +279,11 @@ export class View {
   buildShared() {
     const M = this.models, accent = (hex) => (name, c) => { if (name === 'Accent') c.set(hex); };
     this.kinds = {
-      chef: ACCENT.map((c, i) => carve(M.chef, { skip: HEADS.filter((_, j) => j !== i), recolor: accent(c) })),
+      chef: HEADS.map((_, i) => carve(M.chef, { skip: HEADS.filter((_, j) => j !== i), recolor: accent(ACCENT[i]) })),
       guest: [M.boar, M.deer, M.octo].map((m) => carve(m)),
       cop: ['Top_B', 'Top_A'].map((skip) => carve(M.officer, { skip: [skip] })),
     };
+    this.kinds.chef.push(chefBot(this.kinds.chef[0]));
     this.kinds.body = [...this.kinds.guest, this.kinds.cop[0]];
     this.itemMat = uber({ rim: '#ffe2b0', rimPower: 0.35, ground: 0 });
     this.gooMat = GOO.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.12, emissive: c, emissiveIntensity: 0.3, envMapIntensity: 0.7 }));
@@ -298,7 +303,7 @@ export class View {
       return m;
     };
     this.makeRing = ring;
-    this.spots = ACCENT.map(() => ring(0.5, 0.6, GOLD, 1.2));
+    this.spots = HEADS.map(() => ring(0.5, 0.6, GOLD, 1.2));
     // Tutorial pointer
     this.guide = ring(0.42, 0.52, GOLD, 1.5);
     this.arrow = document.createElement('div');
@@ -550,8 +555,9 @@ export class View {
   }
   /** Name the keys of whichever chef is closest to (x, z). */
   keyed(text, x, z) {
-    if (!text.includes('[') || !this.chefs?.length) return text;
-    const c = this.chefs.reduce((m, q) => (Math.hypot(q.x - x, q.z - z) < Math.hypot(m.x - x, m.z - z) ? q : m)), k = this.keyNames[c.slot] || this.keyNames[0];
+    const people = text.includes('[') ? this.chefs?.filter((q) => !q.bot) : null;
+    if (!people?.length) return text;
+    const c = people.reduce((m, q) => (Math.hypot(q.x - x, q.z - z) < Math.hypot(m.x - x, m.z - z) ? q : m)), k = this.keyNames[c.slot] || this.keyNames[0];
     return text.replace('[E]', `[${k[0]}]`).replace('[Space]', `[${k[1]}]`).replace('[Q]', `[${k[2]}]`).replace('[F]', `[${k[3]}]`).replace('[R]', `[${k[4]}]`)
       .replace(/\[(\w+)\] \1\b/, '[$1]'); // on a phone the button already says Bonk
   }
@@ -832,7 +838,7 @@ export class View {
     this.time += dt;
     this.moveCamera(dt, b, attract);
     this.sync(a || b, b, t, own, dt);
-    this.diner.update(this.time, dt, { busy: b.stations.some((s) => s.proc >= 0), turbo: b.gear.includes('turbo'), chute: b.chute, well: !!b.well, motion: !calm.matches, open: b.state !== 'prep' && b.state !== 'ready', siren: b.siren > 0 || !!b.cop, gutting: this.gutting });
+    this.diner.update(this.time, dt, { busy: b.stations.some((s) => s.proc >= 0), turbo: b.gear.includes('turbo'), smart: b.gear.includes('grill'), chute: b.chute, well: !!b.well, motion: !calm.matches, open: b.state !== 'prep' && b.state !== 'ready', siren: b.siren > 0 || !!b.cop, gutting: this.gutting });
     this.party.update(b, this.time, dt, calm.matches);
     this.setTone();
     this.updatePops(dt);
@@ -863,8 +869,9 @@ export class View {
   watchHooks(b, own, dt) {
     const { lens, map } = this, at = (p) => map.stations[p.work]?.kind === 'hook', { cellar } = map.rooms;
     this.gutting = !this.quiet && b.players.some(at);
-    const p = this.quiet || this.hush ? null : b.players.find((q) => at(q) && (!own || own.id === q.id));
-    const crowd = p && !own && b.players.some((q) => q !== p && q.x > cellar.x0 && q.z > cellar.z0); // somebody else on this screen needs to see the cellar
+    const mine = b.players.filter((q) => !q.bot && (!own || own.id === q.id)), down = (q) => !!cellar && q.x > cellar.x0 && q.z > cellar.z0;
+    const p = this.quiet || this.hush ? null : mine.find(at) || (mine.some(down) ? null : b.players.find((q) => q.bot && at(q))); // the robot is only worth a look while nobody works down there
+    const crowd = p && mine.some((q) => q !== p && down(q)); // somebody else on this screen needs to see the cellar
     if (p && !crowd) Object.assign(lens, { n: p.work, who: p.id, slot: p.slot, left: 1.7 });
     else if (lens.left > 0) {
       const q = own?.id === lens.who ? own : b.players.find((c) => c.id === lens.who);
@@ -936,7 +943,8 @@ export class View {
     const m = ease(Math.max(this.menu, this.peek)), T = this.time, wide = c.aspect > 1.15, { deep } = this;
     // Lean a little towards the chefs, and into a bonk.
     let fx = 0, fz = 0;
-    if (!attract && s.players.length) for (const p of s.players) { fx += (p.x - this.mid) / s.players.length; fz += p.z / s.players.length; }
+    const crew = attract ? [] : s.players.filter((p) => !p.bot);
+    for (const p of crew) { fx += (p.x - this.mid) / crew.length; fz += p.z / crew.length; }
     const k = 1 - Math.exp(-dt * 2.2);
     this.focus.x += (fx * 0.07 * this.lean - this.focus.x) * k;
     this.focus.y += (fz * 0.05 * this.lean - this.focus.y) * k;
@@ -989,11 +997,11 @@ export class View {
     };
 
     // ---- chefs
-    const chefs = this.chefs = [], byId = {}, done = b.state === 'win' || b.state === 'busted', shop = b.state === 'shop', { falling } = this;
+    const crew = this.chefs = [], byId = {}, done = b.state === 'win' || b.state === 'busted', shop = b.state === 'shop', { falling } = this, people = b.players.filter((p) => !p.bot);
     for (const p of b.players) {
       const m = own && own.id === p.id ? own : { ...apart(mix(a.players, p), p), mv: p.mv }, charge = m.charge ?? p.charge;
       const aim = m.aim ?? p.aim ?? 0, daze = m.daze ?? p.daze ?? 0;
-      chefs.push({ ...m, id: p.id, slot: p.slot, fx: m.fx ?? p.fx, fz: m.fz ?? p.fz, held: p.held, drag: p.drag, lift: p.lift, down: p.down, charge, aim: p.held && !daze ? aim : 0 });
+      crew.push({ ...m, id: p.id, slot: p.slot, bot: p.bot, fx: m.fx ?? p.fx, fz: m.fz ?? p.fz, held: p.held, drag: p.drag, lift: p.lift, down: p.down, charge, aim: p.held && !daze ? aim : 0 });
       byId[p.id] = m;
       const o = this.ent(`p${p.id}:${p.slot}`, () => this.makeChef(p.slot)), u = o.userData, sw = this.swings.get(p.id);
       const cart = (!!p.drag && b.bodies.some((k) => k.id === p.drag && k.cart)) || !!p.lift; // the second chef on a body walks behind it
@@ -1017,6 +1025,14 @@ export class View {
         T, phase: u.phase, go: u.go, aim: p.held ? aim : 0, daze, held: !!p.held, drag: !!p.drag && !cart, push: cart, charge, work: p.work >= 0 && !job, hook: hung ? u.by : null, down: p.down,
         act: sw && { k: sw.k, t: T - sw.at }, happy: (done && b.won) || (shop && p.ready && !m.mv), sad: done && !b.won,
       });
+      if (p.bot) {
+        const q = people.reduce((n, c) => (!n || Math.hypot(c.x - m.x, c.z - m.z) < Math.hypot(n.x - m.x, n.z - m.z) ? c : n), null), a = q ? Math.atan2(q.x - m.x, q.z - m.z) - m.r : 0;
+        poseBot(u.pup, { T, go: u.go, task: p.task, look: clamp(Math.atan2(Math.sin(a), Math.cos(a)), -1.2, 1.2) });
+      }
+      if (sw?.k === 'mop' && b.gear.includes('mop')) { // with rockets
+        if (!u.jets) { u.jets = new THREE.Mesh(this.jetGeo ??= rockets(), this.itemMat); u.pup.bones[u.pup.index.Mop / 7].add(u.jets); }
+        if (T - sw.at < 0.35 && chance(40)) fx.emit({ x: m.x + Math.sin(m.r) * 0.55, y: 0.3, z: m.z + Math.cos(m.r) * 0.55, spread: 0.12, vel: 1.4, up: 0.5, drag: 2, life: 0.4, size: 0.3, kind: GLOW, color: ['#ff7a1e', '#ffd23f'] });
+      }
       if (hung || u.tip) { // the pointed knife is only out while it is needed
         if (!u.tip) { u.tip = new THREE.Mesh(this.tipGeo ??= pointedKnife(), this.itemMat); u.tip.castShadow = true; const hand = u.pup.bones[u.pup.index.Knife / 7]; u.tip.position.copy(hand.userData.rest); u.tip.rotation.set(-0.5, 0, 0.35); u.pup.bones[u.pup.index.ArmR / 7].add(u.tip); }
         u.tip.visible = !!hung && !(u.by.pull > 0);
@@ -1047,7 +1063,10 @@ export class View {
       }
       if (m.mv && event === 'tide' && chance(12)) fx.emit({ x: m.x, y: 0.2, z: m.z, spread: 0.2, vel: 0.8, up: 1.2, g: 6, life: 0.4, size: 0.14, color: ['#ffffff', '#9be8ff'], alpha: 0.9 });
       else if (m.mv && chance(9)) fx.emit({ x: m.x - Math.sin(m.r) * 0.2, y: 0.07, z: m.z - Math.cos(m.r) * 0.2, vel: 0.25, up: 0.35, life: 0.4, size: 0.2, grow: 0.8, color: '#e9dcc6', alpha: 0.35 });
-      if (b.players.length > 1) this.label(`p${p.id}`, own && own.id === p.id ? 'You' : `P${p.slot + 1}`, o.position.x, 2.05, o.position.z, { cls: 'who', color: TAG[p.slot] });
+      if (p.bot) {
+        if (u.task !== p.task) { u.task = p.task; u.told = T; }
+        if (!done && (!this.tiny || T - u.told < 2.2)) this.label('bot', BUSY[p.task] || 'Chef Bot', o.position.x, 2.3, o.position.z, { cls: 'bot', size: 0.92 }); // on a phone only when it starts something else
+      } else if (people.length > 1) this.label(`p${p.id}`, own && own.id === p.id ? 'You' : `P${p.slot + 1}`, o.position.x, 2.05, o.position.z, { cls: 'who', color: TAG[p.slot] });
       u.wind = lerp(u.wind || 0, p.held && aim > 0.08 && !daze ? 1 : 0, Math.min(1, dt * 15)); // aiming: the thing goes up beside the head
       if (p.held) {
         const f = lerp(0.6, -0.12, u.wind), s = 0.42 * u.wind, full = aim >= 1 ? Math.sin(T * 50) * 0.02 : 0;
@@ -1060,12 +1079,13 @@ export class View {
         fx.emit({ x: st.x, y: st.itemY + 0.15, z: st.z, n: 2, spread: 0.1, vel: 1.1, up: 1.7, g: 9, life: 0.45, size: 0.09, color: { [K.LETTUCE]: '#8fe05a', [K.TOMATO]: '#ff5a48', [K.CARROT]: '#ff9d3a', [K.RAW_BOAR]: '#ff9db4', [K.RAW_DEER]: '#c8304c', [K.RAW_OCTO]: '#ff8a4e', [K.RAW_COP]: '#5fb0ff' }[k] || '#ffffff' });
       }
     }
+    const chefs = crew.filter((c) => !c.bot); // whoever needs to be told which key does what
     const near = (o, r) => chefs.some((c) => Math.hypot(c.x - o.x, c.z - o.z) <= r);
     // Whoever aims shows everybody where it goes: green for a catch or a free place, red for a chef with full hands.
-    for (const c of chefs) {
+    for (const c of crew) {
       if (!(c.aim > 0.1) || this.quiet) continue;
       const { menu } = this.cfg, foes = [...b.customers.filter((q) => q.st === S.PANIC && !q.stun), ...(b.cop?.helmet && !b.cop.stun ? [b.cop] : [])];
-      const to = tossSpot(c, c.held[1], c.aim, { map, chefs, foes, stations: b.stations, menu, light: event === 'zero' });
+      const to = tossSpot(c, c.held[1], c.aim, { map, chefs: crew, foes, stations: b.stations, menu, light: event === 'zero' });
       const color = to.chef ? (catches(to.chef, c.held[1], menu) ? '#4dff7c' : '#ff3b2a') : to.station >= 0 ? '#4dff7c' : GOLD;
       this.drawArc(this.ent(`a${c.id}`, () => this.makeArc()), c, to, color, T);
     }
@@ -1295,14 +1315,14 @@ export class View {
         cart.position.set(m.x, 0, m.z);
         cart.rotation.set(0, m.r, waking && !calm.matches ? Math.sin(T * 44) * 0.07 : roll, 'YXZ');
         if (!waking) {
-          this.label(`b${k.id}`, k.by ? 'Room service! Mind the tables' : grab ? '[E] Push the cart' : 'Somebody is in there', m.x, 1.55, m.z, { cls: k.by || grab ? 'act' : 'good' });
+          if (k.by !== BOT) this.label(`b${k.id}`, k.by ? 'Room service! Mind the tables' : grab ? '[E] Push the cart' : 'Somebody is in there', m.x, 1.55, m.z, { cls: k.by || grab ? 'act' : 'good' });
           continue;
         }
       }
       if (waking) this.label(`b${k.id}`, k.by ? `Wakes up in ${left}!` : k.snoozed ? `Wakes up in ${left}! [E] Drag` : `[Space] Snooze, ${left}s`, m.x, 1.35, m.z, { cls: 'bad', size: 1.1 + (beat ? 0.1 : 0) });
       else if (!dressed && !help && offers(m, 'disguise', DRESS_REACH) && !(k.by && targets.some((q) => q?.kind === 'processor'))) this.label(`b${k.id}`, k.by || !grab ? '[F] Party disguise' : '[E] Drag, or [F] disguise', m.x, 1.25, m.z, { cls: 'act' });
       else if (dressed && !k.by && !grab) this.label(`b${k.id}`, `Just a tired guest, ${Math.ceil(k.fancy)}s`, m.x, 0.05, m.z + 0.85, { cls: 'good', size: 0.9 });
-      else this.label(`b${k.id}`, help ? 'Teamwork! Full speed' : k.by ? (grab ? '[E] Take the other end' : k.flat ? 'Nothing but skin' : map.station('hook') >= 0 ? 'Hang it up or grind it' : 'Hide it or feed the processor') : grab ? '[E] Drag' : k.flat ? 'Empty skin' : 'Body!', m.x, 1.25, m.z, { cls: k.by || grab ? 'act' : 'bad' });
+      else if (k.by !== BOT || grab || help) this.label(`b${k.id}`, help ? 'Teamwork! Full speed' : k.by ? (grab ? '[E] Take the other end' : k.flat ? 'Nothing but skin' : map.station('hook') >= 0 ? 'Hang it up or grind it' : 'Hide it or feed the processor') : grab ? '[E] Drag' : k.flat ? 'Empty skin' : 'Body!', m.x, 1.25, m.z, { cls: k.by || grab ? 'act' : 'bad' });
     }
 
     // ---- goo and loose items
@@ -1431,7 +1451,7 @@ export class View {
       const full = b.hides[n], close = picked(full ? 'hide' : 'put', def), lid = this.diner.lids[n];
       const waking = full && full.max > 0 && full.left <= WAKE_WARNING;
       if (lid) lid.rotation.z = !full || calm.matches ? 0 : waking ? Math.sin(T * 46) * 0.2 : Math.sin(T * 28) * 0.1 * Math.max(0, Math.sin(T * 2.4));
-      const name = def.name, drags = b.players.some((p) => p.drag);
+      const name = def.name, drags = people.some((p) => p.drag);
       if (waking && chance(12)) fx.emit({ x: def.x, y: 1.2, z: def.z + 0.3, spread: 0.3, vel: 1, up: 1.4, g: 5, life: 0.5, size: 0.18, kind: STAR, color: ['#ff6a4e', GOLD] });
       if (full && full.max && !b.lesson) this.bubble(`w${n}`, waking ? '<b>!</b>' : '<b>Zz</b>', full.left / full.max, def.x, 2.3, def.z, 'wake');
       if (full) this.label(`h${n}`, waking && !full.snoozed ? '[Space] Snooze' : close ? '[E] Take body out' : waking ? 'Waking up!' : 'Body hidden', def.x, 1.55, def.z, { cls: waking && !close ? 'bad' : close ? 'act' : 'good' });
@@ -1440,7 +1460,7 @@ export class View {
     });
 
     if (map.cart) { // from the shop: parked, away, or with somebody under the cloth (drawn above)
-      const { cart } = this.diner, dock = map.cart, back = b.cart === 0, here = picked('put', dock), drags = b.players.some((p) => p.drag) && back;
+      const { cart } = this.diner, dock = map.cart, back = b.cart === 0, here = picked('put', dock), drags = people.some((p) => p.drag) && back;
       cart.visible = b.cart <= 0;
       if (back) {
         cart.position.set(dock.x, 0, dock.z);
@@ -1451,7 +1471,7 @@ export class View {
       this.cartWas = b.cart > 0;
     }
     for (const [key, o, name, high] of [['chute', map.chute, 'Laundry chute', 1.6], ['well', map.well, 'Old well', 2.2]]) if (o) {
-      const here = picked('put', o), drags = b.players.some((p) => p.drag);
+      const here = picked('put', o), drags = people.some((p) => p.drag);
       if (b.chute > 0 && (key === 'well') === !!b.well) this.label(key, 'Whee!', o.x, high, o.z, { cls: 'good' });
       else if (here || drags || names(o) || near(o, 1.5)) this.label(key, here ? (map.rooms.cellar ? '[E] Down to the cellar' : '[E] Send to prep') : name, o.x, high, o.z, { cls: here || drags ? 'act' : '', size: here ? 1 : 0.88 });
     }
@@ -1570,15 +1590,17 @@ export class View {
     const { map, diner, fx, falling } = this, T = this.time, still = calm.matches, at = (kind, o) => wares.some((w) => w && w.kind === kind && (!o || w.o === o));
     const tight = innerHeight / (2 * this.half * 17.3) < 4.2 * this.labelPx; // a phone held upright: no room for eleven prices side by side
     for (const s of map.stands) {
-      const mesh = diner.wares[s.id], u = mesh.userData, look = at('stand', s), [text, cls] = this.tag(s.id);
+      const mesh = diner.wares[s.id] || this.showBot(s, dt, at('stand', s)), u = mesh.userData, look = at('stand', s), { short } = GEAR[s.id], [price, cls] = this.tag(s.id), text = short ? `${short}\n${price}` : price;
       u.up = lerp(u.up || 0, look ? 1 : 0, Math.min(1, dt * 10));
       u.turn = still ? 0 : (u.turn || 0) + dt * 2.4 * u.up;
       if (!look && !still) u.turn = lerp(u.turn, Math.round(u.turn / (Math.PI * 2)) * Math.PI * 2, Math.min(1, dt * 6));
-      mesh.position.y = u.top + u.up * (0.2 + (still ? 0 : Math.sin(T * 3.4) * 0.03));
-      mesh.rotation.y = (u.turn || 0) + (still ? 0 : Math.sin(T * 0.8 + s.x * 2) * 0.14 * (1 - u.up));
-      mesh.scale.setScalar(1 + 0.28 * u.up);
+      if (s.id !== 'robot') {
+        mesh.position.y = u.top + u.up * ((short ? 0.12 : 0.2) + (still ? 0 : Math.sin(T * 3.4) * 0.03));
+        mesh.rotation.y = (short ? 0.35 : 0) + (u.turn || 0) + (still ? 0 : Math.sin(T * 0.8 + s.x * 2) * 0.14 * (1 - u.up));
+        mesh.scale.setScalar(1 + (short ? 0.1 : 0.28) * u.up);
+      }
       if (look && Math.random() < dt * 6) fx.emit({ x: s.x, y: u.top + 0.4, z: s.z, spread: 0.3, up: 0.5, life: 0.8, size: 0.18, kind: STAR, color: '#fff1a8' });
-      this.label(`w${s.id}`, tight && !look ? (cls === 'tag got' ? '+' : '$') : text, s.x, u.top - 0.36, s.z + 0.44, { cls, size: look ? 1.12 : 0.95 });
+      this.label(`w${s.id}`, tight && !look ? (cls === 'tag got' ? '+' : '$') : text, s.x, short ? 0.1 : u.top - 0.36, s.z + (short ? 0.78 : 0.44), { cls, size: look ? 1.12 : 0.95 });
     }
     { // the keeper
       const { keeper } = map, o = this.ent('keeper', () => this.party.puppet('raccoon', '#ffd9a0')), u = o.userData, chat = at('keeper');
@@ -1591,8 +1613,24 @@ export class View {
     }
     const { exit } = map, out = at('exit'), ready = b.players.filter((p) => p.ready).length, to = b.goTo ? `To level ${b.goTo}` : 'Back to the levels';
     this.label('exit', ready ? `Ready: ${ready} of ${b.players.length}` : out ? `[E] ${to}` : to, exit.x - 0.1, 1.5, exit.z, { cls: ready ? 'good' : 'act', size: out ? 1.15 : 1 });
-    const first = (kind) => map.stands.find((s) => GEAR[s.id].kind === kind);
-    for (const [kind, text, dz] of [['tool', 'Yours for good', 0.92], ['treat', 'For the next shift', 1.05], ['gadget', 'For your pocket, one use each', 1.05]]) this.label(`m${kind}`, text, -0.35, 0.05, first(kind).z + dz, { cls: 'room', size: 0.75 });
+    const row = (kind, big) => map.stands.filter((s) => GEAR[s.id].kind === kind && !!GEAR[s.id].big === !!big), mid = (list, k) => (Math.min(...list.map((s) => s[k])) + Math.max(...list.map((s) => s[k]))) / 2;
+    for (const [kind, text, dz, big] of [['tool', 'Yours for good', 0.92], ['treat', 'For the next shift', 1.05], ['gadget', 'For your pocket, one use each', 1.05], ['tool', 'Big machines', 0, true]]) {
+      const list = row(kind, big);
+      this.label(`m${kind}${big ? 'big' : ''}`, text, mid(list, 'x'), 0.05, mid(list, 'z') + dz, { cls: 'room', size: 0.75 });
+    }
+  }
+  /** The robot on its stage in the shop: waves at everybody, is over the moon when somebody comes close, and sleeps once it was put away. */
+  showBot(s, dt, look) {
+    const { falling } = this, T = this.time, o = this.ent('shopbot', () => this.makeChef(4)), u = o.userData, { pup } = u, off = this.tag('robot')[1] === 'tag off' && this.tag('robot')[0] === 'Off', wave = !look && Math.sin(T * 0.9) > 0.1;
+    u.top = 0.21;
+    o.children[1].visible = false; // no ring on the stage
+    o.position.set(s.x, u.top + (falling ? fallen(falling.t - CHEFS_AT + 0.3) : 0), s.z - 0.04);
+    o.rotation.y = off ? 0 : 0.12 * Math.sin(T * 0.8);
+    const rate = poseChef(pup, { T, phase: 0, go: 0, charge: 0, down: 0, happy: look && !off });
+    if (wave && !off) { pup.turn('ArmL', -2.5, 0, 0.35 + Math.sin(T * 9) * 0.3); pup.show('Open', 0.8); }
+    poseBot(pup, { T, off });
+    pup.settle(dt, rate);
+    return o;
   }
 
   /**
@@ -1622,9 +1660,9 @@ export class View {
   goal(s) {
     const { map } = this, pt = (o, h = 1.5) => o && { x: o.x, z: o.z, h };
     const at = (kind, h) => pt(map.stations[map.station(kind)], h), all = (kind) => map.stations.map((q, i) => ({ q, i, k: s.stations[i].item ? s.stations[i].item[1] : -1 })).filter((o) => o.q.kind === kind);
-    const held = s.players.map((p) => p.held && p.held[1]).filter((k) => k !== null);
+    const crew = s.players.filter((p) => !p.bot), held = crew.map((p) => p.held && p.held[1]).filter((k) => k !== null);
     const loose = (ok) => pt(s.items.find((q) => ok(q.k)), 0.95), star = s.customers.find((c) => c.id === s.star);
-    const body = s.bodies.find((b) => !b.by), dragging = s.players.some((p) => p.drag), stash = map.hides[s.hides.findIndex(Boolean)];
+    const body = s.bodies.find((b) => !b.by), dragging = crew.some((p) => p.drag), stash = map.hides[s.hides.findIndex(Boolean)];
     /** Knock the guest out, then take the body to `to`. */
     const bring = (to) => (dragging ? to : body ? pt(body) : pt(star, 2.1));
     /** The next step towards one plate of `dish`, brought to `guest` if there is one. */
@@ -1661,7 +1699,7 @@ export class View {
       case 'hide': return bring(pt(map.hides.find((h) => h.kind === 'stall'), 2));
       case 'alley': return bring(pt(map.hides.find((h) => h.kind === 'dumpster'), 1.7));
       case 'chute': return bring(pt(map.chute));
-      case 'hang': return bring(dragging && !s.players.some((p) => p.drag && p.x > map.rooms.cellar.x0) ? pt(map.chute) : at('hook', 1.3));
+      case 'hang': return bring(dragging && !crew.some((p) => p.drag && p.x > map.rooms.cellar.x0) ? pt(map.chute) : at('hook', 1.3));
       case 'unzip': return held.length ? null : at('hook', 1.3);
       case 'belt': return body && map.onBelt(body) ? null : bring({ x: map.belt.x0 + 1.6, z: (map.belt.z0 + map.belt.z1) / 2, h: 0.9 });
       case 'soda': return held.includes(K.SODA) ? pt(star, 2.1) : at('soda');

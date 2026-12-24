@@ -7,10 +7,11 @@ import { DROP, FALL_TIME, bakeFloorLight, bakeModel, fallShadow, fallen, falls, 
 import { neonLetters } from './neon.js';
 import { at, ball, box, cyl, rnd, slab } from './shapes.js';
 import { castleSet, hookPost, oldWell, sink } from './castle.js';
+import { smartKit } from './machines.js';
 import { GEAR } from '../shared/gear.js';
 
 /** Models that are built here instead of in Blender. */
-const BUILT_HERE = { hook_post: () => hookPost(1), hook_post2: () => hookPost(-1), old_well: oldWell };
+const BUILT_HERE = { hook_post: () => hookPost(1), hook_post2: () => hookPost(-1), old_well: oldWell, smart_kit: smartKit };
 
 const THEME = {
   road: {
@@ -240,9 +241,11 @@ export class Diner {
     this.put('prop_restroom_sink', map.sink.x, map.sink.z);
     { const { x, z, r = 0 } = map.urinal; this.together(x, z, () => this.parts.push(this.stamp(this.urinal().rotateY(r).translate(x, 0, z)))); }
     this.processor = null;
+    this.smart = [];
     for (const s of map.stations) {
       if (s.kind === 'processor') this.processor = this.live(this.model(s.model), s.x, s.z);
       else this.put(s.model, s.x, s.z);
+      if (s.kind === 'grill') this.smart.push(this.live(this.model('smart_kit'), s.x, s.z)); // only shown once it was bought
     }
     { // the sign at the door: closed on one side, open on the other
       const { things } = this.models, sign = things.children.find((o) => o.name === 'open_sign'), board = sign.children.find((o) => o.name === 'Board'), { x, z } = map.openSign;
@@ -585,11 +588,17 @@ export class Diner {
       this.add(at(new THREE.LatheGeometry([[0, 0], [0.22, 0], [0.28, 0.3], [0.22, 0.62], [0, 0.62]].map(([a, b]) => new THREE.Vector2(a, b)), 22), x, 0, z), c, 0.65, 0, 0, 'wood');
       for (const y of [0.13, 0.49]) this.add(at(new THREE.TorusGeometry(0.255, 0.018, 8, 28), x, y, z, Math.PI / 2), '#3a3654', 0.3, 0.8);
     };
-    // One look for each kind of thing: cabinets for tools, set tables for treats, crates for gadgets.
+    // One look for each kind of thing: stages for the big machines, cabinets for tools, set tables for treats, crates for gadgets.
     map.stands.forEach((s, i) => {
-      const { kind } = GEAR[s.id], top = kind === 'tool' ? 0.72 : kind === 'treat' ? 0.66 : 0.6;
+      const { kind, big } = GEAR[s.id], top = big ? 0.18 : kind === 'tool' ? 0.72 : kind === 'treat' ? 0.66 : 0.6;
       this.together(s.x, s.z, () => {
-        if (kind === 'tool') {
+        if (big) {
+          this.add(at(slab(1.26, 0.1, 1.06, 0.04), s.x, 0.05, s.z), '#4a2f7a', 0.5);
+          this.add(at(slab(1.12, 0.1, 0.92, 0.04), s.x, 0.14, s.z), '#ffc933', 0.4, 0.2);
+          this.add(at(slab(1.02, 0.02, 0.82, 0.008), s.x, 0.19, s.z), '#fff1cf', 0.6, 0, 0, 'cloth');
+          for (let k = -4; k <= 4; k++) this.add(at(ball(0.036, 10, 8), s.x + k * 0.142, 0.075, s.z + 0.535), k % 2 ? '#ff9ae0' : '#fff1a8', 0.4, 0, 2);
+          for (const side of [-1, 1]) for (let k = 0; k < 6; k++) this.add(at(ball(0.036, 10, 8), s.x + side * 0.635, 0.075, s.z - 0.4 + k * 0.16), k % 2 ? '#ff9ae0' : '#fff1a8', 0.4, 0, 2);
+        } else if (kind === 'tool') {
           this.add(at(slab(0.86, 0.66, 0.62, 0.04), s.x, 0.33, s.z), i % 2 ? '#1fb5a8' : '#e0684f', 0.5);
           this.add(at(slab(0.92, 0.07, 0.7, 0.03), s.x, 0.68, s.z), '#ffe2a8', 0.5, 0, 0, 'wood');
           this.add(at(slab(0.62, 0.34, 0.03, 0.02), s.x, 0.34, s.z + 0.31), '#fff6e0', 0.6);
@@ -603,7 +612,8 @@ export class Diner {
           this.add(at(slab(0.66, 0.04, 0.62, 0.015), s.x, 0.585, s.z), '#7ae0ff', 0.6, 0, 0, 'cloth');
         }
       });
-      const m = this.wares[s.id] = this.live(this.larder.ware(s.id).clone().scale(0.6, 0.6, 0.6), s.x, s.z);
+      if (s.id === 'robot') return; // that one is alive, see showBot in view.js
+      const k = big ? { mop: 1.36, cart: 0.94 }[s.id] ?? 1.05 : 0.6, m = this.wares[s.id] = this.live(this.larder.ware(s.id).clone().scale(k, k, k), s.x, s.z);
       m.position.y = m.userData.top = top + 0.03;
     });
     { // the counter with the till
@@ -622,12 +632,13 @@ export class Diner {
       });
     }
     this.together(map.till.x, map.till.z, () => crate(map.keeper.x, 0, map.keeper.z, 0.42)); // the keeper stands on this
-    // Rugs under both rows
-    for (const [id0, c, d] of [['coffee', '#c44f86', '#ff9cc4'], ['cake', '#2f7fa8', '#7ae0ff']]) {
-      const row = map.stands.filter((s) => GEAR[s.id].kind === GEAR[id0].kind), a = row[0], b = row[row.length - 1], x = (a.x + b.x) / 2, w = b.x - a.x + 1.5;
-      this.add(at(slab(w, 0.02, 1.35, 0.008), x, 0.008, a.z + 0.12), c, 0.95, 0, 0, 'cloth');
-      this.add(at(slab(w - 0.16, 0.02, 1.19, 0.008), x, 0.012, a.z + 0.12), d, 0.95, 0, 0, 'cloth');
-      this.add(at(slab(w - 0.24, 0.02, 1.11, 0.008), x, 0.016, a.z + 0.12), c, 0.95, 0, 0, 'cloth');
+    // Rugs under both rows, and one red carpet for the machines
+    for (const [id0, c, d] of [['coffee', '#c44f86', '#ff9cc4'], ['cake', '#2f7fa8', '#7ae0ff'], ['robot', '#b3344a', '#ffc933']]) {
+      const row = map.stands.filter((s) => GEAR[s.id].kind === GEAR[id0].kind && !GEAR[s.id].big === !GEAR[id0].big), xs = row.map((s) => s.x), zs = row.map((s) => s.z), [xa, xb, za, zb] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+      const big = !!GEAR[id0].big, x = (xa + xb) / 2, z = (za + zb) / 2 + 0.12, w = xb - xa + (big ? 1.6 : 1.3), h = zb - za + (big ? 1.5 : 1.35);
+      this.add(at(slab(w, 0.02, h, 0.008), x, 0.008, z), c, 0.95, 0, 0, 'cloth');
+      this.add(at(slab(w - 0.16, 0.02, h - 0.16, 0.008), x, 0.012, z), d, 0.95, 0, 0, 'cloth');
+      this.add(at(slab(w - 0.24, 0.02, h - 0.24, 0.008), x, 0.016, z), c, 0.95, 0, 0, 'cloth');
     }
     // The way out: a mat with arrows between two lamps
     const e = map.exit;
@@ -647,8 +658,8 @@ export class Diner {
       this.add(at(cyl(0.25, 0.25, 0.035, 20), x, 1.33, -3.57, Math.PI / 2), c, 0.75, 0, 0, 'cloth');
     });
     this.festoon([[x0, z1], [x1, z1]], 0.72);
-    for (const [x, z, c] of [[-6.05, 2.95, '#b9793f'], [-5.5, 3.25, '#c96a4e'], [4.9, 3.2, '#4f78a8']]) this.together(x, z, () => barrel(x, z, c));
-    for (const [x, y, z, s, r] of [[5.95, 0, 3.05, 0.6, 0.2], [5.9, 0.6, 3.1, 0.42, -0.3], [-6.1, 0, -2.5, 0.5, 0.15], [5.98, 0, -0.7, 0.5, 0.1]]) this.together(x, z, () => crate(x, y, z, s, r));
+    for (const [x, z, c] of [[-6.05, 2.95, '#b9793f'], [-5.5, 3.25, '#c96a4e'], [5.3, 3.28, '#4f78a8']]) this.together(x, z, () => barrel(x, z, c));
+    for (const [x, y, z, s, r] of [[5.95, 0, 3.05, 0.6, 0.2], [5.9, 0.6, 3.1, 0.42, -0.3], [-6.1, 0, -2.5, 0.5, 0.15], [6.14, 0, -1.5, 0.46, 0.1]]) this.together(x, z, () => crate(x, y, z, s, r));
     this.beat = 'around';
     // Other stalls of the market, closed for tonight
     const tent = (x, z, a, b, s = 1) => {
@@ -850,8 +861,8 @@ export class Diner {
   /** Moment and place at which the big sign comes down. */
   get slam() { return { at: SIGN_AT + FALL_TIME, x: this.signX, z: this.map.rim.z1 + 1.1 }; }
 
-  /** busy: the processor runs. turbo: it is overclocked. chute: seconds until something drops out, `well`: it went that way. open: which side the door sign shows. gutting: somebody works at a hook. */
-  update(t, dt, { busy, turbo, chute, well, motion, open, siren, gutting }) {
+  /** busy: the processor runs. turbo: it is overclocked. smart: the grills have a face. chute: seconds until something drops out, `well`: it went that way. open: which side the door sign shows. gutting: somebody works at a hook. */
+  update(t, dt, { busy, turbo, smart, chute, well, motion, open, siren, gutting }) {
     // The word HIDE cannot help itself.
     const k = t % 9, off = motion && ((k > 6.2 && k < 6.28) || (k > 6.4 && k < 6.5) || (k > 6.62 && k < 7.5));
     this.neon[2].userData.mat.color.copy(this.neon[2].userData.base).multiplyScalar(off ? 0.05 : 1);
@@ -879,6 +890,7 @@ export class Diner {
     this.processor.scale.set(1 + wob, 1 - wob, 1 + wob);
     this.processor.rotation.z = busy ? Math.sin(t * 31) * 0.02 : 0;
     this.booster.visible = turbo;
+    for (const m of this.smart) m.visible = smart;
     this.booster.position.y = this.processor.position.y + 0.62 + (busy && motion ? Math.abs(Math.sin(t * 47)) * 0.04 : 0);
     for (const [o, on] of [[this.chute, !well], [this.well, well]]) if (o) { const q = on && chute > 0 ? Math.sin(t * 34) * 0.07 * Math.min(1, chute) : 0; o.scale.set(1 + q, 1 - q, 1 + q); }
     if (this.tread) this.treadTex.offset.x = (this.treadTex.offset.x - (this.map.belt.vx * dt * this.treadTex.repeat.x) / (this.map.belt.x1 - this.map.belt.x0)) % 1;
