@@ -132,7 +132,7 @@ export class View {
     this.resize();
     if (map.pit && !this.sharpened) { // measure everybody for the hooks while the opening card is up, a bit at a time
       this.sharpened = true;
-      const jobs = this.kinds.body.flatMap((kind, sp) => [() => gore(kind, sp), () => this.spots4(0, sp)]), next = () => { jobs.shift()?.(); if (jobs.length) setTimeout(next, 30); };
+      const jobs = this.kinds.body.flatMap((kind, sp) => [() => gore(kind, sp), () => this.stains(0, sp)]), next = () => { jobs.shift()?.(); if (jobs.length) setTimeout(next, 30); };
       setTimeout(next, 400);
     }
   }
@@ -494,11 +494,12 @@ export class View {
     g.userData = { pup, gore, guts, own: [pup], grip: new THREE.Vector3(0, 0.6, 0.5) };
     return g;
   }
+  /** The goo of one kind of guest on one chef: models for body and head, made once. */
+  stains(slot, sp) { return (this.soiled ??= {})[slot * 4 + sp] ??= splashes(this.kinds.chef[slot], sp); }
   /** What sticks to a chef after the work at a hook. `dirty`: seconds until it is gone. */
-  spots4(slot, sp) { return (this.soiled ??= {})[slot * 4 + sp] ??= splashes(this.kinds.chef[slot], sp); }
   soil(u, slot, dt) {
     u.dirty -= dt;
-    const { body, head } = this.spots4(slot, u.goo);
+    const { body, head } = this.stains(slot, u.goo);
     u.spots ??= ['Body', 'Head'].map((n) => { const m = new THREE.Mesh(body, this.itemMat); u.pup.bones[u.pup.index[n] / 7].add(m); return m; });
     [u.spots[0].geometry, u.spots[1].geometry] = [body, head];
     for (const m of u.spots) { m.visible = u.dirty > 0; m.scale.setScalar(Math.min(1, 0.97 + u.dirty * 0.01)); }
@@ -870,6 +871,7 @@ export class View {
       lens.left = !q || q.mv || crowd || this.hush || this.quiet || !b.stations[lens.n]?.body?.flat ? 0 : lens.left - dt;
     }
     const open = lens.left > 0;
+    if (open !== this.closeUp) document.body.classList.toggle('closeup', this.closeUp = open);
     if (open && !lens.on) { this.near = null; lens.splat = 0; lens.zoom = 0; }
     lens.size += ((open ? 1 : 0) - lens.size) * Math.min(1, dt * (calm.matches ? 60 : open ? 13 : 20));
     const hung = this.ents.get(`u${b.stations[lens.n]?.body?.id}`)?.obj;

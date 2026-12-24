@@ -125,6 +125,7 @@ i.did { background:#249a4b !important; } i.duck.did { background:#ff9d00 !import
 #tut { max-width:700px; display:flex; align-items:center; gap:13px; padding:9px 18px 9px 10px; font-size:18px; animation:ticket .4s cubic-bezier(.2,1.5,.4,1); }
 #tutStep { font:400 16px/1 var(--big); padding:8px 11px; border-radius:10px; background:var(--red); color:#fff; white-space:nowrap; }
 #tut.done { animation:cash .45s; }
+@media (max-aspect-ratio:5/6) { #tut { transition:opacity .2s; } .closeup #tut { opacity:0; } } /* an upright phone shows the close-up of the cellar where the hint is */
 #skip { pointer-events:auto; flex:none; padding:8px 11px; border:0; border-radius:10px; background:#ead8c0; color:var(--soft); font-size:14px; } #skip:hover { background:var(--yellow); color:var(--ink); }
 #keys { display:grid; gap:4px; padding:6px 13px 7px; font-size:14px; background:rgba(59,31,63,.86); border-radius:13px; transition:opacity .5s; }
 #keys.off { opacity:0; }
