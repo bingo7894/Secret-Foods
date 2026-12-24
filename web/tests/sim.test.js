@@ -388,7 +388,7 @@ test('belt: carries bodies into the kitchen and pushes chefs along', () => {
   assert.ok(p.x > -0.3);
 });
 
-test('co-op: two chefs, toss pass, no shared body, leaving drops what they carry', () => {
+test('co-op: two chefs, toss pass, one owner per body, leaving drops what they carry', () => {
   const { sim, p } = setup(), q = sim.addPlayer('b');
   assert.equal(sim.addPlayer('c'), null);
   p.held = sim.makeItem(K.RAW_DEER);
@@ -406,9 +406,11 @@ test('co-op: two chefs, toss pass, no shared body, leaving drops what they carry
   press(sim, p);
   assert.equal(p.drag, b);
   press(sim, q);
-  assert.equal(q.drag, null);
+  assert.deepEqual([q.drag, q.lift], [null, b]); // the other end, see twists.test.js
   sim.removePlayer('a');
   assert.equal(b.by, 0);
+  run(sim, 0.1);
+  assert.equal(q.lift, null);
   press(sim, q);
   assert.equal(q.drag, b);
 });

@@ -5,6 +5,8 @@ import { Sim, S, ACT, P, RECIPES, DT } from '../shared/sim.js';
 import { partsOf } from '../shared/food.js';
 import { Nav } from '../shared/world.js';
 import { LEVELS, WORLDS, clampLevel, mapOf } from '../shared/levels.js';
+import { TWIST_IDS, daresOf } from '../shared/twists.js';
+import { NEWS } from '../public/cards.js';
 import { run, seat, setup } from './kit.js';
 
 const numbers = LEVELS.map((_, i) => i + 1);
@@ -24,6 +26,12 @@ test('level table: sane numbers, and nothing is used before it exists', () => {
     for (const sp of l.mix) assert.ok(meats.includes(sp), `${l.name}: guests of kind ${sp} have no dish`);
     for (const sp of meats) assert.ok(sp < 0 || l.mix.includes(sp), `${l.name}: a dish nobody can be made into`);
     assert.ok(!(l.rude && l.police), `${l.name}: rude guests and police together`);
+    const { tally } = new Sim({ level: i + 1 });
+    for (const id of l.twists) assert.ok(TWIST_IDS.includes(id), `${l.name}: ${id}`);
+    assert.equal(l.dares.length, 2);
+    for (const id of l.news) assert.ok(NEWS[id]?.length === 2 && NEWS[id][1].length < 135, `${l.name}: card text ${id}`);
+    assert.ok(i === 0 || l.twists.some((id) => l.news.includes(id)), `${l.name}: the card does not tell about its surprise`);
+    for (const d of daresOf(l)) assert.ok(d.text.length < 46 && typeof tally[d.key] === 'number' && (d.need > 0) !== (d.most >= 0), `${l.name}: ${d.text}`);
   });
   assert.deepEqual([clampLevel(0), clampLevel('x'), clampLevel(99), clampLevel(3.7)], [1, 1, LEVELS.length, 3]);
   const map = mapOf(1);
@@ -33,7 +41,7 @@ test('level table: sane numbers, and nothing is used before it exists', () => {
 test('maps: chefs and guests can get everywhere they need to', () => {
   for (const n of numbers) for (const gear of [[], ['cart']]) {
     const map = mapOf(n, gear), chef = new Nav(map.solid, 0.31), from = map.spawns[0], name = LEVELS[n - 1].name;
-    for (const o of [...map.stations, ...map.hides, map.openSign, map.sign?.dock, map.radio, map.chute, map.cart].filter(Boolean)) {
+    for (const o of [...map.stations, ...map.hides, map.openSign, map.sign?.dock, map.radio, map.chute, map.cart, ...map.ducks].filter(Boolean)) {
       const near = [];
       for (let a = 0; a < 16; a++) for (const d of [0.75, 1, 1.3]) near.push({ x: o.x + Math.cos(a * 0.3927) * d, z: o.z + Math.sin(a * 0.3927) * d });
       assert.ok(near.some((q) => chef.free(q.x, q.z) && !map.wallBetween(q.x, q.z, o.x, o.z) && chef.path(from, q)), `${name}: cannot reach ${o.kind || o.title || 'tool'} at ${o.x},${o.z}`);

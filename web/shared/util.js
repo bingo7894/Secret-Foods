@@ -1,4 +1,8 @@
-// Small maths shared by the rules.
+// Small maths shared by the rules, and what a guest can be doing.
+export const S = {
+  ENTERING: 0, SEATED: 1, GOING_RESTROOM: 2, IN_RESTROOM: 3,
+  GOING_SMOKING: 4, IN_SMOKING: 5, LEAVING: 6, PANIC: 7, SEARCHING: 8, LOOKING: 9,
+};
 export const VISION_HALF_ANGLE = (52 * Math.PI) / 180;
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const r2 = (v) => Math.round(v * 100) / 100;

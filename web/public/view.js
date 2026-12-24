@@ -7,6 +7,7 @@ import {
 } from '../shared/sim.js';
 import { COP_VISION } from '../shared/police.js';
 import { levelConfig, mapOf } from '../shared/levels.js';
+import { chatTarget, running } from '../shared/twists.js';
 import { loadModels } from './models.js';
 import { makeSurfaces, part, merge, uber } from './surfaces.js';
 import { Puppet, carve, poseChef, poseCop, poseGuest, poseOut } from './puppet.js';
@@ -14,6 +15,7 @@ import { Larder } from './larder.js';
 import { Pictures } from './cards.js';
 import { Diner, makeEnvironment } from './diner.js';
 import { Particles, Post, GLOW, STAR, BUBBLE } from './fx.js';
+import { Party } from './twists.js';
 
 export const ACCENT = ['#3B7DD8', '#F26D5B'];
 const GOO = ['#B54CFF', '#36E0A8', '#FF5200', '#3FA9FF'];
@@ -81,9 +83,12 @@ export class View {
     this.resize();
   }
 
+  /** How bright the diner is. Blackouts and the disco turn it down, see twists.js. */
   setTone() {
-    this.diner.hemi.intensity = [1.25, 1.35, 1.2][this.quality] * this.diner.tone.hemi;
-    this.diner.key.intensity = (this.quality ? 2.3 : 1.85) * this.diner.tone.key;
+    const { hemi, key, env } = this.party?.light || { hemi: 1, key: 1, env: 1 };
+    this.diner.hemi.intensity = [1.25, 1.35, 1.2][this.quality] * this.diner.tone.hemi * hemi;
+    this.diner.key.intensity = (this.quality ? 2.3 : 1.85) * this.diner.tone.key * key;
+    this.scene.environmentIntensity = 0.42 * env;
   }
 
   /** Swap the whole set when another level needs another map. */
@@ -95,6 +100,7 @@ export class View {
     if (this.map === map) return;
     this.map = map;
     this.diner.build(map);
+    this.party.setMap(map);
     this.setTone();
     for (const b of this.bars || []) this.scene.remove(b.g);
     this.bars = map.stations.map((s) => this.makeBar(s));
@@ -156,15 +162,18 @@ export class View {
     this.larder = new Larder(this.models);
     this.diner = new Diner(this.scene, this.models, surfaces, this.larder);
     this.buildShared();
+    this.party = new Party(this);
     this.setLevel(level);
     this.setQuality(this.quality);
     // Compile shaders while the loading text is up, not on the first frame. One of each moving thing is enough.
-    const warm = [this.makeChef(0), this.makeGuest(0), this.makeBody(0), this.makeItem(K.SODA), this.makeGoo(0), this.makeSplat()];
+    const warm = [this.makeChef(0), this.makeGuest(0), this.makeBody(0), this.makeItem(K.SODA), this.makeGoo(0), this.makeSplat(), new THREE.Mesh(this.heartGeo, this.heartMat)];
     this.scene.add(...warm);
+    this.party.warm(true);
     this.renderer.setRenderTarget(this.quality ? this.post.rt : null);
     await this.renderer.compileAsync(this.scene, this.camera);
     this.renderer.setRenderTarget(null);
     this.scene.remove(...warm);
+    this.party.warm(false);
     this.keep = warm; // holding on to these keeps their shader programs alive between customers
     this.pictures = new Pictures(this);
     if (!this.lockQuality) this.calibrate();
@@ -573,6 +582,17 @@ export class View {
       this.shake = Math.max(this.shake, 0.18);
       fx.emit({ ...at, n: 9, vel: 2, up: 2.6, g: 6, drag: 1, life: 0.8, size: 0.24, kind: STAR, color: [GOLD, '#fff1a8'] });
     } else if (/WITNESSED|ESCAPED/.test(T)) this.shake = Math.max(this.shake, 0.22);
+    else if (/IN LOVE/.test(T)) {
+      fx.emit({ ...at, n: 16, spread: 0.2, vel: 1.8, up: 2.6, g: 4, drag: 1, life: 1, size: 0.28, kind: STAR, color: ['#ff5fa2', '#ffc4e0', '#ffffff'] });
+      fx.emit({ ...at, n: 1, kind: GLOW, size: 2.2, life: 0.35, color: '#ff8fc4', alpha: 0.7 });
+    } else if (/AWOO|HOWLER!$/.test(T)) {
+      this.shake = Math.max(this.shake, calm.matches ? 0 : 0.3);
+      fx.emit({ ...at, n: 18, spread: 0.3, vel: 3.2, up: 0.6, drag: 2.5, life: 0.8, size: 0.5, grow: 1.6, kind: BUBBLE, color: ['#c9bdf2', '#ffffff'], alpha: 0.7 });
+    } else if (/FEELS STRANGE/.test(T)) fx.emit({ ...at, n: 14, spread: 0.3, vel: 0.6, up: 1.6, life: 1, size: 0.4, grow: 0.8, color: ['#7d6cb8', '#c9bdf2'], alpha: 0.8 });
+    else if (/WASHED|HIGH TIDE/.test(T)) fx.emit({ x: e.x, y: 0.2, z: e.z, n: 14, spread: 0.4, vel: 1.4, up: 2.4, g: 7, life: 0.7, size: 0.18, color: ['#ffffff', '#9be8ff'], alpha: 0.9 });
+    else if (/QUACK|FIVE STARS|IS FULL|DISCO FEVER|HAPPY HOUR!/.test(T)) fx.emit({ ...at, n: 26, spread: 0.4, vel: 2.4, up: 3.6, g: 6, life: 1.2, size: 0.26, kind: STAR, color: [GOLD, '#ffffff', '#5ce66e', '#ff8fb0', '#7ae0ff'] });
+    else if (/SHOO|YOINK|MINE NOW/.test(T)) fx.emit({ x: e.x, y: 0.4, z: e.z, n: 8, spread: 0.2, vel: 1.6, up: 0.8, drag: 4, life: 0.5, size: 0.34, grow: 0.8, color: '#fff6e2', alpha: 0.8 });
+    else if (/TEAMWORK/.test(T)) fx.emit({ ...at, n: 10, spread: 0.2, vel: 1.4, up: 2, g: 5, life: 0.7, size: 0.2, kind: STAR, color: ['#8fc3ff', '#ff9d8c'] });
     else if (/SHOVED/.test(T)) {
       this.shake = Math.max(this.shake, 0.2);
       fx.emit({ x: e.x, y: 0.4, z: e.z, n: 10, spread: 0.2, vel: 2.4, up: 0.8, drag: 4.5, life: 0.5, size: 0.4, grow: 0.8, color: '#fff6e2', alpha: 0.8 });
@@ -588,6 +608,7 @@ export class View {
     for (const p of this.pops) p.el.remove();
     this.arrow.remove();
     this.pops = [];
+    this.party.reset();
     this.fx.clear();
     this.danger = this.shake = this.punch = 0;
     for (const o of [...this.spots, this.guide]) o.visible = false;
@@ -610,6 +631,8 @@ export class View {
     this.moveCamera(dt, b, attract);
     this.sync(a || b, b, t, own, dt);
     this.diner.update(this.time, dt, { busy: b.stations.some((s) => s.proc >= 0), turbo: b.gear.includes('turbo'), chute: b.chute, motion: !calm.matches, open: b.state !== 'prep' && b.state !== 'ready', siren: b.siren > 0 || !!b.cop });
+    this.party.update(b, this.time, dt, calm.matches);
+    this.setTone();
     this.updatePops(dt);
     this.fx.update(dt, innerHeight * this.dpr, this.camera.fov);
     const want = attract || b.state !== 'active' ? 0 : clamp((b.susp - 60) / 40);
@@ -654,7 +677,7 @@ export class View {
   }
 
   sync(a, b, t, own, dt) {
-    const T = this.time, fx = this.fx, { map } = this;
+    const T = this.time, fx = this.fx, { map, party } = this, event = running(b.twist);
     const chance = (perSecond) => Math.random() < perSecond * dt;
     const mix = (list, o) => {
       const p = list.find((q) => q.id === o.id) || o;
@@ -676,11 +699,12 @@ export class View {
       chefs.push({ ...m, id: p.id, slot: p.slot, held: p.held, drag: p.drag, down: p.down, charge });
       byId[p.id] = m;
       const o = this.ent(`p${p.id}:${p.slot}`, () => this.makeChef(p.slot)), u = o.userData, sw = this.swings.get(p.id);
-      const cart = !!p.drag && b.bodies.some((k) => k.id === p.drag && k.cart);
+      const cart = (!!p.drag && b.bodies.some((k) => k.id === p.drag && k.cart)) || !!p.lift; // the second chef on a body walks behind it
       u.phase += dt * (p.drag && !cart ? 10 : charge > 0 ? 11 : 15);
       u.go = lerp(u.go || 0, m.mv && !done ? 1 : 0, Math.min(1, dt * 12));
       o.position.set(m.x, 0, m.z);
-      o.rotation.y = m.r;
+      o.rotation.set(0, m.r, 0);
+      party.hover(o, p.slot, T);
       const rate = poseChef(u.pup, {
         T, phase: u.phase, go: u.go, held: !!p.held, drag: !!p.drag && !cart, push: cart, charge, work: p.work >= 0, down: p.down,
         act: sw && { k: sw.k, t: T - sw.at }, happy: done && b.won, sad: done && !b.won,
@@ -705,9 +729,10 @@ export class View {
         u.aim.material.opacity = 0.25 + c * 0.6;
         u.aim.material.color.set(charge >= 1 ? '#ff2a1c' : GOLD).multiplyScalar(1.4);
       }
-      if (m.mv && chance(9)) fx.emit({ x: m.x - Math.sin(m.r) * 0.2, y: 0.07, z: m.z - Math.cos(m.r) * 0.2, vel: 0.25, up: 0.35, life: 0.4, size: 0.2, grow: 0.8, color: '#e9dcc6', alpha: 0.35 });
+      if (m.mv && event === 'tide' && chance(12)) fx.emit({ x: m.x, y: 0.2, z: m.z, spread: 0.2, vel: 0.8, up: 1.2, g: 6, life: 0.4, size: 0.14, color: ['#ffffff', '#9be8ff'], alpha: 0.9 });
+      else if (m.mv && chance(9)) fx.emit({ x: m.x - Math.sin(m.r) * 0.2, y: 0.07, z: m.z - Math.cos(m.r) * 0.2, vel: 0.25, up: 0.35, life: 0.4, size: 0.2, grow: 0.8, color: '#e9dcc6', alpha: 0.35 });
       if (b.players.length > 1) this.label(`p${p.id}`, `P${p.slot + 1}`, m.x, 2.05, m.z, { cls: 'who', color: p.slot ? '#ff9d8c' : '#8fc3ff' });
-      if (p.held) drawItem(p.held[0], p.held[1], m.x + Math.sin(m.r) * 0.6, 0.66 + Math.abs(Math.cos(u.phase)) * u.go * 0.05, m.z + Math.cos(m.r) * 0.6, m.r, false);
+      if (p.held) drawItem(p.held[0], p.held[1], m.x + Math.sin(m.r) * 0.6, 0.66 + Math.abs(Math.cos(u.phase)) * u.go * 0.05 + party.lift(p.slot, T), m.z + Math.cos(m.r) * 0.6, m.r, false);
       if (p.work >= 0 && chance(16)) {
         const st = map.stations[p.work], k = b.stations[p.work].item?.[1];
         fx.emit({ x: st.x, y: st.itemY + 0.15, z: st.z, n: 2, spread: 0.1, vel: 1.1, up: 1.7, g: 9, life: 0.45, size: 0.09, color: { [K.LETTUCE]: '#8fe05a', [K.TOMATO]: '#ff5a48', [K.CARROT]: '#ff9d3a', [K.RAW_BOAR]: '#ff9db4', [K.RAW_DEER]: '#c8304c', [K.RAW_OCTO]: '#ff8a4e', [K.RAW_COP]: '#5fb0ff' }[k] || '#ffffff' });
@@ -720,13 +745,14 @@ export class View {
     const hold = (m, text = 'Hold [Space]') => (chefs.some((q) => q.charge >= 1 && Math.hypot(q.x - m.x, q.z - m.z) < 2.3) ? 'Let go!' : text);
     const aims = chefs.map((c) => reachFor(c, map, b)), targets = aims.map((a) => map.stations[a.station]);
     const picks = chefs.map((c, i) => {
-      if (c.held) return null;
+      if (c.held || b.players[i].lift) return null;
       if (c.drag) { // where the body would go
         const put = targets[i]?.kind === 'processor' ? null : putTarget(c, map, b);
         return put && { kind: 'put', o: put.o };
       }
       return aims[i].hand;
     });
+    const chats = chefs.map((c, i) => (c.held || c.drag || b.players[i].lift || targets[i] || picks[i] || c.charge > 0 ? null : chatTarget(c, map, b)));
     const picked = (kind, o) => picks.some((p) => p && p.kind === kind && p.o === o);
     this.spots.forEach((r, i) => {
       const q = !this.quiet && !this.hush && targets[i];
@@ -738,21 +764,33 @@ export class View {
     for (const c of b.customers) {
       const m = mix(a.customers, c), o = this.ent(`c${c.id}`, () => this.makeGuest(c.sp, c.id)), u = o.userData, panic = c.st === S.PANIC, seated = c.st === S.SEATED;
       o.position.set(m.x, m.y, m.z);
-      o.rotation.y = m.r;
+      o.rotation.set(0, m.r, 0);
       u.phase += dt * (panic ? 21 : c.sp === 1 ? 12.5 : 10.5);
       u.go = lerp(u.go || 0, c.mv ? 1 : 0, Math.min(1, dt * 10));
       const shocked = panic && !c.mv && !c.stun, still = u.go < 0.35;
-      const pose = c.stun ? 'stun' : shocked ? 'shock' : panic ? 'panic' : seated ? (c.eat ? 'eat' : 'sit') : c.st === S.IN_RESTROOM ? 'wash' : c.st === S.IN_SMOKING ? 'smoke' : c.st === S.LOOKING && still ? 'look' : c.st === S.LEAVING && c.served ? 'happy' : 'walk';
-      const rate = poseGuest(u.pup, { sp: c.sp, phase: u.phase, go: u.go, T, pose, hurry: seated && !c.served ? 1 - c.left / c.max : 0, huh: c.huh, mad: !!c.rude });
+      if (c.vip && !u.hat) party.dressCritic(u, c.sp);
+      if (c.wolf && !u.fur) party.dressWolf(u, c.sp);
+      party.hover(o, c.id, T);
+      const pose = c.stun ? 'stun' : event === 'disco' && !panic ? 'dance' : c.wolf && c.howl > 12.8 && !c.served && c.more ? 'howl' : shocked ? 'shock' : panic ? 'panic' : seated ? (c.eat ? 'eat' : 'sit') : c.st === S.IN_RESTROOM ? 'wash' : c.st === S.IN_SMOKING ? 'smoke' : c.st === S.LOOKING && still ? 'look' : c.st === S.LEAVING && c.served ? 'happy' : 'walk';
+      const rate = poseGuest(u.pup, { sp: c.sp, phase: u.phase, go: u.go, T, pose, seated, hurry: seated && !c.served ? 1 - c.left / c.max : 0, huh: c.huh, mad: !!c.rude || (c.wolf && !c.served) });
+      if (u.hat || u.fur) u.pup.show('Top', 0); // their own hat makes room
+      if (c.wolf) {
+        u.grow = Math.min(1, (u.grow || 0) + dt * 2);
+        o.scale.setScalar(1 + 0.2 * ease(u.grow) + 0.12 * Math.sin(u.grow * Math.PI));
+        u.pup.flash.set(0.28, 0.2, 0.5, 0.42 * u.grow);
+        if (!c.served && chance(4)) fx.emit({ x: m.x, y: m.y + 1.5, z: m.z, spread: 0.45, up: 0.5, life: 0.9, size: 0.22, grow: 0.6, color: ['#7d6cb8', '#c9bdf2'], alpha: 0.6 });
+      }
       u.pup.settle(dt, rate);
       // At a table the body turns half towards the camera so the face shows; the vision cone stays true.
       u.turn = lerp(u.turn || 0, seated ? -Math.sign(Math.sin(m.r)) * 0.85 : 0, Math.min(1, dt * 8));
       u.pup.mesh.rotation.y = u.turn;
-      const see = c.st !== S.LEAVING && !c.stun;
+      const see = c.st !== S.LEAVING && !c.stun && c.see > 0;
       u.fan.visible = see && !this.quiet;
       if (u.fan.visible) {
         const f = u.fan.material.uniforms;
-        f.uCol.value.set(panic ? '#ff1c10' : '#ff8a00');
+        f.uCol.value.set(panic ? '#ff1c10' : c.love > 0 ? '#ff5fa2' : c.chat ? '#4fc3ff' : '#ff8a00');
+        u.reach = lerp(u.reach ?? c.see, c.see, Math.min(1, dt * 10));
+        f.uR.value = SPECIES[c.sp].vision * u.reach;
         f.uT.value = T * (panic ? 2.4 : 0.55);
         f.uA.value = c.served ? 0.55 : 1;
         this.shapeCone(u.fan, m.x, m.z, m.r);
@@ -781,16 +819,28 @@ export class View {
         q.rotation.set(-0.5, Math.sin(T * 1.6) * 0.5, 0);
         q.scale.setScalar(1.15 + 0.12 * Math.max(0, Math.sin(T * 6)));
       }
+      if (c.love > 0) {
+        for (const i of [0, 1, 2]) {
+          const q = this.ent(`l${c.id}:${i}`, () => new THREE.Mesh(this.heartGeo, this.heartMat)), k = (T * 0.6 + i / 3) % 1;
+          q.position.set(m.x + Math.sin(T * 2 + i * 2.1) * 0.35, m.y + 1.7 + k * 1.1, m.z + 0.25);
+          q.rotation.set(-0.5, Math.sin(T * 2 + i) * 0.4, 0);
+          q.scale.setScalar(Math.sin(k * Math.PI) * 1.1 + 0.01);
+        }
+      }
+      const talk = chats.includes(c);
       const wanted = chefs.some((q) => !q.held && !q.drag && Math.hypot(q.x - m.x, q.z - m.z) < 2.3);
       if (c.huh > 0 && !panic) this.label(`q${c.id}`, '?', m.x + 0.5, y - 0.1, m.z, { cls: 'pop', size: 0.9 + c.huh * 0.9, color: c.huh > 0.5 ? '#ff5a48' : GOLD });
       if (c.stun) this.label(`c${c.id}`, hold(m), m.x, y, m.z, { cls: 'act', size: 1.12 });
       else if (panic) this.label(`c${c.id}`, c.label.replace(/^! /, ''), m.x, y, m.z, { cls: 'bad', size: 1.12 });
       else if (seated && !c.served) {
         const table = map.tables[c.table], high = table.z < -2, side = Math.sign(m.x - table.x); // along the back wall the suspicion meter would cover it
-        this.bubble(`o${c.id}`, this.pictures.img(`dish:${c.dish}`), c.left / c.max, high ? m.x + side * 0.85 : m.x + side * 0.16, high ? m.y + 0.95 : y + 0.14, m.z);
+        this.bubble(`o${c.id}${c.wolf ? `w${c.more}` : ''}`, c.wolf ? `<b>x${c.more}</b>` : this.pictures.img(`dish:${c.dish}`), c.wolf ? c.more / 3 : c.left / c.max, high ? m.x + side * 0.85 : m.x + side * 0.16, (high ? m.y + 0.95 : y + 0.14) + (c.wolf || c.vip ? 0.35 : 0), m.z, c.wolf ? 'wolf' : '');
+        const tag = talk ? '[E] Small talk' : c.wolf ? `The Howler, ${c.more} more` : c.vip ? 'Food critic' : c.love > 0 ? `In love! ${Math.ceil(c.love)}s` : c.chat ? 'Listening to you' : '';
+        if (tag) this.label(`c${c.id}`, tag, m.x + side * 0.3, m.y + 0.5, m.z + 0.35, { cls: talk ? 'act' : c.wolf ? 'bad' : 'good', size: 0.92 });
       }
       else if (c.st === S.IN_RESTROOM || c.st === S.IN_SMOKING) this.label(`c${c.id}`, wanted ? hold(m) : c.label, m.x, y, m.z, { cls: 'act' });
       else if (c.rude && c.st === S.ENTERING && !c.served) this.label(`c${c.id}`, c.rude === 'spit' ? 'Spitter' : 'Shover', m.x, y, m.z, { cls: 'bad', size: 0.95 });
+      else if (c.vip && c.st === S.ENTERING && !c.served) this.label(`c${c.id}`, 'Food critic', m.x, y + 0.3, m.z, { cls: 'good' });
       else if (c.st !== S.ENTERING || c.served) this.label(`c${c.id}`, c.label.replace(' ★', ''), m.x, y, m.z, { cls: c.served ? 'good' : '', size: 0.95 });
     }
 
@@ -799,14 +849,15 @@ export class View {
       const c = b.cop, p = a.cop && a.cop.id === c.id ? a.cop : c, m = { x: lerp(p.x, c.x, t), z: lerp(p.z, c.z, t), r: lerpAngle(p.r, c.r, t) };
       const o = this.ent(`o${c.id}`, () => this.makeCop(c.helmet)), u = o.userData, stun = c.stun > 0, y = 2.2;
       o.position.set(m.x, 0, m.z);
-      o.rotation.y = m.r;
+      o.rotation.set(0, m.r, 0);
       u.phase += dt * 11;
       u.go = lerp(u.go || 0, c.mv ? 1 : 0, Math.min(1, dt * 10));
-      u.pup.settle(dt, poseCop(u.pup, { phase: u.phase, go: u.go, T, call: stun ? 0 : c.call, stun }));
+      party.hover(o, c.id, T);
+      u.pup.settle(dt, poseCop(u.pup, { phase: u.phase, go: u.go, T, call: stun ? 0 : c.call, stun, dance: event === 'disco' }));
       u.stars.visible = stun;
       u.stars.position.set(0, 1.95 + Math.sin(T * 5) * 0.05, 0);
       u.stars.rotation.y = T * 5;
-      u.fan.visible = !stun && c.st !== 'leave' && !this.quiet;
+      u.fan.visible = !stun && c.st !== 'leave' && event !== 'disco' && !this.quiet;
       if (u.fan.visible) {
         const f = u.fan.material.uniforms;
         f.uCol.value.set(c.call > 0 ? '#ff1c10' : Math.sin(T * 7) > 0 ? '#2f7bff' : '#ff3b5a');
@@ -823,11 +874,17 @@ export class View {
     // ---- knocked-out bodies
     for (const k of b.bodies) {
       let m = mix(a.bodies, k);
-      const by = k.by && byId[k.by], waking = k.wake !== null && k.wake <= WAKE_WARNING, beat = Math.sin(T * 15) > 0;
+      const by = k.by && byId[k.by], help = by && k.help && byId[k.help], waking = k.wake !== null && k.wake <= WAKE_WARNING, beat = Math.sin(T * 15) > 0;
       if (by) m = { ...(k.cart ? cartSpot(by, map) : { x: by.x - Math.sin(by.r) * 0.78, z: by.z - Math.cos(by.r) * 0.78 }), r: by.r };
+      if (help) { // between the two
+        const dx = help.x - by.x, dz = help.z - by.z, d = Math.hypot(dx, dz) || 1, half = Math.min(0.78, d / 2);
+        m = { x: by.x + (dx / d) * half, z: by.z + (dz / d) * half, r: Math.atan2(-dx, -dz) };
+      }
       const o = this.ent(`b${k.id}`, () => this.makeBody(k.sp)), u = o.userData, land = clamp(u.age / 0.35);
-      o.position.set(m.x, 0, m.z);
-      o.rotation.y = m.r;
+      const wet = event === 'tide' && !k.cart && m.z > map.rooms.dining.z0;
+      o.position.set(m.x, help ? 0.32 : wet ? 0.12 + Math.sin(T * 2.6 + k.id) * 0.04 : 0, m.z);
+      o.rotation.set(0, m.r, 0);
+      if (!k.cart) party.hover(o, k.id, T);
       u.pup.settle(dt, poseOut(u.pup, { T, dragged: !!by, waking }));
       u.lie.rotation.x = -Math.PI / 2 * ease(clamp(u.age / 0.2)); // topples over backwards
       u.lie.position.y = 0.3 + Math.sin(land * Math.PI) * 0.35 * (1 - land) + (waking ? Math.abs(Math.sin(T * 30)) * 0.05 : 0);
@@ -850,7 +907,7 @@ export class View {
         }
       }
       if (waking) this.label(`b${k.id}`, k.by ? `Wakes up in ${left}!` : k.snoozed ? `Wakes up in ${left}! [E] Drag` : `[Space] Snooze, ${left}s`, m.x, 1.35, m.z, { cls: 'bad', size: 1.1 + (beat ? 0.1 : 0) });
-      else this.label(`b${k.id}`, k.by ? 'Hide it or feed the processor' : grab ? '[E] Drag' : 'Body!', m.x, 1.25, m.z, { cls: k.by || grab ? 'act' : 'bad' });
+      else this.label(`b${k.id}`, help ? 'Teamwork! Full speed' : k.by ? (grab ? '[E] Take the other end' : 'Hide it or feed the processor') : grab ? '[E] Drag' : 'Body!', m.x, 1.25, m.z, { cls: k.by || grab ? 'act' : 'bad' });
     }
 
     // ---- goo and loose items
@@ -872,12 +929,16 @@ export class View {
     for (const i of b.items) {
       const m = mix(a.items, i), o = drawItem(i.id, i.k, m.x, m.y, m.z, i.fly ? T * 9 : i.id);
       o.rotation.x = i.fly ? T * 7 : 0;
+      if (!i.fly) { o.rotation.z = 0; party.hover(o, i.id, T); if (event === 'tide' && m.z > map.rooms.dining.z0) o.position.y += 0.12 + Math.sin(T * 3 + i.id) * 0.03; }
       if (i.k === K.RADIO && !i.fly) { // it keeps calling
         o.position.y += Math.abs(Math.sin(T * 12)) * 0.06;
         if (chance(5)) fx.emit({ x: m.x, y: 0.5, z: m.z, vel: 0.5, up: 0.6, life: 0.7, size: 0.3, grow: 1.8, kind: BUBBLE, color: '#ff5a48' });
       }
       if (picked('item', i) && !isEvidence(i.k)) this.label(`i${i.id}`, '[E] Pick up', m.x, m.y + 0.45, m.z, { cls: 'act', size: 0.9 });
     }
+
+    party.visitors(a, b, t, dt, { ent: (k, f) => this.ent(k, f), label: (...q) => this.label(...q), chance, near, drawItem });
+    if (b.duck && near(b.duck, 1.6)) this.label('duck', picks.some((p) => p?.kind === 'duck') ? '[E] Take the golden duck' : 'Quack?', b.duck.x, 1.05, b.duck.z, { cls: 'act' });
 
     // ---- stations. Names show for the first seconds of a shift, then only when you are close.
     const prep = b.state === 'prep', intro = !done && T - this.openedAt < 9;

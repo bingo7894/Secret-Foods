@@ -274,6 +274,19 @@ export function poseGuest(p, o) {
       p.squash = Math.abs(w) * 0.025;
       break;
     }
+    case 'dance':
+      if (o.seated) sit(p, sp);
+      groove(p, T, o.seated);
+      return 24;
+    case 'howl': // chin up, arms out, a deep breath
+      sit(p, sp);
+      p.arms(-0.6, 0.9);
+      p.turn('Head', -0.55 + Math.sin(T * 30) * 0.03);
+      p.turn('Body', -0.12);
+      p.show('Open', 1.35);
+      p.show('Eyes', 0.6);
+      p.squash = -0.06;
+      return 18;
     case 'wash': // at the mirror: straightens up, whistles a tune
       p.turn('ArmL', -1.9 + Math.sin(t * 7) * 0.25, 0, 0.3);
       p.turn('ArmR', -0.35, 0, -0.5);
@@ -337,6 +350,20 @@ export function poseGuest(p, o) {
   if (o.mad && pose === 'sit') p.brows(1.1);
   return rate;
 }
+/** On the dance floor, or on a chair beside it. Two beats a second. */
+function groove(p, T, seated) {
+  const t = T * 6.283 + (seated ? 0 : p.seed), s = Math.sin(t), up = Math.abs(Math.cos(t));
+  p.turn('ArmL', -2.3 + s * 0.55, 0, 0.4);
+  p.turn('ArmR', -2.3 - s * 0.55, 0, -0.4);
+  p.turn('Head', 0.05 - up * 0.12, s * 0.22, s * 0.16);
+  p.turn('Body', 0, s * 0.3, s * 0.09);
+  p.move('Body', 0, up * (seated ? 0.05 : 0.11), 0);
+  p.show('Open', 0.7);
+  p.brows(-0.5);
+  p.squash = (1 - up) * 0.05;
+  if (!seated) { p.turn('LegL', Math.max(0, s) * -0.7); p.turn('LegR', Math.max(0, -s) * -0.7); }
+}
+
 function sit(p, sp) {
   if (sp === 2) return; // tentacles simply drape over the seat
   p.legs(-1.4, 0.1);
@@ -361,6 +388,7 @@ export function poseCop(p, o) {
   const { T, go } = o, swing = Math.sin(o.phase) * go;
   p.rest();
   p.walk(o.phase, go, 0.75, 0.1);
+  if (o.dance) { groove(p, T, false); return 24; }
   p.brows(0.55);
   if (o.stun) {
     p.dizzy();
@@ -380,4 +408,44 @@ export function poseCop(p, o) {
     if (go < 0.3) p.turn('Head', 0.05, Math.sin(T * 2.4) * 0.5);
   }
   return 18;
+}
+
+// ------------------------------------------------------------------ small visitors
+/** o: phase, go, T, held (runs off with something), beg (sits up and looks hungry) */
+export function poseRaccoon(p, o) {
+  const { T, go } = o, s = Math.sin(o.phase);
+  p.rest();
+  p.walk(o.phase, go, 1.0, 0.16);
+  p.turn('Tail', Math.sin(T * 5) * 0.12 - go * 0.2, Math.sin(T * 3.1) * 0.35 + s * 0.3 * go, 0);
+  if (o.beg) {
+    const w = Math.max(0, Math.sin(T * 2.6));
+    p.turn('ArmL', -1.9 + Math.sin(T * 11) * 0.2 * w, 0, -0.25);
+    p.turn('ArmR', -1.9 - Math.sin(T * 11) * 0.2 * w, 0, 0.25);
+    p.turn('Head', -0.18, Math.sin(T * 1.3) * 0.4, Math.sin(T * 1.7) * 0.16);
+    p.show('Eyes', 1.18);
+    p.brows(-1);
+  } else if (o.held) {
+    p.arms(-1.35, -0.15);
+    p.turn('Body', go * 0.16);
+    p.brows(0.7);
+  } else {
+    p.turn('Body', go * 0.34); // sneaks bent over
+    p.turn('Head', -go * 0.24, Math.sin(T * 3.4) * 0.35);
+    p.arms(-0.9 + s * 0.35 * go, 0.05);
+    p.brows(0.4);
+  }
+  return 20;
+}
+
+/** o: T, aim 0..1 (drawing the bow) */
+export function poseCupid(p, { T, aim }) {
+  p.rest();
+  const flap = Math.sin(T * 26);
+  p.turn('ArmL', 0, 0, flap * 0.5 + 0.1);
+  p.turn('ArmR', 0, 0, -flap * 0.5 - 0.1);
+  p.move('Body', 0, flap * 0.012, -aim * 0.1);
+  p.turn('Body', 0.35 + aim * 0.15 + Math.sin(T * 2.2) * 0.06, 0, Math.sin(T * 1.8) * 0.08);
+  p.move('Top', 0, Math.sin(T * 3.1) * 0.02, 0);
+  p.turn('Top', Math.sin(T * 2.7) * 0.1);
+  return 30;
 }

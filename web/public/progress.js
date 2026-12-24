@@ -1,14 +1,16 @@
-// Stars, best takings, savings, shop gear and finished lessons, kept in this browser. Works without storage too, it just forgets.
+// Stars, best takings, dares, savings, shop gear and finished lessons, kept in this browser. Works without storage too, it just forgets.
 import { LEVELS } from '../shared/levels.js';
 import { GEAR } from '../shared/gear.js';
+import { DARE_PAY, daresOf } from '../shared/twists.js';
 
 const KEY = 'bite-and-hide', RULES = 2; // RULES goes up when takings and lessons are no longer comparable
-const data = { rules: RULES, stars: {}, cash: {}, learned: [], saved: 0, gear: {} }; // gear: { mop: true } is in use, false is put away
+const data = { rules: RULES, stars: {}, cash: {}, learned: [], saved: 0, gear: {}, dares: {} }; // gear: { mop: true } is in use, false is put away; dares: { 3: ['happy'] }
 try {
   const old = JSON.parse(localStorage.getItem(KEY)) || {};
   for (let n = 1; n <= LEVELS.length; n++) {
     if (old.stars?.[n] > 0) data.stars[n] = Math.min(3, Math.trunc(old.stars[n]));
     if (old.rules === RULES && old.cash?.[n] > 0) data.cash[n] = Math.trunc(old.cash[n]);
+    if (Array.isArray(old.dares?.[n])) data.dares[n] = daresOf(LEVELS[n - 1]).map((d) => d.key).filter((k) => old.dares[n].includes(k));
   }
   if (old.rules === RULES && Array.isArray(old.learned)) data.learned = old.learned.filter((l) => typeof l === 'string');
   // Whoever played before the shop opened starts with their best takings.
@@ -24,6 +26,17 @@ export const isOpen = (n) => everything || n === 1 || starsOf(n - 1) > 0 || star
 /** The furthest level that can be played. */
 export const furthest = () => { let n = LEVELS.length; while (!isOpen(n)) n--; return n; };
 export const learned = () => [...data.learned];
+
+/** Was this dare of level n met before? */
+export const dared = (n, key) => !!data.dares[n]?.includes(key);
+/** A dare was met. Each one pays once. @returns {number} what it pays now */
+export function meetDare(n, key) {
+  if (dared(n, key)) return 0;
+  (data.dares[n] ??= []).push(key);
+  data.saved += DARE_PAY;
+  save();
+  return DARE_PAY;
+}
 
 export function learn(id) {
   if (data.learned.includes(id)) return;

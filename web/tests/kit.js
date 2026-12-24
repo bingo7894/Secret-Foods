@@ -2,13 +2,14 @@
 import { Sim, S, ACT, BOAR, DT, RAISE_TIME } from '../shared/sim.js';
 import { Nav } from '../shared/world.js';
 
-/** A diner that is open, with nobody inside and nobody on the way unless `guests` is set. */
-export function setup({ level = 5, open = true, guests = false, ...opts } = {}) {
+/** A diner that is open, with nobody inside and nobody on the way unless `guests` is set. No surprises either, unless `twists` is. */
+export function setup({ level = 5, open = true, guests = false, twists = false, ...opts } = {}) {
   const sim = new Sim({ rng: () => 0.5, lessons: false, level, ...opts }), p = sim.addPlayer('a');
   sim.begin();
   if (open) sim.openShop();
   sim.spawnTimer = sim.breakTimer = 999;
   if (!guests) sim.arrive = () => {};
+  if (!twists) { sim.due = []; sim.raccoon.wait = Infinity; }
   return { sim, p, map: sim.map };
 }
 export const run = (sim, sec) => { for (let i = 0; i < Math.round(sec / DT); i++) sim.step(); };

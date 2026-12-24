@@ -76,6 +76,19 @@ const SFX = {
   chute() { const t = now(); air(t, 1.1, 0.3, { f: 1600, to: 380, q: 1.6, attack: 0.05 }); osc(900, t, 1.1, 0.16, { type: 'triangle', to: 190, attack: 0.03, wet: 0.5 }); },
   spit() { const t = now(); air(t, 0.12, 0.45, { f: 2600, to: 900, q: 1.2 }); osc(260, t + 0.26, 0.09, 0.35, { to: 110 }); air(t + 0.26, 0.07, 0.3, { f: 1100 }); },
   shove() { const t = now(); osc(210, t, 0.16, 0.7, { to: 70 }); air(t, 0.08, 0.4, { f: 1500 }); notes([784, 622, 494], 0.07, 0.12, 0.14, { type: 'square' }); },
+  // ---- the surprises of each level
+  warn() { notes([587, 554, 587, 554], 0.13, 0.16, 0.14, { type: 'triangle', wet: 0.4 }); },
+  fuse() { const t = now(); air(t, 0.07, 0.6, { f: 5200, q: 0.5 }); osc(330, t, 0.7, 0.3, { type: 'sawtooth', to: 38 }); osc(120, t + 0.05, 0.5, 0.4, { to: 40 }); },
+  bell() { const t = now(); for (const d of [0, 0.2, 0.4]) { osc(2093, t + d, 0.7, 0.16, { wet: 0.6 }); osc(3140, t + d, 0.4, 0.07, { wet: 0.6 }); air(t + d, 0.02, 0.2, { f: 6000 }); } },
+  disco() { const t = now(); osc(196, t, 0.5, 0.25, { type: 'sawtooth', to: 784, attack: 0.05, wet: 0.3 }); notes([784, 988, 1175, 988, 1319], 0.1, 0.18, 0.13, { type: 'square', wet: 0.4 }); },
+  wave() { const t = now(); air(t, 2.6, 0.5, { f: 420, to: 1500, q: 0.5, attack: 1.1 }); air(t + 1.2, 1.8, 0.3, { f: 3800, to: 900, q: 0.6, attack: 0.3 }); },
+  love() { const t = now(); air(t, 0.22, 0.3, { f: 2600, to: 900, q: 3 }); osc(180, t + 0.2, 0.12, 0.5, { to: 80 }); [659, 831, 988, 1319, 1661].forEach((f, i) => osc(f, t + 0.28 + i * 0.09, 0.7, 0.13, { type: 'triangle', wet: 0.7 })); },
+  float() { const t = now(); osc(110, t, 1.5, 0.3, { to: 440, attack: 0.3, wet: 0.7 }); osc(165, t + 0.1, 1.5, 0.2, { type: 'triangle', to: 880, attack: 0.4, wet: 0.8 }); },
+  howl() { const t = now(); osc(260, t, 0.5, 0.34, { type: 'triangle', to: 620, attack: 0.12, wet: 0.8 }); osc(620, t + 0.42, 1.1, 0.3, { type: 'triangle', to: 470, attack: 0.04, wet: 0.9 }); osc(1240, t + 0.42, 0.9, 0.05, { to: 930, wet: 0.9 }); },
+  chat() { const t = now(); for (let i = 0; i < 6; i++) osc(240 + Math.random() * 190, t + i * 0.085, 0.075, 0.17, { type: 'triangle', to: 230 + Math.random() * 240, attack: 0.012 }); },
+  quack() { const t = now(); for (const d of [0, 0.2]) { osc(520, t + d, 0.15, 0.24, { type: 'sawtooth', to: 300, attack: 0.012 }); air(t + d, 0.12, 0.2, { f: 1100, to: 700, q: 4 }); } notes([1319, 1661, 1976, 2637], 0.07, 0.4, 0.13, { type: 'triangle', wet: 0.6 }); },
+  chitter() { const t = now(); for (let i = 0; i < 6; i++) osc(1150 + (i % 2) * 380 + Math.random() * 120, t + i * 0.055, 0.05, 0.13, { type: 'square', to: 850, wet: 0.2 }); },
+  dare() { notes([784, 1175, 1568], 0.08, 0.4, 0.18, { type: 'triangle', wet: 0.6 }); osc(3136, now() + 0.26, 0.7, 0.07, { wet: 0.8 }); },
   sign() { const t = now(); osc(330, t, 0.09, 0.22, { type: 'triangle', to: 220 }); osc(247, t + 0.09, 0.13, 0.2, { type: 'triangle', to: 180 }); },
 };
 
@@ -85,12 +98,21 @@ const CHORDS = [[45, [60, 64, 67]], [45, [60, 64, 66]], [50, [57, 60, 65]], [52,
 const WALK = [[0, 3, 7, 6], [5, 7, 3, 1], [0, 3, 7, 5], [0, 4, 7, 11]];
 const TUNE = [76, 0, 0, 75, 76, 0, 72, 0, 69, 0, 0, 0, 71, 72, 0, 0, 74, 0, 0, 72, 74, 0, 77, 0, 76, 0, 0, 74, 71, 0, 68, 0];
 const BEAT = 60 / 112;
-let step = 0, nextAt = 0;
+let step = 0, nextAt = 0, dancing = false;
 function sequence() {
   if (document.hidden || ctx.state !== 'running') return;
   if (nextAt < now()) nextAt = now() + 0.06;
   while (nextAt < now() + 0.3) {
     const s = step % 32, bar = Math.floor(s / 8), [root, chord] = CHORDS[bar], swing = s % 2 ? BEAT * 0.12 : 0, t = nextAt + swing;
+    if (dancing) {
+      if (s % 2 === 0) { osc(150, t, 0.16, 0.6, { to: 44, out: music }); air(t, 0.02, 0.2, { f: 2400, out: music }); } else air(t, 0.09, 0.2, { f: 7600, type: 'highpass', out: music });
+      if (s % 4 === 2) air(t, 0.13, 0.28, { f: 1700, q: 0.7, out: music, wet: 0.2 });
+      osc(hz(root - (s % 2 ? 0 : 12)), nextAt, 0.17, 0.3, { type: 'sawtooth', to: hz(root - (s % 2 ? 0 : 12)) * 0.99, out: music });
+      if (s % 8 === 1 || s % 8 === 4 || s % 8 === 7) for (const n of chord) osc(hz(n + 12), nextAt, 0.13, 0.05, { type: 'square', out: music, wet: 0.3 });
+      step++;
+      nextAt += BEAT / 2;
+      continue;
+    }
     if (s % 2 === 0) osc(hz(root - 12 + WALK[bar][(s % 8) / 2]), t, 0.42, 0.3, { type: 'triangle', out: music });
     if (s % 8 === 3 || s % 8 === 6) for (const n of chord) osc(hz(n), t, 0.2, 0.035, { type: 'triangle', out: music, wet: 0.2 });
     if (TUNE[s] && step % 128 >= 32) osc(hz(TUNE[s]), t, 0.85, 0.075, { out: music, attack: 0.008, wet: 0.35 });
@@ -100,6 +122,10 @@ function sequence() {
     nextAt += BEAT / 2;
   }
 }
+
+let mood = '';
+/** In the dark the band plays on, but very softly. */
+const volume = () => (muted ? 0 : mood === 'blackout' ? 0.12 : 0.5);
 
 /** Must be called from a click/tap: browsers block audio before that. */
 export function initAudio() {
@@ -111,7 +137,7 @@ export function initAudio() {
   const comp = ctx.createDynamicsCompressor();
   comp.connect(ctx.destination);
   bus = gain(0.62, comp);
-  music = gain(0.5, comp);
+  music = gain(volume(), comp);
 
   white = ctx.createBuffer(1, ctx.sampleRate * 2.5, ctx.sampleRate);
   const w = white.getChannelData(0);
@@ -151,14 +177,17 @@ export function initAudio() {
 export function sfx(name) {
   if (ctx?.state === 'running') SFX[name]?.();
 }
-export function audioMood(suspicion, grilling) {
+/** `event` is the surprise that is going on, or ''. */
+export function audioMood(suspicion, grilling, event = '') {
+  dancing = event === 'disco';
   if (!ctx) return;
+  if (event !== mood) { mood = event; music.gain.setTargetAtTime(volume(), now(), 0.12); }
   hiss.gain.setTargetAtTime(grilling ? 0.035 : 0, now(), 0.2);
   tense.gain.setTargetAtTime(Math.max(0, (suspicion - 45) / 55) * 0.34, now(), 0.5);
 }
 /** @returns {boolean} true when the music is now off */
 export function toggleMusic() {
   muted = !muted;
-  music?.gain.setTargetAtTime(muted ? 0 : 0.5, now(), 0.05);
+  music?.gain.setTargetAtTime(volume(), now(), 0.05);
   return muted;
 }

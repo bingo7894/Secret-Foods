@@ -70,6 +70,7 @@ const LAYOUTS = {
   small: {
     ...ROAD,
     walls: [...ROAD_WALLS, wall(2.6, -0.1, 0.3, 8.95, 1.05, 'brick')],
+    ducks: [{ x: 2.15, z: 3.72 }, { x: -3.72, z: -3.1 }, { x: -6.1, z: 3.72 }],
     hides: [st('stall', -5.85, -3.45, { out: { x: -5.0, z: -2.6 } })],
     edges: [{ x: -1.8, z: 4.6, w: 2.4, d: 0.3 }],
     bounds: [-5.8, 2.1, -3.9, 3.6], span: [-6.7, 2.75], boarded: [[2.6, -2.75], [2.6, 0.85]],
@@ -78,6 +79,7 @@ const LAYOUTS = {
   alley: {
     ...ROAD,
     walls: [...ROAD_WALLS, ...alongZ(2.6, -4.55, 4.32, 1.05, [[-3.4, -2.1], [0.14, 1.57]], 'brick', 0.3), wall(6.45, -0.15, 0.26, 9.0, 0.62, 'brick')],
+    ducks: [{ x: 6.0, z: 3.85 }, { x: 3.1, z: -4.05 }], den: [3.7, 2.6],
     rooms: { ...ROAD.rooms, alley: { name: 'Smoking alley', x0: 2.6, x1: 6.5, z0: -4.7, z1: 4.6, at: [4.3, 0.9] } },
     smoke: { door: { x: 2.6, z: 0.85 }, spots: [{ x: 4.85, z: -1.05 }, { x: 4.6, z: 0.3 }], fx: -1, fz: 0 },
     patrol: [post(-1.8, 0.7, N), post(-4.75, -1.7, N), post(1.75, -0.25, N), post(4.0, 0.4, N)],
@@ -89,6 +91,7 @@ const LAYOUTS = {
   /** Levels 6 to 8: prep and grill sit at opposite ends, with the restroom between them. */
   beach: {
     theme: 'beach',
+    ducks: [{ x: -6.1, z: 3.8 }, { x: 0.2, z: -3.1 }, { x: 3.5, z: 3.85 }],
     entrance: { x: 2.0, z: 3.85 }, mat: { x: 2.0, z: 3.96 }, openSign: { x: 0.65, z: 3.74 },
     patrol: [post(-2.2, 0.6, N), post(-4.55, -0.25, N), post(-0.85, -1.7, N), post(1.95, -0.25, N), post(4.4, 1.4, E)],
     walls: [
@@ -127,6 +130,7 @@ const LAYOUTS = {
   /** Levels 9 and 10: guests in the north, staff rooms in the south, joined by a one-way belt. */
   moon: {
     theme: 'moon',
+    ducks: [{ x: -3.0, z: 3.85 }, { x: 3.95, z: 3.85 }],
     entrance: { x: -6.05, z: -2.4 }, mat: { x: -6.2, z: -2.4, side: 'w' }, openSign: { x: -5.7, z: -3.8 },
     patrol: [post(-1.6, -1.8, E), post(0, -1.45, SOUTH), post(4.25, 0.6, SOUTH), post(-4.65, 0.6, SOUTH)],
     walls: [

@@ -1,6 +1,7 @@
 // The two ways to play. Both expose the same interface to main.js:
 //   frame(dt) -> { a, b, t, own } for the view, `last` snapshot for the HUD, begin(), skip(), next(retry), stop().
 import { Sim, DT, moveChef, paceOf, towed } from '../shared/sim.js';
+import { groundOf } from '../shared/twists.js';
 import { mapOf } from '../shared/levels.js';
 import { readSeat } from './input.js';
 
@@ -42,7 +43,7 @@ export class LocalGame {
   next(retry) { this.sim.advance(retry); }
   /** Something was bought or put away; it counts from the next shift on. */
   setGear(gear) { this.sim.setGear(gear); }
-  status() { return this.seats === 2 ? 'P1 + P2 on this keyboard' : 'Solo'; }
+  status() { return this.seats === 2 ? 'Two chefs' : 'Solo'; }
   stop() {}
 }
 
@@ -120,8 +121,8 @@ export class OnlineGame {
 
   /** Move our own chef exactly as the server will. */
   predict([, mx, mz]) {
-    const me = this.me;
-    moveChef(mapOf(this.last.level, this.last.gear), me, mx, mz, paceOf(me, this.dragged, this.last.splats));
+    const { me, last } = this, map = mapOf(last.level, last.gear), ground = groundOf(map, last.twist, me);
+    moveChef(map, me, mx, mz, paceOf(me, this.dragged, last.splats, ground), DT, ground.belt);
     me.down = Math.max(0, me.down - DT);
   }
 

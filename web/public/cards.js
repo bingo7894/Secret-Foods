@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { K, BOAR, DEER, OCTO, P, PLATE, RECIPES } from '../shared/sim.js';
 import { part, uber } from './surfaces.js';
-import { Puppet, poseChef, poseCop, poseGuest, poseOut } from './puppet.js';
+import { Puppet, poseChef, poseCop, poseCupid, poseGuest, poseOut, poseRaccoon } from './puppet.js';
 
 export const NEWS = {
   job: ['Salads first', 'Most guests just want a salad. Chop vegetables, put them on a plate, serve. You may prepare before you open.'],
@@ -14,7 +14,7 @@ export const NEWS = {
   alley: ['The alley is open', 'Guests now take breaks outside too, and the dumpster is a second place to hide a body.'],
   throw: ['Good throw!', 'Hit a fleeing witness with anything you carry. They stop for two seconds, long enough for the knife.'],
   radio: ['Radio', 'No boar can resist it. Turn it on and every boar at a table heads outside.'],
-  police: ['Space Police', 'Too much suspicion or an escaped witness calls an officer. Clean up in time, or strike from behind to make them dizzy, once.'],
+  police: ['Space Police', 'Suspicion or an escaped witness brings an officer. Clean up in time, or strike from behind to make them dizzy, once.'],
   chute: ['Laundry chute', 'No stall in this diner. Drop a body into the chute and it lands right beside the processor.'],
   octo: ['Octo-folk', 'They pay the most. They leave two puddles instead of a hat.'],
   pair: ['Couples', 'If one stays away for about 20 seconds, the other one goes looking. Clean up before that.'],
@@ -22,8 +22,18 @@ export const NEWS = {
   spitter: ['Spitters', 'They spit on the floor from their seat. It is no evidence, but it slows you down until you wipe it up.'],
   shover: ['Shovers', 'They knock over any chef who stands in their way. Step aside or walk up from behind.'],
   belt: ['Conveyor belt', 'Everything on it rides to the east: bodies, food and chefs. Let it do the dragging.'],
-  special: ['Officer Special', 'Here the first officer can be cooked too: everybody takes that dish. Burn the police radio within 12 seconds! Later officers wear a helmet, so throw things at them.'],
+  special: ['Officer Special', 'The first officer can be cooked, and everybody takes that dish. Burn the radio within 12 seconds! Later officers wear helmets.'],
   finale: ['Everything at once', 'Five guests, couples, police and every tool you know. Good luck, chef.'],
+  streak: ['Happy streak', 'From the third happy guest in a row every meal pays extra. A slow order, a wrong dish or a scream ends it.'],
+  blackout: ['Surprise: blackout', 'The lights go out twice. Guests see almost nothing then, so you can even knock out somebody at a table.'],
+  happy: ['Surprise: happy hour', 'Every dish pays half as much again, guests pour in, and the soda machine is filled up. Have plates ready!'],
+  raccoon: ['Surprise: the raccoon', 'It steals from the floor. Leave it a hat and your evidence is gone. Leave it dinner and dinner is gone too.'],
+  disco: ['Surprise: disco fever', 'Everybody dances and nobody looks, not even the police. Four happy guests in a row start it as well.'],
+  tide: ['Surprise: high tide', 'The sea washes goo and lost hats away. It also takes your food, and bodies in the water wake up sooner.'],
+  cupid: ['Surprise: Cupid', 'A guest falls in love with the chef. They pay double, but they will not take their eyes off you.'],
+  critic: ['Surprise: the food critic', 'The guest with the tall hat sees further and waits less. Five stars bring $100, a bad review costs $60.'],
+  zero: ['Surprise: zero gravity', 'Everything floats. Bodies weigh nothing, throws go far, and the belt stands still.'],
+  howler: ['Surprise: the Howler', 'One guest turns into a hungry monster. Any three plates calm it down. Its howling makes the others impatient.'],
 };
 
 const SIZE = 224;
@@ -36,7 +46,21 @@ function scenes(view) {
   const chef = (o, i = 0) => posed(kinds.chef[i], poseChef, { charge: 0, down: 0, ...o }), guest = (sp, pose = 'walk', o) => posed(kinds.guest[sp], poseGuest, { sp, pose, hurry: 0, huh: 0, ...o }), out = (sp) => posed(kinds.guest[sp], poseOut, {});
   const heart = [view.heartGeo, 0, 2.05, 0.2, 0, 1.5, 0, '#ff5fa2'], mad = (x) => [view.angerGeo, x, 1.8, 0.3, 0, 1.4, 0, '#ff2a1c'];
   const spit = (x, z, s) => [view.gooGeo, x, 0, z, 0.6, s, 0, '#c9e34a'], salad = item(PLATE + RECIPES.garden.parts);
+  const { party } = view, thing = (n) => larder.thing(n), water = new THREE.CylinderGeometry(1.15, 1.15, 0.1, 40);
+  const critic = () => { const p = guest(OCTO, 'happy'); party.dressCritic({ pup: p }, OCTO); return p; };
+  const howler = () => { const p = guest(BOAR, 'howl', { mad: true }); party.dressWolf({ pup: p }, BOAR); return p; };
   return {
+    streak: () => [[salad, -0.95, 0, 0, 0.3, 1], [salad, 0, 0.32, 0, 0.3, 1.25], [salad, 1.1, 0.72, 0, 0.3, 1.5], [view.heartGeo, -0.95, 0.85, 0, 0, 0.9, 0, '#ff9d00'], [view.heartGeo, 0, 1.35, 0, 0, 1.2, 0, '#ff7a1c'], [view.heartGeo, 1.1, 1.95, 0, 0, 1.5, 0, '#ff4a3d']],
+    blackout: () => [[guest(DEER, 'shock'), 0.45, 0, 0.3, 0.2, 0.95], [chef({ charge: 1 }), -0.5, 0, -0.35, 0.8, 1]],
+    happy: () => [[d.model('prop_soda_machine'), -0.5, 0, -0.3, 0.3, 1], [guest(BOAR, 'happy'), 0.6, 0, 0.1, -0.2, 0.9], [item(K.SODA), -0.1, 0, 0.75, 0.2, 1.9], [item(K.SODA), -0.5, 0, 0.8, -0.2, 1.9]],
+    raccoon: () => [[posed(party.kinds.raccoon, poseRaccoon, { held: true, go: 0.3 }), 0, 0, 0, 0.45, 1.3], [item(K.CAP), 0.2, 0.52, 0.42, 0.45, 1.3]],
+    disco: () => [[thing('disco_ball'), 0, 1.75, 0.3, 0, 0.75], [guest(BOAR, 'dance'), -0.55, 0, 0, 0.3, 0.9], [posed(kinds.cop[0], poseCop, { dance: true, T: 0.6 }), 0.55, 0, 0, -0.3, 0.9]],
+    tide: () => [[part(water, '#2fb3d6', 0.25), 0, 0, 0, 0, 1], [out(BOAR), 0.75, 0.3, 0.05, 0.3 + Math.PI / 2, 0.85, -Math.PI / 2], [item(K.CAP), -0.55, 0.06, 0.55, 0.5, 1.5], [item(K.ANTLER), 0.35, 0.06, 0.75, 0.9, 1.3]],
+    cupid: () => [[posed(party.kinds.cupid, poseCupid, { aim: 1 }), -0.35, 0.75, 0, 0.7, 1.25], [view.heartGeo, 0.75, 0.75, 0.2, 0, 1.7, 0, '#ff5fa2']],
+    critic: () => [[critic(), 0, 0, 0, 0.3, 1]],
+    zero: () => [[chef({ happy: true, T: 0.25 }), -0.5, 0.45, 0, 0.4, 0.85, 0.12], [out(DEER), 0.95, 0.95, -0.1, 0.5 + Math.PI / 2, 0.85, -Math.PI / 2 + 0.2], [item(PLATE + RECIPES.boar.parts), 0.5, 0.15, 0.5, 0, 1.2, 0.45]],
+    howler: () => [[howler(), 0, 0, 0, 0.35, 1]],
+    duck: () => [[thing('duck'), 0, 0, 0, 0.5, 1]],
     job: () => [[chef({ held: true }), -0.2, 0, 0, 0.4, 1], [salad, 0.12, 0.66, 0.66, 0.3, 1.7]],
     knife: () => [[chef({ charge: 1 }), 0, 0, 0, 0.6, 1]],
     stall: () => [[d.model('prop_restroom_stall'), 0, 0, 0, 0.35, 1]],
@@ -82,11 +106,11 @@ export class Pictures {
   get(key) {
     if (this.done.has(key)) return this.done.get(key);
     const { view } = this, { renderer } = view, s = new THREE.Scene(), bounds = new THREE.Box3(), mat = uber({ rim: '#ffe2b0', rimPower: 0.6 });
-    const extra = [], food = key.includes(':'), size = food ? 128 : SIZE;
+    const extra = [], food = key.includes(':'), size = food ? 128 : SIZE, night = key === 'blackout';
     s.environment = view.env;
-    s.environmentIntensity = 0.5;
-    s.add(new THREE.HemisphereLight('#f2f4ff', '#d9a98a', 1.7));
-    const sun = new THREE.DirectionalLight('#fff0d4', 2.4);
+    s.environmentIntensity = night ? 0.12 : 0.5;
+    s.add(night ? new THREE.HemisphereLight('#6d82e8', '#2b2350', 0.9) : new THREE.HemisphereLight('#f2f4ff', '#d9a98a', 1.7));
+    const sun = new THREE.DirectionalLight(night ? '#8fa8ff' : '#fff0d4', night ? 1.1 : 2.4);
     sun.position.set(3, 6, 5);
     s.add(sun);
     for (const [g, x, y, z, turn, scale, tilt = 0, glow] of this.list(key)) {
@@ -102,6 +126,7 @@ export class Pictures {
         const v = new THREE.Vector3(), { count } = g.mesh.geometry.attributes.position;
         g.skeleton.update();
         for (let i = 0; i < count; i += 7) bounds.expandByPoint(g.mesh.getVertexPosition(i, v).applyMatrix4(g.mesh.matrixWorld));
+        g.mesh.traverse((o) => { if (o.isMesh && o !== g.mesh) bounds.expandByObject(o, true); }); // hats and fur
       } else bounds.expandByObject(m, true);
     }
     const c = bounds.getCenter(new THREE.Vector3()), box = bounds.getSize(new THREE.Vector3()), cam = new THREE.PerspectiveCamera(24, 1, 0.1, 40);

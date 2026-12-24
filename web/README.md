@@ -28,7 +28,11 @@ node tests/bot.js 16 7   # balance: a bot plays level 7 sixteen times at three s
 | Space, tap | Right Shift | mop up goo and spit, snooze a body that is about to wake |
 | Q | `/` | toss what you hold |
 
-Letting go before the knife is up does nothing. Chefs walk slower with the knife raised.
+Letting go before the knife is up does nothing. Chefs walk slower with the knife raised. Esc or P pauses (online the shift goes
+on behind the panel).
+
+**Gamepad** (standard layout; prompts change to the names on an Xbox, PlayStation or Nintendo pad as soon as it is used): left stick or
+cross walks, A uses, X or a right shoulder button is the knife, B or Y tosses, Start pauses. All menus work with it too, except typing a room code.
 
 | Dish | Parts, in any order | Price |
 | :--- | :--- | :--- |
@@ -42,6 +46,29 @@ Letting go before the knife is up does nothing. Chefs walk slower with the knife
 
 Vegetables: crate, chop board (stay there), plate. Meat: processor, chop board, grill, plate. A plate can be carried to the
 grill to collect the meat. Wrong plates go into the incinerator.
+
+## Surprises and dares
+
+Every level has a surprise of its own. A banner announces it three seconds ahead, then a bar shows how long it lasts.
+
+| Level | Surprise | What it does |
+| :--- | :--- | :--- |
+| all | Happy streak | from the third happy guest in a row +$5 per guest, up to +$25. A slow order, a wrong dish or a scream ends it |
+| 2, 10 | Blackout, 10 s, twice | guests see 35% as far; somebody at a table can be knocked out |
+| 3 | Happy hour, 18 s, twice | dishes pay x1.5, guests come faster, the soda machine is full again |
+| 4 | Trash raccoon | carries off the closest thing on the floor, evidence or dinner. Begs at the tables when there is nothing. The knife key shoos it |
+| 5 | Disco fever, 8 s | everybody dances, nobody looks, officers included. Once per shift and after every fourth happy guest in a row |
+| 6 | High tide, 10 s, three times | washes goo and evidence away, carries food out of the door, wakes bodies in the water twice as fast |
+| 7 | Cupid, 12 s, three times | a guest pays double but stares at the closest chef |
+| 8 | Food critic | sees 25% further, waits 25% less, wants a Rainbow Salad. Five stars: +$100, bad review: -$60 |
+| 9 | Zero gravity, 10 s, three times | bodies weigh nothing, throws fly far, the belt stands still |
+| 10 | The Howler | a guest becomes a monster that eats any three plates (+$150) and makes the others impatient until then |
+
+**Dares:** two small goals per level plus a hidden golden duck. Each pays $100 into the savings the first time, if the shift is not
+raided. They are on the opening card, as three marks under the takings, on the pause panel, and on the level board.
+
+Rules are in `shared/twists.js` and `shared/raccoon.js`; which level has what is in `shared/levels.js`. In the browser console,
+`?debug` lets you start one at once: `bh.startTwist(bh.game.sim, 'tide')`.
 
 ## Between two shifts
 
@@ -73,16 +100,16 @@ when old results can no longer be compared: best cash and lessons then start ove
 
 | # | Name | Map | New | Stars |
 | :--- | :--- | :--- | :--- | :--- |
-| 1 | Opening Night | Roadside diner, closed off | prep, salads, the knife, burgers, cleaning up | 160 / 340 / 500 |
-| 2 | Quiet, Please | same | restroom stall, deer, carrots | 180 / 380 / 520 |
-| 3 | Fizz Rush | same, third table, second grill and board | chili soda, Rainbow Salad | 240 / 500 / 780 |
-| 4 | Back Alley | the alley opens | alley and dumpster, throwing | 260 / 540 / 840 |
-| 5 | Boar Disco | same | radio, police | 240 / 500 / 800 |
-| 6 | Low Tide | Seaside grill, split kitchen | laundry chute, Octo-folk | 220 / 450 / 700 |
-| 7 | Date Night | same | couples, wet floor sign | 200 / 430 / 660 |
-| 8 | Rude Awakening | same | spitters and shovers, no police | 200 / 420 / 700 |
-| 9 | Belt Up | Moon base | one-way belt, officers can be cooked | 260 / 540 / 820 |
-| 10 | Full Moon | same | everything at once, five guests | 280 / 580 / 900 |
+| 1 | Opening Night | Roadside diner, closed off | prep, salads, the knife, burgers, cleaning up | 170 / 380 / 590 |
+| 2 | Quiet, Please | same | restroom stall, deer, carrots | 190 / 430 / 620 |
+| 3 | Fizz Rush | same, third table, second grill and board | chili soda, Rainbow Salad | 260 / 600 / 980 |
+| 4 | Back Alley | the alley opens | alley and dumpster, throwing | 280 / 620 / 1020 |
+| 5 | Boar Disco | same | radio, police | 260 / 580 / 960 |
+| 6 | Low Tide | Seaside grill, split kitchen | laundry chute, Octo-folk | 230 / 500 / 780 |
+| 7 | Date Night | same | couples, wet floor sign | 200 / 440 / 720 |
+| 8 | Rude Awakening | same | spitters and shovers, no police | 220 / 500 / 900 |
+| 9 | Belt Up | Moon base | one-way belt, officers can be cooked | 280 / 600 / 980 |
+| 10 | Full Moon | same | everything at once, five guests | 290 / 620 / 1000 |
 
 New things are taught in short lessons with the clock stopped (for 90 s at most) and suspicion held below 60, once per
 player ("Show lessons again" on the level board brings them back).
@@ -95,7 +122,7 @@ after real playtests.
 
 ## Putting it online
 
-`npm run build` writes `dist/`, about 950 KB in total. Every link in it is relative.
+`npm run build` writes `dist/`, about 1.1 MB in total. Every link in it is relative.
 
 - **Solo and shared keyboard:** upload `dist/` to any static host (itch.io, GitHub Pages, Netlify). The online room
   buttons hide themselves when there is no co-op server.
@@ -106,7 +133,10 @@ after real playtests.
 
 ## Playing together
 
-- **One keyboard:** "Share this keyboard". P1: WASD, E, Space, Q. P2: arrows, Enter, Right Shift, `/`.
+- **One screen:** "Two chefs here". P1: WASD, E, Space, Q. P2: arrows, Enter, Right Shift, `/`. With one gamepad, that is player 2
+  beside the keyboard; with two, each player has one.
+- **Team drag:** the second chef takes the other end of a dragged body with Use. Together they walk at full speed.
+- **Small talk:** Use beside a guest at a table, with empty hands. They look at that chef for 5 s, once per guest. Works alone, too.
 - **Online:** "Create online room", then send the 4-letter code or the invite link. Phones get touch controls.
   On the same Wi-Fi, open the `same network` address that `npm start` prints (allow Node through the firewall).
 
@@ -118,14 +148,16 @@ after real playtests.
 | `shared/food.js` | Items, plates, recipes and what differs between species |
 | `shared/police.js` | Sirens, officers, radio calls |
 | `shared/gear.js` | What the shop sells |
+| `shared/twists.js`, `raccoon.js` | The surprises, streak, small talk and dares |
 | `shared/levels.js` | The ten levels: map, guests, menu, timing, star goals, lessons |
 | `shared/world.js` | The four maps as data, collision, line of sight, walking routes |
 | `server.js` | Serves `dist/` and runs the authoritative co-op rooms (WebSocket) |
 | `build.mjs`, `public/models.js` | Bundling, and packing all `.glb` files into one small download |
 | `public/main.js`, `game.js`, `input.js`, `audio.js` | Menus, lessons and HUD, online client with movement prediction, controls, synthesised sound |
-| `public/cards.js`, `progress.js` | Pictures and texts of the opening cards; saved stars, savings and gear |
+| `public/cards.js`, `progress.js` | Pictures and texts of the opening cards; saved stars, dares, savings and gear |
 | `public/paper.js` | The morning paper |
 | `public/view.js` | Characters, items, labels, camera and effects for one snapshot. No game rules |
+| `public/twists.js` | How the surprises look: darkness, disco floor, the sea, floating, raccoon and cupid |
 | `public/puppet.js`, `larder.js` | Character poses, written in code and blended; what food and plates look like |
 | `public/diner.js`, `surfaces.js`, `neon.js`, `fx.js` | The set, painted textures and materials, the logo lettering, particles and post effects |
 | `tests/` | `*.test.js` run side by side; `bot.js` plays whole shifts, `kit.js` holds helpers |
@@ -137,7 +169,7 @@ The rules started as a copy of `scripts/*.gd` and have moved on since: the Godot
 Chefs, guests, the officer, food and kitchen tools are built by Python scripts, so every change can be repeated:
 
 ```
-blender -b --factory-startup -P assets/blender/cast/build_cast.py -- [--only people,things] [--sheet dir]
+blender -b --factory-startup -P assets/blender/cast/build_cast.py -- [--only people,crew,things] [--sheet dir]
 ```
 
 Run it from the repo root with Blender 5.3. It writes `web/models/*.glb` and `assets/blender/web_cast.blend` (for a look at the

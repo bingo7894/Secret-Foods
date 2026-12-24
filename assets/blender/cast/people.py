@@ -374,4 +374,72 @@ def officer():
     return m.shade(('ArmL', 'ArmR', 'Open', 'KO', 'Top_A', 'Top_B'))
 
 
+# ------------------------------------------------------------------ small visitors
+def raccoon():
+    """A little thief on two legs. About half as tall as a guest."""
+    m = Model('Raccoon').bone('Body', (0, 0, 0.13)).bone('Head', (0, 0, 0.40), 'Body').bone('Tail', (0, 0.12, 0.17), 'Body')
+    GREY, DARK, CREAM = '#8d90a8', '#332c40', '#f4ecea'
+    B, Cb = Blob([((0, 0.01, 0.215), (0.172, 0.158, 0.140)), ((0, 0, 0.335), (0.118, 0.106, 0.095))], 0.08), (0, 0, 0.25)
+    fur = B.mesh(Cb, 10, 'Fur')
+    fur.c[:] = lin(GREY)
+    m.add('Body', fur.paint((0, -0.155, 0.215), (0.125, 0.10, 0.135), CREAM, 0.35))
+    m.add('Body', ring((0, 0, 0.408), 0.112, 0.036, '#ee4f42', 'Cloth', 22, 8, (6, 0, 0), sz=0.85), ball((0.02, -0.150, 0.392), (0.030, 0.024, 0.026), '#ee4f42', 'Cloth', 4))
+    for s in (-1, 1):
+        m.add('Body', cut([(0.0, 0.0), (0.012 * s, -0.095), (0.040 * s, -0.075), (0.074 * s, -0.082), (0.026 * s, 0.006)], 0.018, '#ee4f42', 'Cloth', 0.005, (0.02, -0.158, 0.388), (-10, 0, 0)))
+    H, C = Blob([((0, 0, 0.545), (0.215, 0.185, 0.160)), ((0.110, -0.055, 0.495), (0.115, 0.105, 0.085)), ((-0.110, -0.055, 0.495), (0.115, 0.105, 0.085)), ((0, -0.165, 0.490), (0.072, 0.082, 0.052))], 0.06), (0, 0, 0.53)
+    face = H.mesh(C, 20, 'Fur')
+    face.c[:] = lin(GREY)
+    for s in (-1, 1):
+        face.paint((0.120 * s, -0.150, 0.625), (0.135, 0.13, 0.060), CREAM, 0.25)
+        face.paint((0.190 * s, -0.120, 0.470), (0.100, 0.14, 0.060), CREAM, 0.25)
+        face.paint((0.120 * s, -0.160, 0.548), (0.150, 0.16, 0.068), DARK, 0.18)
+    face.paint((0, -0.225, 0.480), (0.075, 0.10, 0.062), CREAM, 0.2)
+    face.paint((0, -0.150, 0.640), (0.034, 0.12, 0.085), DARK, 0.3)
+    m.add('Head', face, ball((0, -0.246, 0.512), (0.028, 0.022, 0.021), '#241519', 'Eye', 5), ball((0.008, -0.264, 0.520), (0.008, 0.004, 0.005), '#ffffff', 'Glint', 3), smile((0, -0.238, 0.468), 0.036, DARK, 0.006, 0.012, 0.02))
+    for s in (-1, 1):
+        m.add('Head', ball((0.155 * s, 0.020, 0.685), (0.066, 0.034, 0.078), CREAM, 'Fur', 6, (0, 24 * s, 0)), ball((0.152 * s, -0.004, 0.680), (0.046, 0.024, 0.056), DARK, 'Skin', 5, (0, 24 * s, 0)))
+        m.add('Head', *[tube([(0.075 * s, -0.215, z), (0.205 * s, -0.235, z + d)], [0.004, 0.002], '#ffffff', 'Glint', 5, 1) for z, d in ((0.492, 0.022), (0.476, -0.006))])
+    eyes(m, H, C, 27, 5, 0.60, '#1d1420', '#8a5cf0', brow=DARK, brow_up=0.125, brow_len=0.055, brow_r=0.012)
+    mouth(m, (0, -0.232, 0.460), 0.034, 0.028, -20)
+    q = [(0, 0.12, 0.170), (0, 0.265, 0.140), (0, 0.390, 0.215), (0, 0.425, 0.365), (0, 0.350, 0.485)]
+    tail = tube(q, [0.044, 0.074, 0.092, 0.082, 0.018], GREY, 'Fur', 13, 8)
+    n = lod(13, 5)  # one colour per ring of the tube: stripes
+    rows = (len(tail.v) - 2) // n
+    for i in range(rows):
+        if int(i / rows * 7.5) % 2:
+            tail.c[i * n:(i + 1) * n] = lin(DARK)
+    tail.c[-1] = lin(DARK)
+    m.add('Tail', tail)
+    m.bone('LegL', (0.080, 0, 0.13), 'Body').bone('LegR', (-0.080, 0, 0.13), 'Body')
+    m.both('LegL', 'LegR', tube([(0.080, 0, 0.145), (0.084, 0, 0.055)], [0.056, 0.046], GREY, 'Fur', 9, 2), ball((0.086, -0.032, 0.030), (0.052, 0.080, 0.030), DARK, 'Fur', 5))
+    arms(m, [(0.105, 0, 0.355), (0.165, -0.020, 0.295), (0.180, -0.065, 0.235)], [0.046, 0.042, 0.036], GREY, DARK, None, 0, 'Fur', 0.040)
+    return m.shade(('ArmL', 'ArmR', 'Open', 'KO', 'Tail'), 0.2)
+
+
+HEART = [(math.sin(t) ** 3 * 0.050, (13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t)) / 16 * 0.050) for t in (i * 2 * math.pi / 22 for i in range(22))]
+
+
+def cupid():
+    """A round little drone with feathered wings and a bow. It flies, so its origin is the middle of its body."""
+    m = Model('Cupid').bone('Body', (0, 0, 0)).bone('Top', (0, 0, 0.27), 'Body').bone('ArmL', (0.150, 0.07, 0.045), 'Body').bone('ArmR', (-0.150, 0.07, 0.045), 'Body')
+    PINK, WHITE, GOLD = '#ff8fbd', '#fff6fb', '#ffc93a'
+    shell = ball((0, 0, 0), (0.200, 0.190, 0.185), WHITE, 'Glossy', 12)
+    m.add('Body', shell.fade(0.02, -0.16, PINK, 1.0), ring((0, 0, -0.030), 0.200, 0.018, GOLD, 'Gold', 26, 7, sy=0.95))
+    B = Blob([((0, 0, 0), (0.200, 0.190, 0.185))])
+    m.add('Body', wrap(B, (0, 0, 0), (-50, 50), (-4, 46), '#3a2352', 'Glossy', 0.012, 12, 7, 0.014, shape=lambda u, v: (0.5 + (u - 0.5) * math.sqrt(max(0.05, 1 - (2 * v - 1) ** 4 * 0.75)), v)))
+    for s in (-1, 1):
+        m.add('Body', cut(HEART, 0.014, '#ff4f93', 'AlienGlow', 0.004).by(B.spot((0, 0, 0), 23 * s, 20, 0.018)))
+        m.add('Body', ball((0, 0, 0), (0.026, 0.008, 0.017), '#ff6fa8', 'Skin', 4).by(B.spot((0, 0, 0), 46 * s, -18, 0.002)))
+    m.add('Body', smile((0, -0.196, 0.0), 0.030, '#ff4f93', 0.006, 0.012, 0.004))
+    m.add('Top', ring((0, 0, 0.275), 0.115, 0.016, '#ffe27a', 'AlienGlow', 26, 7, (-10, 0, 0)))
+    for i, (x, z, r) in enumerate(((0.400, 0.190, 0.056), (0.430, 0.090, 0.052), (0.390, 0.000, 0.046), (0.320, -0.070, 0.038))):  # feathers
+        m.both('ArmL', 'ArmR', tube([(0.150, 0.07, 0.045), ((0.150 + x) / 2 + 0.01, 0.085, (0.045 + z) / 2 + 0.035), (x, 0.095, z)], [r * 0.7, r, r * 0.35], WHITE, 'Fur', 9, 4, 0.36, tip='#ffd3e6'))
+    bow = [(0.0, -0.265, -0.115), (0.110, -0.235, -0.100), (0.215, -0.150, -0.110), (0.255, -0.085, -0.080)]
+    m.both('Body', 'Body', tube(bow, [0.017, 0.016, 0.013, 0.010], GOLD, 'Gold', 8, 4))
+    m.add('Body', tube([(-0.255, -0.085, -0.080), (0, -0.060, -0.110), (0.255, -0.085, -0.080)], 0.004, '#ffffff', 'Glint', 5, 1), tube([(0, -0.040, -0.110), (0, -0.375, -0.112)], 0.010, '#c98347', 'Wood', 6, 1))
+    m.add('Body', cut([(x * 1.25, z * 1.25) for x, z in HEART], 0.026, '#ff3f7f', 'Glossy', 0.006, (0, -0.395, -0.112), (-60, 0, 0)))
+    return m.shade(('ArmL', 'ArmR', 'Top'), 0.2, floor=False)
+
+
 CAST = dict(chef=chef, boar=boar, deer=deer, octo=octo, officer=officer)
+CREW = dict(raccoon=raccoon, cupid=cupid)

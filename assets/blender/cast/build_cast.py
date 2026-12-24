@@ -1,6 +1,6 @@
 """Builds every model of the web version. Run it with Blender 5.3, no window needed:
 
-    blender -b --factory-startup -P assets/blender/cast/build_cast.py -- [--only people,things] [--sheet dir]
+    blender -b --factory-startup -P assets/blender/cast/build_cast.py -- [--only people,crew,things] [--sheet dir]
 
 Writes web/models/*.glb and assets/blender/web_cast.blend. The Godot build keeps its own files in assets/models.
 """
@@ -41,10 +41,12 @@ def collection(name):
 
 
 t0 = time.time()
-if not only or 'people' in only:
+for part, at, step in (('people', -2.5, 1.25), ('crew', 5.0, 1.0)):
+    if only and part not in only:
+        continue
     import people
-    for i, (name, make) in enumerate(people.CAST.items()):
-        m = make().build(collection(name), ((i - 2) * 1.25, 0, 0))
+    for i, (name, make) in enumerate((people.CAST if part == 'people' else people.CREW).items()):
+        m = make().build(collection(name), (at + i * step, 0, 0.4 if name == 'cupid' else 0))
         obs = list(m.objects.values())
         root = m.objects['Body']
         keep, root.location = root.location.copy(), m.bones['Body']['pivot']
@@ -54,7 +56,7 @@ if not only or 'people' in only:
         print(f'{name}: {m.tris} triangles, {time.time() - t0:.1f}s')
 if not only or 'things' in only:
     everything, places = [], []
-    for row, part in enumerate(('food', 'props')):
+    for row, part in enumerate(('food', 'props', 'party')):
         mod, c = __import__(part), collection(part)
         for i, (name, m) in enumerate(mod.build().items()):
             m.shade(**mod.SHADE).build(c)
@@ -81,7 +83,17 @@ if 'sheet' in opt:
             look.sheet(os.path.join(d, f'people_{tag}.png'), 6.4, 1.9, (1900, 620), tilt, (0, 0, 0.72))
         for o in bpy.data.objects:
             o.hide_render = False
-    for i, part in enumerate(p for p in ('food', 'props') if p in bpy.data.collections):
+    if not only or 'crew' in only:
+        import math
+        for tag, turn, tilt in (('a', 0, 20), ('b', 150, 35)):
+            for o in bpy.data.objects:
+                o.hide_render = o.name.split('.')[-1] in ('KO', 'Open')
+                if o.name in ('Raccoon.Body', 'Cupid.Body'):
+                    o.rotation_euler.z = math.radians(turn)
+            look.sheet(os.path.join(d, f'crew_{tag}.png'), 2.4, 1.2, (1400, 700), tilt, (5.5, 0, 0.4))
+        for o in bpy.data.objects:
+            o.hide_render = False
+    for i, part in enumerate(p for p in ('food', 'props', 'party') if p in bpy.data.collections):
         w = __import__(part).GRID
         rows = w[2]
         look.sheet(os.path.join(d, f'{part}.png'), w[0] * w[1] + 0.1, rows * w[1] * 0.8, (1700, int(1700 * (rows * w[1] * 0.80 + 0.2) / (w[0] * w[1] + 0.1))), 48, ((w[0] - 1) * w[1] / 2, -4 * (i + 1) - (rows - 1) * w[1] / 2, 0.12), 0)

@@ -201,6 +201,7 @@ test('the paper always has a story, and the big ones come first', () => {
   assert.match(paper({ rude: 1 }, { why: 'radio' }).head, /radio/i);
   assert.match(paper({ gone: [3, 0, 0, 1], slow: 4 }).head, /officer/i);
   assert.match(paper({}).head, /normal/i);
+  for (const [t, word] of [[{ critic: 1 }, /five stars/i], [{ critic: -1 }, /shoes/i], [{ wolf: 1 }, /monster/i], [{ loot: 1 }, /raccoon/i], [{ washed: 2 }, /sea/i], [{ loved: 1 }, /proposes/i], [{ floated: 1 }, /gravity/i], [{ best: 9, gone: [1, 0, 0, 0] }, /complained/i]]) assert.match(paper(t).head, word);
   const { sim, p } = setup({ level: 3 });
   assert.equal(sim.snapshot().tally, null);
   knockOut(sim, p);

@@ -4,6 +4,7 @@
 //                      only goes CLANG, but something tossed at them stuns them for 2 s and interrupts the radio.
 import { COP, isEvidence } from './food.js';
 import { VISION_HALF_ANGLE, dist, lerpAngle, r2, r3 } from './util.js';
+import { running } from './twists.js';
 
 export const SIREN_TIME = 5;
 export const PATROL_TIME = 18;
@@ -61,6 +62,7 @@ export function updatePolice(sim, dt) {
   if (!o) { if ((raid.siren -= dt) <= 0) arrive(sim); return; }
 
   o.mv = false;
+  if (running(sim.twist) === 'disco') return; // even officers cannot help it
   if (o.stun > 0) {
     o.stun = Math.max(0, o.stun - dt);
     if (o.stun > 0) return;

@@ -2,10 +2,11 @@ import { Sim, DT, S, P, PART_NAMES, RECIPES, SPECIES, isPlate, partsOf, PLATE, K
 import { LEVELS, WORLDS, levelConfig } from '../shared/levels.js';
 import { View } from './view.js';
 import { LocalGame, OnlineGame, onlineAvailable } from './game.js';
-import { initInput, setTwoSeats, clearInput } from './input.js';
+import { initInput, setTwoSeats, clearInput, padNames, pollPads, rumble } from './input.js';
 import { initAudio, sfx, toggleMusic, audioMood } from './audio.js';
-import { bestOf, buy, earn, freeShop, furthest, gearInUse, isOpen, learn, learned, owns, record, savings, starsOf, toggleGear } from './progress.js';
+import { bestOf, buy, dared, earn, freeShop, furthest, gearInUse, isOpen, learn, learned, meetDare, owns, record, savings, starsOf, toggleGear } from './progress.js';
 import { GEAR } from '../shared/gear.js';
+import { DARE_PAY, dareState, daresOf, running, startTwist } from '../shared/twists.js';
 import { morningPaper } from './paper.js';
 import { NEWS } from './cards.js';
 import { wordmark } from './neon.js';
@@ -21,36 +22,51 @@ let overAt = 0, cardAt = 0;
 let keysOn = false;
 
 const k = (t) => `<kbd>${t}</kbd>`;
-const useKey = touch ? '<b>Use</b>' : k('E'), knifeKey = touch ? '<b>Knife</b>' : k('Space'), tossKey = touch ? '<b>Toss</b>' : k('Q');
+/** What the buttons for use, knife and toss are called for a seat at this screen. */
+const keysOf = (seat) => padNames(seat) || (touch ? ['Use', 'Knife', 'Toss'] : seat ? ['Enter', 'Right Shift', '/'] : ['E', 'Space', 'Q']);
+/** Texts below name the buttons as {use}, {knife} and {toss}. */
+const keyed = (text) => text.replace(/\{(use|knife|toss)\}/g, (_, n) => k(keysOf(0)[['use', 'knife', 'toss'].indexOf(n)]));
 const LESSONS = {
-  chop: `Get ready before you open. Take a vegetable with ${useKey}, put it on the board and stay there while you chop.`,
+  chop: `Get ready before you open. Take a vegetable with {use}, put it on the board and stay there while you chop.`,
   salad: `Put lettuce and tomato on the plating counter. Together they are a Garden Salad.`,
-  open: `Well prepared! Go to the sign at the front door and press ${useKey} to open.`,
-  serve: `Your first guest wants a Garden Salad. Take the plate and serve it with ${useKey}.`,
-  knife: `Some dishes need meat. Follow your guest into the restroom, <b>hold</b> ${knifeKey} until the knife is up, then let go.`,
-  grind: `Drag the body with ${useKey} and feed it to the processor. Out comes fresh meat.`,
-  clean: `Mop the goo with ${knifeKey} twice, then burn the hat in the incinerator with ${useKey}.`,
+  open: `Well prepared! Go to the sign at the front door and press {use} to open.`,
+  serve: `Your first guest wants a Garden Salad. Take the plate and serve it with {use}.`,
+  knife: `Some dishes need meat. Follow your guest into the restroom, <b>hold</b> {knife} until the knife is up, then let go.`,
+  grind: `Drag the body with {use} and feed it to the processor. Out comes fresh meat.`,
+  clean: `Mop the goo with {knife} twice, then burn the hat in the incinerator with {use}.`,
   burger: `Boar Burger: chop the meat, grill it, then stack bun, meat and lettuce on one plate. Serve it!`,
-  hide: `Knock your guest out, then drag the body into the restroom stall with ${useKey}. Somebody is coming!`,
-  fetch: `Nobody noticed. Take the body out with ${useKey} and feed it to the processor before it wakes up.`,
-  soda: `Take a can from the soda machine and serve it to your guest with ${useKey}. They will need the restroom at once.`,
+  hide: `Knock your guest out, then drag the body into the restroom stall with {use}. Somebody is coming!`,
+  fetch: `Nobody noticed. Take the body out with {use} and feed it to the processor before it wakes up.`,
+  soda: `Take a can from the soda machine and serve it to your guest with {use}. They will need the restroom at once.`,
   alley: `Your guest went out for a break. Knock them out there and hide the body in the dumpster.`,
-  radio: `Turn on the radio with ${useKey}. The boar at the table will head outside.`,
-  chute: `Knock your guest out and drop the body into the chute with ${useKey}. It lands beside the processor.`,
-  sign: `Press ${useKey} at the wet floor sign while your guest is on the way to the restroom. They turn back.`,
-  spit: `A spitter! Spit slows you down. Wipe it up with ${knifeKey}.`,
-  belt: `Knock your guest out, drag the body onto the belt and let go with ${useKey}. It rides to the kitchen.`,
+  radio: `Turn on the radio with {use}. The boar at the table will head outside.`,
+  chute: `Knock your guest out and drop the body into the chute with {use}. It lands beside the processor.`,
+  sign: `Press {use} at the wet floor sign while your guest is on the way to the restroom. They turn back.`,
+  spit: `A spitter! Spit slows you down. Wipe it up with {knife}.`,
+  belt: `Knock your guest out, drag the body onto the belt and let go with {use}. It rides to the kitchen.`,
 };
+const event = (id) => (s) => s.twist?.id === id;
 /** Shown once each, the first time the situation comes up. */
 const HINTS = [
-  ['Witness!', (s) => s.customers.some((c) => c.st === S.PANIC), `Stop them before the door. Throw anything with ${tossKey}, then use the knife.`],
+  ['Lights out', event('blackout'), 'Guests only see what is right in front of them. Even somebody at a table can be knocked out now.'],
+  ['Happy hour', event('happy'), 'Every dish pays half as much again, and more guests come in. Serve as fast as you can!'],
+  ['Disco!', event('disco'), 'Everybody dances and nobody looks, not even the police. Drag bodies wherever you like!'],
+  ['High tide', event('tide'), 'Goo and lost hats wash away by themselves. Do not leave food or bodies on the floor.'],
+  ['Cupid', event('cupid'), 'The guest in love pays double while the heart is up, but watches the closest chef. Keep the knife down.'],
+  ['Zero gravity', event('zero'), 'Bodies weigh nothing and throws go further. The best time to drag somebody across the room!'],
+  ['Food critic', (s) => s.customers.some((c) => c.vip && !c.served), 'The guest with the tall hat wants a Rainbow Salad, fast and correct. Keep everything clean around that table.'],
+  ['The Howler', (s) => s.customers.some((c) => c.wolf && !c.served), 'Give it any three finished plates. Every howl makes the other guests less patient.'],
+  ['Raccoon', (s) => !!s.raccoon, 'It takes whatever lies on the floor, hats and dinner alike. Press {knife} beside it and it drops its loot.'],
+  ['Teamwork', (s) => s.players.length === 2 && s.players.some((p) => p.drag) && s.players.some((p) => !p.drag && !p.held && !p.lift) && s.bodies.some((b) => b.by && !b.help && !b.cart), 'The other chef can take the other end with {use}. Together you drag as fast as you walk.'],
+  ['Witness!', (s) => s.customers.some((c) => c.st === S.PANIC), `Stop them before the door. Throw anything with {toss}, then use the knife.`],
   ['Burn that radio', (s) => s.beep > 0, 'It calls the whole station when the time runs out. Take it to the incinerator!'],
-  ['Helmet', (s) => s.cop?.helmet, `The knife only goes clang. Throw something with ${tossKey} to make them dizzy for two seconds.`],
+  ['Helmet', (s) => s.cop?.helmet, `The knife only goes clang. Throw something with {toss} to make them dizzy for two seconds.`],
   ['Police check', (s) => s.cop && !s.cop.helmet, `Get bodies, goo and evidence out of sight. A blow from behind makes the officer dizzy, once.`],
-  ['Waking up', (s) => s.hides.some((h) => h && h.max && h.left < 6) || s.bodies.some((b) => b.wake !== null && b.wake < 6), `Red stars: this body wakes up, even in your hands. ${knifeKey} beside it adds 15 seconds, once.`],
+  ['Waking up', (s) => s.hides.some((h) => h && h.max && h.left < 6) || s.bodies.some((b) => b.wake !== null && b.wake < 6), `Red stars: this body wakes up, even in your hands. {knife} beside it adds 15 seconds, once.`],
   ['Meat wanted', (s) => s.customers.some((c) => c.meat >= 0 && !c.served && c.st === S.SEATED && !stocked(s, c.meat)), 'Somebody ordered meat and the kitchen has none. The ticket shows which guest to follow when they leave the table alone.'],
   ['Wrong plate?', (s) => s.players.some((p) => p.held && isPlate(p.held[1]) && !s.customers.some((c) => !c.served && c.dish && (RECIPES[c.dish].parts & (p.held[1] - PLATE)) === p.held[1] - PLATE)) && s.stations.filter((q) => q.item && isPlate(q.item[1])).length > 0, 'You can throw a plate that nobody wants into the incinerator.'],
-  ['Room service', (s) => s.cart === 0 && s.players.some((p) => p.drag), `Bring the body to the cart in the restroom and press ${useKey}. Under the cloth you can walk past everybody. Keep away from the tables!`],
+  ['Room service', (s) => s.cart === 0 && s.players.some((p) => p.drag), `Bring the body to the cart in the restroom and press {use}. Under the cloth you can walk past everybody. Keep away from the tables!`],
+  ['Small talk', (s) => s.level > 1 && s.customers.some((c) => c.st === S.SEATED && !c.served && !c.talked) && s.bodies.length > 0, 'Press {use} beside a guest at a table. They look at you for five seconds, and away from everything else. Works once per guest.'],
   ['Missing date', (s) => s.customers.some((c) => c.st === S.SEARCHING), 'Somebody is looking for their date. Get bodies and goo out of their way.'],
 ];
 /** Is meat of this species anywhere in the kitchen, or lying around? */
@@ -66,11 +82,36 @@ let hint = null, hintUntil = 0;
 for (const el of document.querySelectorAll('.mark')) el.innerHTML = wordmark(['#ff5a48', '#ffc933', '#1fc7b8']);
 
 const say = (text) => { $('msg').textContent = text; };
-const playing = () => !!game && $('menu').hidden && $('pick').hidden && $('over').hidden && $('card').hidden;
+const SCREENS = ['shop', 'pause', 'card', 'over', 'pick', 'menu']; // the first one that is open lies on top
+const onTop = () => SCREENS.find((id) => !$(id).hidden);
+const playing = () => !!game && !onTop();
+const RUMBLE = { bonk: [0.9, 140], clang: [0.6, 90], shove: [0.7, 160], thud: [0.3, 70], busted: [0.8, 400] };
+const calm = matchMedia('(prefers-reduced-motion:reduce)');
 function onEvent(e) {
-  if (e.t === 's') sfx(e.n);
+  if (e.t === 's') { sfx(e.n); if (RUMBLE[e.n] && !calm.matches) rumble(...RUMBLE[e.n]); }
   else if (e.t === 'l') { learn(e.id); pulse($('tut'), 'done'); }
   else view.event(e);
+}
+
+// ------------------------------------------------------------------ dares
+const MARKS = { 1: 'M5 13l5 5 9-11', '-1': 'M7 7l10 10M17 7L7 17', 0: '' };
+const badge = (state, key) => `<i class="${{ 1: 'did', '-1': 'missed', 0: '' }[state]}${key === 'duck' ? ' duck' : ''}"><svg viewBox="0 0 24 24"><path d="${MARKS[state]}"/></svg></i>`;
+/** The dares of a level as a list. `state` says how each one stands, `note` what is written behind it. */
+const daresHtml = (n, state, note) => daresOf(levelConfig(n)).map((d, i) => { const st = state(d, i); return `<li class="${st < 0 ? 'missed' : ''}">${badge(st, d.key)}<span>${d.text}</span><b>${note(d, i, st)}</b></li>`; }).join('');
+let standing = [];
+/** Mark the dares on the panel, and cheer once when one is met. */
+function daresNow(s) {
+  const list = daresOf(levelConfig(s.level)), now = s.dares.map((v, i) => dareState(list[i], v, false)), key = `${s.level} ${now}`;
+  if (cache.dares === key) return;
+  cache.dares = key;
+  $('dares').innerHTML = now.map((st, i) => badge(st, list[i].key)).join('');
+  if (s.state === 'active') now.forEach((st, i) => {
+    if (st !== 1 || standing[i] || dared(s.level, list[i].key)) return;
+    sfx('dare');
+    hint = ['Dare done!', null, `${list[i].text}. It pays $${DARE_PAY} if you finish the shift.`];
+    hintUntil = s.time - 5;
+  });
+  standing = now.map((st) => st === 1);
 }
 
 // ------------------------------------------------------------------ choosing a level
@@ -91,8 +132,8 @@ function pickLevel(then) {
       const n = i + 1, open = isOpen(n), b = document.createElement('button');
       b.className = `tile${n === last && !starsOf(n) ? ' new' : ''}`;
       b.disabled = !open;
-      b.innerHTML = `<b>${open ? n : '<svg viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0 1 10 0v3"/><rect x="4.500" y="11" width="15" height="10" rx="3"/></svg>'}</b><em>${l.name}</em>${stars(starsOf(n))}`;
-      b.setAttribute('aria-label', `Level ${n}, ${l.name}. ${open ? `${starsOf(n)} of 3 stars` : 'Locked'}`);
+      b.innerHTML = `<b>${open ? n : '<svg viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0 1 10 0v3"/><rect x="4.500" y="11" width="15" height="10" rx="3"/></svg>'}</b><em>${l.name}</em>${stars(starsOf(n))}<span class="badges">${daresOf(l).map((d) => badge(dared(n, d.key) ? 1 : 0, d.key)).join('')}</span>`;
+      b.setAttribute('aria-label', `Level ${n}, ${l.name}. ${open ? `${starsOf(n)} of 3 stars, ${daresOf(l).filter((d) => dared(n, d.key)).length} of 3 dares` : 'Locked'}`);
       if (bestOf(n)) b.title = `Best: $${bestOf(n)}`;
       b.onclick = () => { $('pick').hidden = true; onPick(n); };
       box.lastElementChild.append(b);
@@ -155,6 +196,8 @@ function openCard(s) {
   }));
   $('cardMenu').innerHTML = cfg.menu.map((id) => `<div>${recipeHtml(id)}</div>`).join('');
   $('cardGoals').innerHTML = cfg.stars.map((v, i) => `<span>${stars(i + 1)}<b>$${v}</b></span>`).join('');
+  $('cardDares').innerHTML = daresHtml(s.level, (d) => (dared(s.level, d.key) ? 1 : 0), (d) => (dared(s.level, d.key) ? 'Done' : `$${DARE_PAY}`));
+  standing = [];
   $('card').hidden = false;
   clearInput();
   $('open').focus({ focusVisible: false });
@@ -167,16 +210,41 @@ function enterGame(twoSeats) {
   $('menu').hidden = $('pick').hidden = true;
   $('touch').hidden = !touch;
   document.activeElement?.blur();
-  const row = (list) => `<div>${list.map(([key, what]) => `<span>${k(key)} ${what}</span>`).join('')}</div>`;
-  $('keys').innerHTML = twoSeats
-    ? row([['WASD', 'Player 1'], ['E', 'use'], ['Space', 'hold: knife, tap: mop'], ['Q', 'toss']]) + row([['Arrows', 'Player 2'], ['Enter', 'use'], ['Right Shift', 'hold: knife, tap: mop'], ['/', 'toss']])
-    : row([['WASD', 'move'], ['E', 'use'], ['Space', 'hold: knife, tap: mop'], ['Q', 'toss'], ['M', 'music'], ['H', 'show keys']]);
-  view.keyNames = touch ? [['Use', 'Knife', 'Toss'], ['Use', 'Knife', 'Toss']] : [['E', 'Space', 'Q'], twoSeats ? ['Enter', 'Right Shift', '/'] : ['E', 'Space', 'Q']];
+  showKeys();
   keysOn = false;
   hint = null;
   lastCash = 0;
   openedAt = null;
 }
+
+/** The key line and the prompts in the world follow the device that each seat used last. */
+function showKeys() {
+  if (!view) return;
+  const two = game?.seats === 2, row = (seat, who, more = []) => {
+    const [use, knife, toss] = keysOf(seat), move = padNames(seat) ? 'Stick' : seat ? 'Arrows' : 'WASD';
+    return `<div>${[[move, who], [use, 'use'], [knife, 'hold: knife, tap: mop'], [toss, 'toss'], ...more].map(([key, what]) => `<span>${k(key)} ${what}</span>`).join('')}</div>`;
+  };
+  $('keys').innerHTML = two ? row(0, 'Player 1') + row(1, 'Player 2') : row(0, 'move', padNames(0) ? [['Start', 'pause']] : [['Esc', 'pause'], ['H', 'help']]);
+  view.keyNames = [keysOf(0), keysOf(two ? 1 : 0)];
+  cache.tut = null;
+}
+
+// ---- pause. An online shift goes on behind the panel, the other chef is still cooking.
+function openPause() {
+  if (!playing()) return;
+  const s = game.last, online = game instanceof OnlineGame;
+  if (!s) return;
+  $('pauseTitle').textContent = online ? `Room ${game.code}` : 'Paused';
+  $('pauseNote').textContent = online ? 'The shift goes on while this is open!' : `Level ${s.level}: ${levelConfig(s.level).name}`;
+  $('pauseDares').innerHTML = daresHtml(s.level, (d, i) => dareState(d, s.dares[i], false), (d) => (dared(s.level, d.key) ? 'Paid' : `$${DARE_PAY}`));
+  $('again').hidden = online;
+  $('leave').textContent = online ? 'Leave room' : 'Levels';
+  $('pause').hidden = false;
+  clearInput();
+  if (!online) audioMood(0, false);
+  $('resume').focus({ focusVisible: false });
+}
+function closePause() { $('pause').hidden = true; document.activeElement?.blur(); clearInput(); }
 
 function toMenu(msg = '') {
   game?.stop();
@@ -187,7 +255,7 @@ function toMenu(msg = '') {
   tickets.clear();
   clearInput();
   $('menu').hidden = $('main').hidden = false;
-  for (const id of ['pick', 'card', 'lobby', 'hud', 'over', 'shop', 'touch']) $(id).hidden = true;
+  for (const id of ['pick', 'card', 'lobby', 'hud', 'over', 'shop', 'pause', 'touch']) $(id).hidden = true;
   busy(false);
   say(msg);
 }
@@ -242,7 +310,12 @@ $('joinForm').onsubmit = (e) => {
   goOnline({ t: 'join', code, gear: gearInUse() });
 };
 $('start').onclick = () => game.start();
-$('back').onclick = $('leave').onclick = $('pickBack').onclick = () => toMenu();
+$('back').onclick = $('pickBack').onclick = () => toMenu();
+$('stop').onclick = openPause;
+$('resume').onclick = closePause;
+$('again').onclick = () => { const { seats, last } = game; $('pause').hidden = true; startLocal(seats, last.level); };
+$('leave').onclick = () => (game instanceof OnlineGame ? toMenu() : toLevels());
+document.addEventListener('visibilitychange', () => { if (document.hidden && game instanceof LocalGame) openPause(); });
 $('copy').onclick = async () => {
   const link = `${location.origin}${location.pathname}?room=${game.code}`;
   const local = ['localhost', '127.0.0.1'].includes(location.hostname);
@@ -273,20 +346,52 @@ $('levels').onclick = toLevels;
 $('pickShop').onclick = $('overShop').onclick = () => { initAudio(); openShop(); };
 $('shopBack').onclick = closeShop;
 
+/** Step to the closest button in a direction, on whatever screen is open. */
+function moveFocus(dx, dy) {
+  const box = $(onTop() || 'hud'), list = [...box.querySelectorAll('button:not(:disabled),input[type=checkbox]')].filter((b) => b.offsetParent), from = document.activeElement;
+  document.body.classList.add('nav');
+  if (!list.length) return;
+  if (!list.includes(from)) return (list.find((b) => b.classList.contains('go')) || list[0]).focus();
+  const box4 = (el) => { const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width / 2, h: r.height / 2 }; }, a = box4(from);
+  let best = null, bd = Infinity;
+  for (const el of list) {
+    const b = box4(el), along = (b.x - a.x) * dx + (b.y - a.y) * dy, off = Math.abs(dx ? b.y - a.y : b.x - a.x), gap = Math.max(0, off - (dx ? a.h + b.h : a.w + b.w)); // gap: how far it lies beside the way
+    const d = along + 2.5 * gap + 0.3 * off;
+    if (along > 4 && gap <= (dx ? 0 : along * 1.2) && d < bd) { bd = d; best = el; }
+  }
+  best?.focus();
+  best?.scrollIntoView({ block: 'nearest' });
+}
+addEventListener('pointerdown', () => document.body.classList.remove('nav'));
+const goBack = () => ({ shop: closeShop, pause: closePause, pick: () => toMenu() })[onTop()]?.();
+const STEP = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+
 initInput(playing, (e) => {
   if (e.code === 'KeyM') $('music').onclick();
   if (e.code === 'KeyH') keysOn = !keysOn;
-  const enter = e.code === 'Enter' || e.code === 'NumpadEnter', button = e.target.tagName === 'BUTTON';
-  if (!$('shop').hidden) { if (e.code === 'Escape') closeShop(); return; }
-  if (!$('card').hidden && (enter || e.code === 'KeyE' || e.code === 'Space')) { e.preventDefault(); begin(); }
-  if (!$('over').hidden && enter && !button) mainAction();
-  if (!$('pick').hidden) {
-    if (e.code === 'Escape') toMenu();
-    const tiles = [...$('worlds').querySelectorAll('.tile:not(:disabled)')], i = tiles.indexOf(document.activeElement);
-    const go = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 5, ArrowUp: -5 }[e.code];
-    if (go && tiles.length) { e.preventDefault(); tiles[Math.min(Math.max(i + go, 0), tiles.length - 1)].focus(); }
+  if (playing()) { if (e.code === 'Escape' || e.code === 'KeyP') openPause(); return; }
+  const enter = e.code === 'Enter' || e.code === 'NumpadEnter', button = e.target.tagName === 'BUTTON', top = onTop();
+  if (e.code === 'Escape') goBack();
+  else if (e.code.startsWith('Arrow')) { e.preventDefault(); moveFocus(...STEP[e.code.slice(5).toLowerCase()]); }
+  else if (top === 'card' && (enter || e.code === 'KeyE' || e.code === 'Space')) { e.preventDefault(); begin(); }
+  else if (top === 'over' && enter && !button) mainAction();
+}, showKeys);
+
+/** Gamepad buttons outside of a shift, see input.js. */
+function onPad(what) {
+  if (what === 'help') keysOn = !keysOn;
+  else if (what === 'start' && playing()) openPause();
+  else if (what === 'back') goBack();
+  else if (STEP[what]) moveFocus(...STEP[what]);
+  else if (what === 'ok' || what === 'start') {
+    const top = onTop(), el = document.activeElement;
+    initAudio();
+    if (what === 'start' && top === 'pause') closePause();
+    else if (top === 'card') begin();
+    else if (top && $(top).contains(el) && el !== document.body) el.click();
+    else if (top === 'over') { if (performance.now() - overAt > 600) mainAction(); } else moveFocus(0, 0);
   }
-});
+}
 
 // ------------------------------------------------------------------ HUD
 const cache = {};
@@ -308,20 +413,23 @@ let lastCash = 0, openedAt = null; // clock when the doors opened
 
 /** Order tickets are kept between frames so each one drops in only once. Before opening, tonight's menu hangs there. */
 const tickets = new Map();
+const wolfHtml = (c) => `${view.pictures.img('howler')}<p>Any plate</p><b title="Table">${c.table + 1}</b><strong></strong>`;
 function orders(s) {
   const list = s.state === 'prep' ? view.cfg.menu.map((dish) => ({ id: `m${s.level}:${dish}`, dish }))
-    : s.customers.filter((c) => !c.served && c.table >= 0 && c.st !== S.LEAVING && c.st !== S.PANIC);
+    : s.customers.filter((c) => !c.served && c.table >= 0 && c.st !== S.LEAVING && c.st !== S.PANIC).map((c) => (c.wolf ? { ...c, id: `${c.id}w` } : c));
   for (const [id, el] of tickets) if (!list.some((c) => c.id === id)) { el.remove(); tickets.delete(id); }
   for (const c of list) {
     let el = tickets.get(c.id);
     if (!el) {
       el = document.createElement('div');
-      el.className = `order panel${c.max ? '' : ' recipe'}`;
-      el.innerHTML = `${c.max ? '<div class="time"><i></i></div>' : ''}${recipeHtml(c.dish)}${c.max ? `<b title="Table">${c.table + 1}</b>` : ''}`;
+      el.className = `order panel${c.max ? '' : ' recipe'}${c.wolf ? ' wolf' : ''}${c.vip ? ' vip' : ''}`;
+      el.innerHTML = c.wolf ? wolfHtml(c) : `${c.max ? '<div class="time"><i></i></div>' : ''}${recipeHtml(c.dish)}${c.max ? `<b title="Table">${c.table + 1}</b>` : ''}`;
       if (c.max && c.meat >= 0) el.title = `Needs meat: ${SPECIES[c.meat].name}`;
       $('orders').append(el);
       tickets.set(c.id, el);
     }
+    if (c.wolf) { if (el.more !== c.more) el.querySelector('strong').textContent = `x${el.more = c.more}`; continue; }
+    if (el.love !== c.love > 0) el.classList.toggle('love', el.love = c.love > 0);
     if (!c.max || el.left === c.left) continue;
     el.left = c.left;
     const share = c.left / c.max;
@@ -334,6 +442,7 @@ function orders(s) {
 function results(s) {
   const busted = s.state === 'busted', cfg = levelConfig(s.level), goal = cfg.stars.find((v) => s.cash < v), last = s.level === LEVELS.length, online = game instanceof OnlineGame, bust = BUST[s.why] || BUST.suspicion;
   const news = s.won && !last && !isOpen(s.level + 1), best = record(s.level, s.stars, s.cash);
+  const paid = daresOf(cfg).map((d, i) => (!busted && dareState(d, s.dares[i], true, s.won) === 1 ? meetDare(s.level, d.key) : 0));
   if (!busted) earn(s.cash);
   shopButtons();
   overAt = performance.now();
@@ -351,13 +460,30 @@ function results(s) {
     if (i < s.stars) { el.className = 'got'; el.style.animationDelay = `${0.25 + i * 0.28}s`; }
     return el;
   }));
-  $('overStats').replaceChildren(stat('Meals served', s.served), stat('Guests knocked out', s.bonks), stat('Evidence burned', s.burned), stat(best ? 'Total, new best!' : 'Total', `$${s.cash}`));
+  $('overStats').replaceChildren(stat('Meals served', s.served), stat('Guests knocked out', s.bonks), stat('Best streak', s.tally.best), stat(best ? 'Total, new best!' : 'Total', `$${s.cash}`));
   $('overNote').textContent = busted ? bust[1] : !s.won ? `You needed $${cfg.stars[0]}. Serve faster for a bigger tip, and never let an order run out.` : news ? `Level ${s.level + 1} is open: ${levelConfig(s.level + 1).name}.` : goal ? `$${goal - s.cash} more earns the next star.` : 'A perfect shift. Nobody suspects a thing.';
+  $('overDares').innerHTML = daresHtml(s.level, (d, i) => (busted ? -1 : dareState(d, s.dares[i], true, s.won)), (d, i) => (paid[i] ? `+$${paid[i]}` : dared(s.level, d.key) ? 'Paid' : ''));
   mainAction = !s.won ? () => next(true) : last && !online ? toLevels : () => next(false);
   $('next').textContent = !s.won ? 'Try again' : last ? (online ? 'Play again' : 'Back to the levels') : 'Next level';
   $('retry').hidden = !s.won;
   $('levels').hidden = online || (s.won && last);
   clearInput();
+}
+
+/** What the banner says while a surprise is announced, while it goes on, and what to make of it. */
+const EVENTS = {
+  blackout: ['Lights flickering', 'Blackout!', 'Nobody sees far'], happy: ['Happy hour soon', 'Happy hour!', 'Dishes pay x1.5'], disco: ['Jukebox warming up', 'Disco fever!', 'Nobody is looking'],
+  tide: ['The sea is rising', 'High tide!', 'Pick up your food'], cupid: ['Cupid takes aim', 'In love!', 'Serve them for double pay'], zero: ['Gravity is failing', 'Zero gravity!', 'Bodies weigh nothing'],
+  howler: ['Somebody feels odd', '', ''],
+};
+function banner(s) {
+  const tw = s.state === 'active' && s.twist, [warn, name, text] = EVENTS[tw?.id] || [], on = !!tw && tw.soon <= 0;
+  $('event').hidden = !tw;
+  if (!tw) return;
+  put('eventName', on ? name : warn);
+  put('eventText', on ? text : 'Get ready...');
+  if (cache.banner !== name + on) { cache.banner = name + on; $('event').className = tw.id; pulse($('event'), on ? 'on' : 'soon'); }
+  $('eventLeft').style.width = `${(on ? tw.left / (tw.max || 1) : 1 - tw.soon / 4) * 100}%`;
 }
 
 function hud(s) {
@@ -370,6 +496,15 @@ function hud(s) {
   put('night', prep ? 'Opens in' : `Level ${s.level}`);
   put('clock', `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`);
   $('clock').classList.toggle('late', !prep && sec <= 20);
+  banner(s);
+  daresNow(s);
+  if (cache.streak !== s.streak) {
+    $('streak').hidden = s.streak < 2;
+    $('streak').textContent = `x${s.streak}`;
+    $('streak').classList.toggle('hot', s.streak >= 3);
+    if (s.streak > (cache.streak || 0)) pulse($('streak'), 'up');
+    cache.streak = s.streak;
+  }
   const alarm = s.state !== 'active' ? '' : s.beep > 0 ? `Burn the police radio! ${Math.ceil(s.beep)}` : s.siren > 0 ? `Police arrive in ${Math.ceil(s.siren)}` : s.cop?.call > 0 && !s.cop.stun ? 'They are calling it in!' : '';
   put('alarm', alarm);
   $('alarm').hidden = !alarm;
@@ -390,7 +525,7 @@ function hud(s) {
   $('fill').style.background = s.susp >= 65 ? '#ff4a3d' : s.susp >= 30 ? '#ffb31f' : '#3dc25e';
   $('floor').style.width = `${s.floor}%`;
   $('police').className = s.susp >= 65 || s.siren > 0 || s.beep > 0 || s.cop ? 'hot' : s.susp >= 30 ? 'warm' : '';
-  audioMood(s.state === 'active' ? s.susp : 0, s.stations.some((q, i) => q.item && view.map.stations[i]?.kind === 'grill'));
+  audioMood(s.state === 'active' ? s.susp : 0, s.stations.some((q, i) => q.item && view.map.stations[i]?.kind === 'grill'), s.state === 'active' ? running(s.twist) : '');
   if (hint && s.time < hintUntil) hint = null;
   if (!s.lesson && !hint && s.state === 'active' && since > 3) {
     hint = HINTS.find((h) => !seen.has(h) && h[1](s)) || null;
@@ -401,7 +536,7 @@ function hud(s) {
     cache.tut = tip;
     $('tut').hidden = !tip;
     $('tutStep').textContent = !s.lesson ? tip : s.steps > 1 ? `Lesson ${s.step} of ${s.steps}` : 'Try it';
-    $('tutText').innerHTML = s.lesson ? LESSONS[s.lesson] : prep ? 'Chop vegetables and build plates now. Open the sign at the door when you are ready, spare seconds are added to the shift.' : hint ? hint[2] : '';
+    $('tutText').innerHTML = s.lesson ? keyed(LESSONS[s.lesson]) : prep ? 'Chop vegetables and build plates now. Open the sign at the door when you are ready, spare seconds are added to the shift.' : hint ? keyed(hint[2]) : '';
     $('skip').hidden = !s.lesson;
   }
   $('keys').classList.toggle('off', !keysOn && !s.lesson && since > 12);
@@ -410,6 +545,7 @@ function hud(s) {
   const over = s.state === 'win' || s.state === 'busted';
   if (over && $('over').hidden) results(s);
   if (!over && !$('over').hidden) closeShop(); // the other chef went on
+  if (over) $('pause').hidden = true;
   $('over').hidden = !over;
 }
 
@@ -457,12 +593,13 @@ async function boot() {
     const dt = Math.min(Math.max((now - last) / 1000, 0), 0.25);
     last = now;
     // Hit-stop: hold a local game for a few frames on a bonk. Online the server keeps time.
-    const held = view.freeze > 0 && game instanceof LocalGame;
+    pollPads(playing, onPad);
+    const held = game instanceof LocalGame && (view.freeze > 0 || !$('pause').hidden);
     const f = game && $('menu').hidden ? game.frame(held ? 0 : dt) : null;
     if (!f) { const s = attract(dt); return view.render(s, s, 1, dt, null, true); }
     view.render(f.a, f.b, f.t, dt, f.own);
     hud(game.last);
   });
-  if (params.has('debug')) window.bh = { get game() { return game; }, view, get pictures() { return view.pictures; } };
+  if (params.has('debug')) window.bh = { get game() { return game; }, view, startTwist, get pictures() { return view.pictures; } };
 }
 boot();
