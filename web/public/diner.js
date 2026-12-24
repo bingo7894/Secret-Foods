@@ -10,7 +10,7 @@ import { castleSet, hookPost, oldWell, sink } from './castle.js';
 import { GEAR } from '../shared/gear.js';
 
 /** Models that are built here instead of in Blender. */
-const BUILT_HERE = { hook_post: hookPost, old_well: oldWell };
+const BUILT_HERE = { hook_post: () => hookPost(1), hook_post2: () => hookPost(-1), old_well: oldWell };
 
 const THEME = {
   road: {
@@ -816,7 +816,9 @@ export class Diner {
     const grills = map.stations.filter((s) => s.kind === 'grill'), gx = grills.reduce((a, g) => a + g.x, 0) / grills.length, gz = grills[0].z;
     this.fire.position.set(gx, 1.3, gz + 0.55);
     this.lamp.intensity = map.lamp ? 5 : 0; // stays in the scene: the number of lights must not change
+    this.lamp.color.set(map.pit ? '#ff2a1c' : '#ffc36b');
     if (map.lamp) this.lamp.position.set(map.lamp.x - 0.55, 2.1, map.lamp.z);
+    if (map.pit) this.lamp.position.set(4.5, 1.5, 3.3); // only burns while somebody is busy at a hook, see update()
 
     const pool = (r, rad, c) => ({ x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2, r: rad, c }), { restroom, kitchen, prep } = map.rooms, { x: mx, z: mz, side } = map.mat;
     const L = [
@@ -829,8 +831,9 @@ export class Diner {
     if (map.lamp) L.push({ x: map.lamp.x - 0.65, z: map.lamp.z, r: 2.1, c: [0.55, 0.36, 0.08] });
     if (map.pit) { // dim down there, but for the lanterns
       const { cellar: r } = map.rooms, x = (r.x0 + r.x1) / 2;
-      L.push({ x, z: 0.8, r: 2.6, c: [-0.2, -0.2, -0.1] }, { x, z: 3.6, r: 2.8, c: [-0.2, -0.2, -0.1] });
-      for (const [a, b, k] of [[5.7, 1.35, 1.9], [5.7, 4.0, 1.9], [2.8, 3.3, 1.8], [4.5, 2.6, 1.7]]) L.push({ x: a, z: b, r: k, c: [0.42, 0.27, 0.08], open: 1 });
+      L.push({ x, z: 0.8, r: 2.6, c: [-0.3, -0.34, -0.24] }, { x, z: 3.6, r: 3, c: [-0.32, -0.4, -0.3] });
+      for (const [a, b, k] of [[5.7, 1.35, 1.6], [5.7, 4.0, 1.6], [2.8, 3.3, 1.5]]) L.push({ x: a, z: b, r: k, c: [0.42, 0.22, 0.06], open: 1 });
+      for (const s of map.stations) if (s.kind === 'hook') L.push({ x: s.x, z: s.z + 0.7, r: 1.7, c: [0.34, 0.02, 0.03], open: 1 }); // a red shine that nobody can explain
     }
     if (map.theme === 'road' && map.lamp) L.push({ x: 5.9, z: 2.6, r: 1.5, c: [0.25, 0.14, 0.06] });
     this.floorLight = bakeFloorLight(rect, [...map.walls, ...map.props], L, (...a) => map.clearFraction(...a), t.base, map.pit && [...this.around([rect.x, rect.x + rect.w, rect.z, rect.z + rect.d]), [map.rooms.cellar.x0, map.rim.x1, map.rooms.cellar.z0, map.rim.z1, -map.pit.deep]]);
@@ -847,8 +850,8 @@ export class Diner {
   /** Moment and place at which the big sign comes down. */
   get slam() { return { at: SIGN_AT + FALL_TIME, x: this.signX, z: this.map.rim.z1 + 1.1 }; }
 
-  /** busy: the processor runs. turbo: it is overclocked. chute: seconds until something drops out, `well`: it went that way. open: which side the door sign shows. */
-  update(t, dt, { busy, turbo, chute, well, motion, open, siren }) {
+  /** busy: the processor runs. turbo: it is overclocked. chute: seconds until something drops out, `well`: it went that way. open: which side the door sign shows. gutting: somebody works at a hook. */
+  update(t, dt, { busy, turbo, chute, well, motion, open, siren, gutting }) {
     // The word HIDE cannot help itself.
     const k = t % 9, off = motion && ((k > 6.2 && k < 6.28) || (k > 6.4 && k < 6.5) || (k > 6.62 && k < 7.5));
     this.neon[2].userData.mat.color.copy(this.neon[2].userData.base).multiplyScalar(off ? 0.05 : 1);
@@ -860,6 +863,11 @@ export class Diner {
     }
     if (this.map.stands) return;
     this.fire.intensity = 2.2 + (motion ? Math.sin(t * 13) * 0.6 + Math.sin(t * 29) * 0.4 : 0);
+    if (this.map.pit) { // the light down there turns red, and does not hold still
+      this.dread = (this.dread ?? 0) + ((gutting ? 1 : 0) - (this.dread ?? 0)) * Math.min(1, dt * 7);
+      const v = Math.sin(t * 23) * Math.sin(t * 7.3);
+      this.lamp.intensity = this.dread * 16 * (!motion ? 1 : v > 0.55 ? 0.3 : 0.85 + 0.15 * v);
+    }
     this.flip = (this.flip ?? 0) + ((open ? Math.PI : 0) - (this.flip ?? 0)) * (motion ? 1 - Math.exp(-dt * 7) : 1);
     this.board.rotation.x = this.flip + (motion ? Math.sin(t * 1.7) * 0.05 : 0);
     if (siren || this.siren) { // blue and red light sweeps over the diner

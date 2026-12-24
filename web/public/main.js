@@ -54,7 +54,7 @@ const LESSONS = {
   sign: `Press {use} at the wet floor sign while your guest is on the way to the restroom. They turn back.`,
   spit: `A spitter! Spit slows you down. Wipe it up with {knife}.`,
   hang: `Knock your guest out and drop them into the chute. It leads to a <b>secret cellar</b>: go down the stairs, drag them to the hook and press {use}.`,
-  unzip: `Nobody ever gets off a hook. Press {use} with empty hands and stay there: the pointed knife opens the zip. Out come sausages for a Boar Hot Dog!`,
+  unzip: `Nobody ever gets off a hook. Press {use} with empty hands and stay there: cut them open, then pull out everything. It makes a fine <b>Boar Hot Dog</b>!`,
   belt: `Knock your guest out, drag the body onto the belt and let go with {use}. It rides to the kitchen.`,
 };
 const event = (id) => (s) => s.twist?.id === id;
@@ -90,8 +90,8 @@ const HINTS = [
   ['Wrong plate?', (s) => s.players.some((p) => p.held && isPlate(p.held[1]) && !s.customers.some((c) => !c.served && c.dish && (RECIPES[c.dish].parts & (p.held[1] - PLATE)) === p.held[1] - PLATE)) && s.stations.filter((q) => q.item && isPlate(q.item[1])).length > 0, 'You can throw a plate that nobody wants into the incinerator.'],
   ['Room service', (s) => s.cart === 0 && s.players.some((p) => p.drag), `Bring the body to the cart in the restroom and press {use}. Under the cloth you can walk past everybody. Keep away from the tables!`],
   ['Small talk', (s) => s.level > 1 && s.customers.some((c) => c.st === S.SEATED && !c.served && !c.talked) && s.bodies.length > 0, 'Press {use} beside a guest at a table. They look at you for five seconds, and away from everything else. Works once per guest.'],
-  ['Filling wanted', (s) => s.customers.some((c) => !c.served && c.st === S.SEATED && RECIPES[c.dish]?.fill && s.bodies.some((b) => b.sp === c.meat && !b.flat)), 'Somebody ordered a dish made of filling. Hang that guest up and open the zip first. What is left can still be ground into meat.'],
-  ['Flat as a pancake', (s) => s.stations.some((q) => q.body?.flat && !q.item), 'Take the empty guest off the hook with {use}. They weigh nothing now, never wake up, and the processor still makes meat of them.'],
+  ['Filling wanted', (s) => s.customers.some((c) => !c.served && c.st === S.SEATED && RECIPES[c.dish]?.fill && s.bodies.some((b) => b.sp === c.meat && !b.flat)), 'Somebody ordered a dish made of filling. Hang that guest up and cut them open first. What is left can still be ground into meat.'],
+  ['Only the skin is left', (s) => s.stations.some((q) => q.body?.flat && !q.item), 'Take it off the hook with {use}. It weighs nothing, it never wakes up, and the processor still makes meat of it.'],
   ['Missing date', (s) => s.customers.some((c) => c.st === S.SEARCHING), 'Somebody is looking for their date. Get bodies and goo out of their way.'],
 ];
 /** Is meat of this species anywhere in the kitchen, or lying around? */

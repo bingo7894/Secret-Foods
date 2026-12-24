@@ -56,12 +56,13 @@ export class Puppet {
     this.want = new Float32Array(this.bones.length * N);
     this.now = new Float32Array(this.bones.length * N);
     this.seed = Math.random() * 10;
+    this.extra = []; // geometries that nobody else uses, see butcher.js
     this.rest();
     this.now.set(this.want);
     this.settle(1);
   }
   get flash() { return this.mesh.material.userData.u.uFlash.value; }
-  dispose() { this.skeleton.dispose(); this.mesh.material.dispose(); }
+  dispose() { this.skeleton.dispose(); this.mesh.material.dispose(); for (const g of this.extra) g.dispose(); }
 
   /** Start a pose from the rest position. The calls below add to it. */
   rest() {
@@ -131,7 +132,8 @@ export class Puppet {
 
 // ------------------------------------------------------------------ chefs
 /**
- * o: phase, go (0..1 walking), T (seconds), held (has something in hand), drag, push (the cart), charge 0..1, work (at the board), zip (at a hook),
+ * o: phase, go (0..1 walking), T (seconds), held (has something in hand), drag, push (the cart), charge 0..1, work (at the board),
+ * hook: { cut 0..1, pull 0..1, turn (which pull it is), beat 0..1 (how far that one is) } while they gut somebody, see butcher.js,
  * act: { k: 'strike' | 'mop' | 'toss' | 'catch' | 'snooze' | 'clang' | 'serve', t: seconds since }, down 0..1, happy, sad,
  * aim 0..1 (about to throw), daze (seconds left with stars around the head)
  */
@@ -239,17 +241,31 @@ export function poseChef(p, o) {
     p.brows(c);
     p.squash = full ? 0.03 + shake * 0.4 : 0.05 * c;
     rate = 30;
-  } else if (o.zip) { // the pointed knife goes down the front of a guest, slowly, the tongue between the teeth
-    const w = (T * 0.75) % 1;
+  } else if (o.hook) { // stands beside somebody on a hook: the pointed knife goes in at the chest and all the way down, then out it comes, hand over hand
+    const { cut, pull, turn, beat } = o.hook;
     p.show('Knife', 0);
     p.show('Sheath');
-    p.turn('ArmR', -1.95 + w * 0.75 + Math.sin(T * 30) * 0.03, 0, 0.18);
-    p.turn('ArmL', -1.35, 0, -0.35);
-    p.turn('Body', 0.08 + w * 0.12);
-    p.turn('Head', 0.02 + w * 0.2, 0, Math.sin(T * 3) * 0.06);
-    p.brows(0.4);
-    p.show('Open', 0.5);
-    rate = 24;
+    p.brows(1);
+    if (pull <= 0) {
+      const saw = Math.sin(T * 40) * 0.09;
+      p.turn('ArmR', lerp(-2.25, -1.05, cut) + saw, 0, 0.55);
+      p.turn('ArmL', -1.55, 0, -0.35);
+      p.turn('Body', 0.1 + cut * 0.2, 0.12);
+      p.turn('Head', 0.05 + cut * 0.16, -0.1, saw * 0.4);
+      p.show('Open', 0.55);
+      rate = 34;
+    } else {
+      const k = ease(clamp(beat * 1.5)), hands = turn % 2 ? ['ArmL', 'ArmR', -1] : ['ArmR', 'ArmL', 1], [a, b, s] = hands;
+      p.turn(a, lerp(-1.75, -0.75, k), 0, s * 0.75); // this one pulls
+      p.turn(b, lerp(-0.75, -1.75, k) - Math.sin(k * Math.PI) * 0.5, 0, s * -0.75); // that one reaches for the next piece
+      p.turn('Body', lerp(0.2, -0.16, k), s * lerp(-0.3, 0.3, k));
+      p.turn('Head', lerp(0.05, 0.16, k), -s * lerp(-0.3, 0.3, k) * 0.8, Math.sin(T * 21) * 0.04);
+      p.turn('LegL', -0.3);
+      p.turn('LegR', 0.35);
+      p.show('Open', 0.7 + 0.5 * k); // enjoys this far too much
+      p.squash = Math.sin(k * Math.PI) * 0.05;
+      rate = 46;
+    }
   } else if (o.work) { // chopping, one stroke per beat of the sound
     const w = Math.abs(Math.sin(T * 14.28));
     p.turn('ArmR', -0.95 - w * 0.95, 0, 0.12);
@@ -464,10 +480,11 @@ function sit(p, sp) {
   p.move('Body', 0, -0.05, 0);
 }
 
-/** Lying on the back, out cold. `kick` makes the last seconds before waking visible. */
-export function poseOut(p, { T, dragged, waking }) {
+/** Lying on the back, out cold. `kick` makes the last seconds before waking visible. gone: only the skin is left. */
+export function poseOut(p, { T, dragged, waking, gone }) {
   p.rest();
   p.dizzy();
+  if (gone) p.show('KO', 0);
   const w = waking ? Math.sin(T * 40) * 0.25 : 0;
   p.turn('ArmL', dragged ? -2.9 : -0.2, 0, dragged ? 0.35 : 1.75 + Math.sin(T * 2.2) * 0.05);
   p.turn('ArmR', dragged ? -2.9 : -0.2, 0, dragged ? -0.35 : -1.75 - Math.sin(T * 2.2) * 0.05);
@@ -477,20 +494,21 @@ export function poseOut(p, { T, dragged, waking }) {
   return 14;
 }
 
-/** Upside right on a hook, sound asleep. busy: somebody opens the zip. flat: nothing left inside. */
-export function poseHang(p, { T, busy, flat }) {
+/** Hangs on a hook, limp. shock 0..1: the knife goes in, or the last of it just came out. jerk 0..1: somebody pulls. gone: nothing left inside. Gore draws the rest, see butcher.js. */
+export function poseHang(p, { T, shock = 0, jerk = 0, gone = false }) {
   p.rest();
-  p.show('KO');
   p.show('Eyes', 0);
-  const t = T * 1.5 + p.seed, breath = Math.sin(t), tickle = busy ? Math.sin(T * 26) : 0;
-  p.arms(-0.08 + tickle * 0.18, flat ? 0.12 : 0.42 + breath * 0.05 + Math.abs(tickle) * 0.2);
-  p.legs(0.05 + tickle * 0.12, 0.1);
-  p.turn('LegL', Math.sin(t * 0.9) * 0.12);
-  p.turn('LegR', Math.sin(t * 0.9 + 1) * 0.12);
-  p.turn('Head', 0.22 + breath * 0.035, tickle * 0.1, (flat ? 0.3 : 0.16) + tickle * 0.07);
-  if (busy || breath > 0.5) p.show('Open', busy ? 1 : 0.6); // snores, or giggles
-  p.squash = flat ? 0.05 : breath * 0.014 + Math.abs(tickle) * 0.03;
-  return busy ? 34 : 10;
+  p.show('Open', gone ? 1.5 : 1.1);
+  const t = T + p.seed * 7, twitch = !gone && Math.sin(t * 1.1) > 0.97 ? Math.sin(T * 55) * 0.3 : 0, shake = shock * Math.sin(T * 60) * 0.16;
+  p.arms(0.06 - shock * 0.9 + jerk * 0.2, (gone ? -0.12 : 0.04) + shock * 0.55 + jerk * 0.16);
+  p.turn('ArmR', twitch);
+  p.legs(0.08 - shock * 0.5 - jerk * 0.3, 0.04 + shock * 0.2);
+  p.turn('LegL', Math.sin(t * 0.9) * 0.07 + shake);
+  p.turn('LegR', Math.sin(t * 0.9 + 1) * 0.07 - shake + twitch * 0.6);
+  p.turn('Head', 0.24 - shock * 0.75 + jerk * 0.2, shake * 0.5, (gone ? 0.42 : 0.26) * (1 - shock) + shake);
+  p.brows(-1.2);
+  p.squash = (gone ? -0.05 : 0) - shock * 0.05;
+  return shock > 0.05 || jerk > 0.05 ? 40 : 9;
 }
 
 /** o: phase, go, T, call 0..1 (reporting on the radio), stun, look (scanning a room), angry */

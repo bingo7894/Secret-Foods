@@ -299,7 +299,7 @@ attribute vec4 aMat; varying vec4 vMat; varying vec3 vObj;
 ` + FALL_HEAD;
 const DEFORM = 'vMat = aMat; vObj = position;';
 const FRAG = `
-varying vec4 vMat; varying vec3 vObj; uniform vec3 uRim; uniform vec4 uFlash; uniform float uGround;
+varying vec4 vMat; varying vec3 vObj; uniform vec3 uRim; uniform vec4 uFlash; uniform float uGround, uPale;
 `;
 // Hand-painted look: everything is a little darker and cooler near the ground, wood gets a few broad grain bands.
 const DETAIL = `
@@ -309,6 +309,7 @@ if (dT > 1.5 && dT < 2.5) {
   float g = vObj.y * 7.0 + sin(vObj.x * 5.0 + vObj.z * 3.0) * 0.35;
   diffuseColor.rgb *= 0.93 + 0.1 * smoothstep(0.35, 0.5, abs(fract(g) - 0.5));
 }
+diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * vec3(0.8, 0.93, 0.98), uPale);
 `;
 
 /** One material per character (it can flash) or one shared by all static props. `ground`: how much darker the feet of things are. `set`: falls from the sky. */
@@ -318,6 +319,7 @@ export function uber({ rim = '#000000', rimPower = 1, ground = 1, set = false } 
     uRim: { value: new THREE.Color(rim).multiplyScalar(rimPower) },
     uFlash: { value: new THREE.Vector4(1, 1, 1, 0) },
     uGround: { value: ground },
+    uPale: { value: 0 }, // 1: no colour left in the face
     uDrop: set ? DROP : { value: 1e3 },
   };
   m.onBeforeCompile = (sh) => {

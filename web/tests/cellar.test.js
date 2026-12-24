@@ -1,7 +1,7 @@
 // The castle, levels 11 to 13: hooks, fillings, the dishes made of them, and the surprises up there.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ACT, BOAR, COP, DEER, K, OCTO, P, PLATE, RECIPES, S, SPECIES, UNZIP_TIME, dishOf, fits, isCutMeat, isGrilled, partOf, sourceOf, speciesOf, towed } from '../shared/sim.js';
+import { ACT, BOAR, COP, DEER, K, OCTO, P, PLATE, RECIPES, CUT, GUT_TIME, S, SPECIES, dishOf, fits, isCutMeat, isGrilled, partOf, sourceOf, speciesOf, towed } from '../shared/sim.js';
 import { BOOM, FEAST, FRIGHT, startTwist } from '../shared/twists.js';
 import { LEVELS, mapOf } from '../shared/levels.js';
 import { at, inRestroom, lay, popups, press, run, seat, setup, stand, station, swing, use, wait } from './kit.js';
@@ -59,20 +59,24 @@ test('one guest for each hook', () => {
   assert.ok(popups(sim).includes('THIS HOOK IS TAKEN!'));
 });
 
-test('the pointed knife takes the filling out, a step aside only pauses it', () => {
-  const { sim, p, hook, b } = hang();
+test('the pointed knife opens the belly, then everything is pulled out. A step aside only pauses it', () => {
+  const { sim, p, hook, b } = hang(), heard = () => sim.takeEvents().filter((e) => e.t === 's').map((e) => e.n);
+  heard();
   press(sim, p);
-  wait(sim, p, UNZIP_TIME / 2);
+  wait(sim, p, GUT_TIME * CUT * 0.8);
+  assert.deepEqual(heard(), ['slice']);
+  wait(sim, p, GUT_TIME * (0.5 - CUT * 0.8));
+  assert.ok(heard().every((k) => k === 'tug'));
   assert.ok(hook.prog > 0 && !hook.item);
   sim.command(p.id, 1, 0, 0);
-  wait(sim, p, UNZIP_TIME);
+  wait(sim, p, GUT_TIME);
   assert.ok(!hook.item, 'walked away');
   stand(sim, p, hook);
   press(sim, p);
-  wait(sim, p, UNZIP_TIME / 2 + 0.1);
+  wait(sim, p, GUT_TIME / 2 + 0.1);
   assert.equal(hook.item?.k, K.LINK_BOAR);
   assert.ok(b.flat);
-  assert.ok(popups(sim).includes('POP! SAUSAGES!'));
+  assert.ok(popups(sim).includes('SPLORCH! SAUSAGES!'));
   // first the filling, then the body: light, and it never wakes up any more
   press(sim, p);
   assert.equal(p.held?.k, K.LINK_BOAR);
@@ -93,7 +97,7 @@ test('every species has its own filling, officers are full of donuts', () => {
   for (const [sp, k] of [[DEER, K.LINK_DEER], [OCTO, K.INK_OCTO], [COP, K.DONUT]]) {
     const { sim, p, hook } = hang(sp);
     press(sim, p);
-    wait(sim, p, UNZIP_TIME + 0.1);
+    wait(sim, p, GUT_TIME + 0.1);
     assert.equal(hook.item.k, k);
     assert.equal(sim.tally.donuts, sp === COP ? 1 : 0);
   }
@@ -102,7 +106,7 @@ test('every species has its own filling, officers are full of donuts', () => {
 test('from the hook to the table: a hot dog', () => {
   const { sim, p } = hang();
   press(sim, p);
-  wait(sim, p, UNZIP_TIME + 0.1);
+  wait(sim, p, GUT_TIME + 0.1);
   press(sim, p);
   use(sim, p, 'grill');
   run(sim, 4.2);
@@ -211,7 +215,7 @@ test('lessons of level 11 can be learned', () => {
   run(sim, 0.1);
   assert.equal(sim.lesson, 'unzip');
   press(sim, p);
-  wait(sim, p, UNZIP_TIME + 0.1);
+  wait(sim, p, GUT_TIME + 0.1);
   run(sim, 0.1);
   assert.equal(sim.lesson, '');
 });

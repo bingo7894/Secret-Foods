@@ -152,10 +152,12 @@ export class Post {
     this.final.material.uniforms.uPx.value.set(1 / W, 1 / H);
   }
 
-  render(time, danger) {
+  /** `over` may draw something else on top of the scene, before the glow. */
+  render(time, danger, over = null) {
     const r = this.renderer, d = this.down.material.uniforms, u = this.up.material.uniforms, f = this.final.material.uniforms, auto = r.autoClear;
     r.setRenderTarget(this.rt);
     r.render(this.scene, this.camera);
+    over?.(this.rt);
     let src = this.rt;
     this.mips.forEach((m, i) => {
       d.t.value = src.texture;

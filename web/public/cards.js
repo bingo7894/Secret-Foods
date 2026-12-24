@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { K, BOAR, DEER, OCTO, P, PLATE, RECIPES } from '../shared/sim.js';
 import { part, uber } from './surfaces.js';
 import { bolt, hookPost } from './castle.js';
+import { Gore, Guts } from './butcher.js';
 import { Puppet, poseChef, poseCop, poseCupid, poseGuest, poseHang, poseInspector, poseOut, poseRaccoon } from './puppet.js';
 
 export const NEWS = {
@@ -29,7 +30,7 @@ export const NEWS = {
   special: ['Officer Special', 'The first officer can be cooked, and everybody takes that dish. Burn the radio within 12 seconds! Later officers wear helmets.'],
   finale: ['Everything at once', 'Six guests, couples, police and every tool you know. Good luck, chef.'],
   cellar: ['The secret cellar', 'Drag a guest to the hook. There they never wake up. The laundry chute and the old well both lead down here.'],
-  hotdog: ['What is inside?', 'The pointed knife opens the zip of a guest on the hook. Out pop sausages for the new Boar Hot Dog! Grind the rest.'],
+  hotdog: ['What is inside?', 'Cut the guest on the hook open and pull out everything. Boars are full of sausages for the new Boar Hot Dog! Grind the rest.'],
   hook2: ['A second hook', 'Room for two. Hang one guest while you still work on the other. Nobody ever gets off a hook.'],
   platter: ['Hunter Platter', 'Deer are stuffed with fine sausages. Grill them, then add lettuce and carrot.'],
   noodles: ['Ink Noodles', 'Octo-folk are full of noodles, black as the night. The dearest dish on the menu.'],
@@ -51,7 +52,7 @@ export const NEWS = {
 
 const SIZE = 224;
 /**
- * Things in each picture: [geometry or posed puppet, x, y, z, turn, scale, tilt, colour of a glowing material].
+ * Things in each picture: [geometry, posed puppet or group, x, y, z, turn, scale, tilt, colour of a glowing material].
  */
 function scenes(view) {
   const { kinds, larder } = view, d = view.diner, item = (k) => larder.item(k);
@@ -62,11 +63,22 @@ function scenes(view) {
   const { party } = view, thing = (n) => larder.thing(n), water = new THREE.CylinderGeometry(1.15, 1.15, 0.1, 40);
   const critic = () => { const p = guest(OCTO, 'happy'); party.dressCritic({ pup: p }, OCTO); return p; };
   const howler = () => { const p = guest(BOAR, 'howl', { mad: true }); party.dressWolf({ pup: p }, BOAR); return p; };
-  /** Somebody asleep on a hook, at x. */
-  const hung = (sp, x, z = 0, flat = false) => { const p = new Puppet(kinds.body[sp]); poseHang(p, { T: 1 + sp, flat }); p.settle(1); if (flat) p.mesh.scale.z *= 0.34; return [[hookPost(), x, 0, z, 0, 1], [p, x - 0.24, 0.42, z + 0.24, 0.15, 1]]; };
+  /** Somebody on a hook, at x. pull: how much is out of them already. */
+  const hung = (sp, x, z = 0, pull = 0) => {
+    const p = new Puppet(kinds.body[sp]), g = new Gore(p, sp, view.itemMat), list = [[hookPost(), x, 0, z, 0, 1], [p, x - 0.24, 0.46, z + 0.16, 0.12, 1]];
+    poseHang(p, { T: 1 + sp });
+    p.settle(1);
+    g.set({ T: 1, cut: pull > 0 ? 1 : 0, pull });
+    if (pull > 0) {
+      const guts = new Guts(sp, g.kit.link, view.itemMat);
+      guts.lay(new THREE.Vector3(0, 0.5, 0.42), new THREE.Vector3(0.42, 0.62, 0.62), new THREE.Vector3(0.51, 0.02, 0.26), pull);
+      list.push([guts.group, x - 0.24, 0.46, z + 0.16, 0, 1]);
+    }
+    return list;
+  };
   return {
     cellar: () => [...hung(BOAR, -0.35), [chef({ happy: true, T: 0.25 }), 0.95, 0, 0.35, -0.5, 0.85]],
-    hotdog: () => [[item(PLATE + RECIPES.hotdog.parts), 0, 0, 0, 0.35, 1.25], [item(K.LINK_BOAR), 0.42, 0, 0.28, 0.5, 0.75]],
+    hotdog: () => [...hung(BOAR, -0.2, 0, 0.55), [item(PLATE + RECIPES.hotdog.parts), 0.98, 0, 0.75, 0.25, 1.5]],
     hook2: () => [...hung(DEER, -0.62), ...hung(BOAR, 0.72, 0.25)],
     platter: () => [[item(PLATE + RECIPES.platter.parts), 0, 0, 0, 0.35, 1]],
     noodles: () => [[guest(OCTO, 'happy'), -0.45, 0, -0.1, 0.35, 0.95], [item(PLATE + RECIPES.noodles.parts), 0.55, 0, 0.5, 0, 2]],
@@ -143,9 +155,9 @@ export class Pictures {
     sun.position.set(3, 6, 5);
     s.add(sun);
     for (const [g, x, y, z, turn, scale, tilt = 0, glow] of this.list(key)) {
-      const m = g instanceof Puppet ? new THREE.Group() : new THREE.Mesh(g, glow ? new THREE.MeshBasicMaterial({ color: glow }) : mat);
+      const m = g instanceof Puppet || g.isGroup ? new THREE.Group() : new THREE.Mesh(g, glow ? new THREE.MeshBasicMaterial({ color: glow }) : mat);
       if (glow) extra.push(m.material);
-      if (g instanceof Puppet) { m.add(g.mesh); extra.push(g); }
+      if (g instanceof Puppet) { m.add(g.mesh); extra.push(g); } else if (g.isGroup) m.add(g);
       m.position.set(x, y, z);
       m.rotation.set(tilt, turn, 0, 'YXZ');
       m.scale.setScalar(scale);

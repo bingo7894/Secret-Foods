@@ -32,8 +32,9 @@ export const cookTime = (gear) => (gear.includes('grill') ? COOK_TIME / 2 : COOK
 export const BURN_TIME = 11;
 export const CHOP_VEG = 1.1; // seconds at the board
 export const CHOP_MEAT = 1.7;
-export const UNZIP_TIME = 2.4; // with the pointed knife, at a hook
-export const unzipTime = (gear) => UNZIP_TIME * (gear.includes('knife') ? 0.5 : 1);
+/** At a hook: first a long cut with the pointed knife, then everything has to come out, hand over hand. */
+export const GUT_TIME = 3, CUT = 0.3, TUG = 0.3; // seconds for all of it, the share of the cut, seconds between two pulls
+export const gutTime = (gear) => GUT_TIME * (gear.includes('knife') ? 0.5 : 1);
 export const chopTime = (k, gear) => (isRawMeat(k) ? CHOP_MEAT : CHOP_VEG) * (gear.includes('knife') ? 0.5 : 1);
 export const RAISE_TIME = 0.55; // hold this long before the knife can come down
 export const MAX_SODA = 3;
@@ -1329,7 +1330,7 @@ export class Sim {
         Object.assign(b, { hidden: false, hung: false });
         this.grabBody(p, b);
         this.sfx('hide');
-        this.popup(st, 1.6, 'LIGHT AS A FEATHER!', GOLD);
+        this.popup(st, 1.6, 'NOTHING BUT SKIN!', GOLD);
         return true;
       }
     }
@@ -1392,7 +1393,7 @@ export class Sim {
   /** Chopping goes on while the chef stays at the board. Walking off keeps what is done so far. */
   chopOn(p, dt) {
     const st = this.stations[p.work];
-    if (st?.kind === 'hook') return this.unzipOn(p, st, dt);
+    if (st?.kind === 'hook') return this.gutOn(p, st, dt);
     if (p.mv || p.held || p.drag || p.charge > 0 || !st?.item || !isChoppable(st.item.k)) { p.work = -1; return; }
     const need = chopTime(st.item.k, this.gear), was = Math.floor(st.prog / 0.22);
     p.r = lerpAngle(p.r, Math.atan2(st.x - p.x, st.z - p.z), Math.min(1, dt * 14));
@@ -1405,14 +1406,15 @@ export class Sim {
     this.popup(st, 1.35, 'CHOPPED!', GOLD);
   }
 
-  /** The pointed knife opens the zip on the belly of whoever hangs there, and out pops what they are stuffed with. */
-  unzipOn(p, st, dt) {
+  /** The pointed knife opens the belly of whoever hangs there, then the chef pulls out what they are stuffed with. A step aside only pauses it. */
+  gutOn(p, st, dt) {
     if (p.mv || p.held || p.drag || p.charge > 0 || !st.body || st.body.flat || st.item) { p.work = -1; return; }
-    const was = Math.floor(st.prog / 0.3), { sp } = st.body;
-    p.r = lerpAngle(p.r, Math.atan2(st.x + (st.bodyX || 0) - p.x, st.z - p.z), Math.min(1, dt * 14));
+    const all = gutTime(this.gear), tugs = () => Math.floor((st.prog - CUT * all) / TUG), was = tugs(), { sp } = st.body;
+    p.r = lerpAngle(p.r, Math.atan2(st.x + st.bodyX - p.x, st.z - p.z), Math.min(1, dt * 14));
+    if (!st.prog) this.sfx('slice');
     st.prog += dt;
-    if (Math.floor(st.prog / 0.3) !== was) this.sfx('unzip');
-    if (st.prog < unzipTime(this.gear)) return;
+    if (tugs() !== was && tugs() >= 0) this.sfx('tug');
+    if (st.prog < all) return;
     st.item = this.makeItem(SPECIES[sp].fill);
     st.prog = 0;
     st.body.flat = true;
@@ -1420,8 +1422,8 @@ export class Sim {
     p.work = -1;
     this.tried.add('unzip');
     this.tally[sp === COP ? 'donuts' : 'links']++;
-    this.sfx('pop');
-    this.popup(st, 1.95, sp === COP ? 'FULL OF DONUTS!' : sp === OCTO ? 'POP! INK NOODLES!' : 'POP! SAUSAGES!', GOLD);
+    this.sfx('gutted');
+    this.popup(st, 1.95, `SPLORCH! ${sp === COP ? 'DONUTS' : sp === OCTO ? 'INK NOODLES' : 'SAUSAGES'}!`, GOLD);
   }
 
   /** Guests only take what they ordered. The Officer Special is the one dish nobody can say no to, and the Howler eats anything. */

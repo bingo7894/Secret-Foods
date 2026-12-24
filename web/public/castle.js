@@ -4,33 +4,37 @@ import * as THREE from 'three';
 import { K, P, PLATE } from '../shared/sim.js';
 import { merge, part } from './surfaces.js';
 import { at, ball, box, cyl, lathe, rnd, slab, tube } from './shapes.js';
+import { den } from './butcher.js';
 
-const [WOOD, DARK, IRON, GOLD, CREAM, PLUM] = ['#b9793f', '#7a4a2b', '#4a4668', '#ffc933', '#fff6e0', '#6b4a92'];
+const [WOOD, DARK, IRON, GOLD, CREAM] = ['#b9793f', '#7a4a2b', '#4a4668', '#ffc933', '#fff6e0'];
 /** Collects shapes with their looks: add(geometry, colour, roughness, metalness, glow, type). */
-const kit = () => { const list = []; return [(g, ...look) => list.push(part(g, ...look)), () => merge(list)]; };
+export const kit = () => { const list = []; return [(g, ...look) => list.push(part(g, ...look)), () => merge(list)]; };
 
 // ------------------------------------------------------------------ things in the cellar
-/** A wooden post with an arm, a golden hook on a rope, and a basket for what comes out of the guests. */
-export function hookPost() {
-  const [add, done] = kit();
-  for (const s of [-1, 1]) add(at(slab(0.1, 0.06, 0.72, 0.02), 0.02 + s * 0.4, 0.03, 0), DARK, 0.7, 0, 0, 'wood');
-  for (let i = 0; i < 4; i++) add(at(slab(1.02, 0.045, 0.165, 0.015), 0.02, 0.078, -0.27 + i * 0.18), i % 2 ? '#b27a4b' : '#c18a58', 0.8, 0, 0, 'wood');
-  add(at(slab(0.21, 2.5, 0.2, 0.03), 0.12, 1.3, -0.2), WOOD, 0.7, 0, 0, 'wood');
+/** Links of a chain from y down to y - n * 0.075. */
+export function chain(add, x, y, z, n, r = 0.036, look = [IRON, 0.4, 0.75]) {
+  for (let i = 0; i < n; i++) add(at(new THREE.TorusGeometry(r, r * 0.3, 6, 12).scale(0.72, 1.25, 1), x, y - r * 1.2 - i * r * 2.05, z, 0, i % 2 ? Math.PI / 2 : 0.2), ...look);
+}
+/** An old post with an iron hook on a chain, and a bucket for what comes out of the guests. `side`: where the bucket stands. */
+export function hookPost(side = 1) {
+  const [add, done] = kit(), wood = [0.85, 0, 0, 'wood'], rust = ['#7d5a5c', 0.55, 0.5];
+  for (const s of [-1, 1]) add(at(slab(0.1, 0.06, 1.0, 0.02), side * 0.02 + s * 0.4, 0.03, 0.02), '#3a2430', ...wood);
+  for (let i = 0; i < 5; i++) add(at(slab(1.05 - rnd(i, 4) * 0.07, 0.045, 0.185, 0.015), side * 0.02 + (rnd(i, 1) - 0.5) * 0.05, 0.078, -0.37 + i * 0.196, 0, (rnd(i, 2) - 0.5) * 0.05), ['#6e4a48', '#5c3d42', '#7a5350'][i % 3], ...wood);
+  add(at(slab(0.21, 2.5, 0.2, 0.03), side * 0.12, 1.3, -0.3), '#70493f', ...wood);
   for (const y of [0.32, 1.25, 2.2]) {
-    add(at(slab(0.25, 0.075, 0.24, 0.015), 0.12, y, -0.2), IRON, 0.35, 0.7);
-    add(at(ball(0.022, 8, 6), 0.12, y, -0.075), GOLD, 0.3, 0.8);
+    add(at(slab(0.25, 0.075, 0.24, 0.015), side * 0.12, y, -0.3), IRON, 0.35, 0.7);
+    for (const s of [-1, 1]) add(at(ball(0.02, 8, 6), side * 0.12 + s * 0.07, y, -0.175), '#8d86a8', 0.3, 0.8);
   }
-  add(at(slab(0.86, 0.15, 0.16, 0.03), -0.18, 2.44, -0.2), WOOD, 0.7, 0, 0, 'wood');
-  add(at(slab(0.09, 0.52, 0.09, 0.02), -0.06, 2.22, -0.2, 0, 0, 0.8), DARK, 0.7, 0, 0, 'wood');
-  add(at(new THREE.TorusGeometry(0.095, 0.026, 8, 24), -0.24, 2.44, -0.2, 0, Math.PI / 2), '#e8cf9c', 0.9, 0, 0, 'cloth'); // the rope round the arm
-  add(at(cyl(0.024, 0.024, 0.72, 8), -0.24, 2.02, -0.14, 0.12), '#e8cf9c', 0.9, 0, 0, 'cloth'); // it goes down behind the head and holds the collar
-  add(at(new THREE.TorusGeometry(0.09, 0.028, 10, 24, Math.PI * 1.45), -0.24, 1.56, -0.09, 0, Math.PI / 2, 0), GOLD, 0.22, 0.9);
-  add(at(ball(0.042, 12, 8), -0.24, 1.66, -0.09), GOLD, 0.22, 0.9);
-  // the basket, with a cloth over the rim
-  add(at(lathe([[0, 0], [0.17, 0], [0.225, 0.18], [0.235, 0.36], [0.2, 0.36], [0.19, 0.06], [0, 0.05]], 26), 0.37, 0.1, 0.13), '#d9a066', 0.85, 0, 0, 'wood');
-  for (const y of [0.18, 0.28, 0.38]) add(at(new THREE.TorusGeometry(0.2 + y * 0.09, 0.016, 6, 28), 0.37, y, 0.13, Math.PI / 2), '#b9793f', 0.85);
-  add(at(new THREE.TorusGeometry(0.225, 0.034, 8, 30).scale(1, 1, 0.7), 0.37, 0.46, 0.13, Math.PI / 2), '#f0605a', 0.9, 0, 0, 'cloth');
-  for (let i = 0; i < 4; i++) add(at(slab(0.08, 0.085, 0.02, 0.008), 0.37 + Math.sin(i * 1.571 + 0.4) * 0.245, 0.42, 0.13 + Math.cos(i * 1.571 + 0.4) * 0.245, 0, i * 1.571 + 0.4), CREAM, 0.9, 0, 0, 'cloth');
+  add(at(slab(0.92, 0.16, 0.17, 0.03), side * -0.16, 2.46, -0.3), '#70493f', ...wood);
+  add(at(slab(0.09, 0.52, 0.09, 0.02), side * -0.06, 2.22, -0.3, 0, 0, side * 0.8), '#553440', ...wood);
+  add(at(new THREE.TorusGeometry(0.1, 0.022, 8, 24), side * -0.24, 2.46, -0.3, 0, Math.PI / 2), IRON, 0.35, 0.75); // an iron ring round the arm, the chain, and the hook in the collar
+  chain(add, side * -0.24, 2.4, -0.24, 9);
+  add(at(new THREE.TorusGeometry(0.11, 0.027, 10, 24, Math.PI * 1.4), side * -0.24, 1.6, -0.19, 0, Math.PI / 2, 0), ...rust);
+  // the bucket: dented iron, and it ran over more than once
+  add(at(lathe([[0, 0], [0.165, 0], [0.225, 0.36], [0.24, 0.365], [0.24, 0.385], [0.21, 0.385], [0.155, 0.05], [0, 0.05]], 28), side * 0.27, 0.1, 0.42), '#8b88a3', 0.42, 0.55);
+  for (const y of [0.12, 0.27]) add(at(new THREE.TorusGeometry(0.172 + y * 0.15, 0.011, 6, 28), side * 0.27, 0.1 + y, 0.42, Math.PI / 2), '#6b6786', 0.4, 0.6);
+  add(at(new THREE.TorusGeometry(0.23, 0.01, 6, 24, Math.PI).rotateX(1.9), side * 0.27, 0.47, 0.42), '#4a4668', 0.35, 0.7); // the handle hangs down
+  for (const [a, len, w] of [[-0.7, 0.19, 0.02], [-0.2, 0.28, 0.026], [0.45, 0.14, 0.018], [0.9, 0.23, 0.022], [2.4, 0.2, 0.024]]) add(at(ball(1, 10, 8).scale(w, len / 2, 0.012), side * 0.27 + Math.sin(a) * 0.226, 0.48 - len / 2, 0.42 + Math.cos(a) * 0.226, -0.16, a), '#4c1a44', 0.1);
   return done();
 }
 
@@ -52,38 +56,6 @@ export function oldWell() {
   return done();
 }
 
-/** A golden zip down the front of a guest, laid on whatever shape their belly has. Returns the teeth and the way of the slider. */
-export function zip(kind) {
-  const body = kind.bones.findIndex((b) => b.name === 'Body'), { p } = kind.bones[body], { position: v, skinIndex: s } = kind.geo.attributes, way = [];
-  for (let i = 0; i < 15; i++) {
-    const y = p.y + 0.36 - i * 0.033;
-    let z = -1;
-    for (let k = 0; k < v.count; k++) if (s.getX(k) === body && Math.abs(v.getX(k)) < 0.075 && Math.abs(v.getY(k) - y) < 0.035) z = Math.max(z, v.getZ(k));
-    if (z > 0) way.push([y - p.y, z - p.z + 0.012]);
-  }
-  const [add, done] = kit(), lean = (i) => { const a = way[Math.max(0, i - 1)], b = way[Math.min(way.length - 1, i + 1)]; return Math.atan2(b[1] - a[1], a[0] - b[0]); };
-  way.forEach(([y, z], i) => {
-    add(at(slab(0.07, 0.036, 0.018, 0.006), 0, y, z - 0.006, -lean(i)), PLUM, 0.8, 0, 0, 'cloth');
-    add(at(slab(0.03, 0.017, 0.022, 0.005), i % 2 ? 0.012 : -0.012, y, z + 0.004, -lean(i)), GOLD, 0.25, 0.85);
-  });
-  return { geo: done(), way };
-}
-/** The slider of that zip. */
-export function slider() {
-  const [add, done] = kit();
-  add(at(slab(0.06, 0.05, 0.035, 0.012), 0, 0, 0.01), '#ffe27a', 0.2, 0.9);
-  add(at(new THREE.TorusGeometry(0.032, 0.01, 6, 16), 0, -0.055, 0.02), '#ffe27a', 0.2, 0.9);
-  return done();
-}
-/** Two crossed plasters: all fixed up again. */
-export function plaster() {
-  const [add, done] = kit();
-  for (const r of [0.75, -0.75]) {
-    add(at(slab(0.3, 0.095, 0.022, 0.01), 0, 0, r > 0 ? 0 : 0.012, 0, 0, r), '#ffd9b0', 0.85, 0, 0, 'cloth');
-    if (r < 0) for (const [x, y] of [[-0.02, 0.02], [0.02, 0.02], [-0.02, -0.02], [0.02, -0.02]]) add(at(ball(0.007, 6, 5), x, y, 0.026), '#d79a6a', 0.9);
-  }
-  return done();
-}
 /** The pointed knife, held at its handle. The blade points along -y, away from the hand. */
 export function pointedKnife() {
   const [add, done] = kit(), s = new THREE.Shape();
@@ -98,7 +70,7 @@ export function pointedKnife() {
 // ------------------------------------------------------------------ what comes out, and what becomes of it
 const LINK = { [K.LINK_BOAR]: ['#ff93a8', '#ffc2cd'], [K.LINK_DEER]: ['#cf5a6c', '#f08c98'], [K.GRL_LINK_BOAR]: ['#b85a2e', '#5d2c1c'], [K.GRL_LINK_DEER]: ['#94432c', '#451f1a'] };
 /** One plump sausage along x, bent by `bend`. Grilled ones have dark stripes. */
-function sausage(add, k, len, r, bend, place) {
+export function sausage(add, k, len, r, bend, place) {
   const [skin, mark] = LINK[k], grilled = k >= K.GRL_LINK_BOAR, h = len / 2, f = (x) => bend * (1 - (x / h) ** 2), put = (g, ...look) => add(place(g), ...look);
   put(tube([-1, -0.5, 0, 0.5, 1].map((q) => [q * h, f(q * h), 0]), r, { n: 14, sides: 12 }), skin, grilled ? 0.3 : 0.24, 0, 0, 'plain');
   for (const s of [-1, 1]) {
@@ -217,14 +189,14 @@ export function sink(d) {
     d.add(at(cyl(0.032, 0.032, Math.hypot(b - a, slope(b) - slope(a)), 10), q.x1 + 0.05, (slope(a) + slope(b)) / 2 + 0.58, (a + b) / 2, Math.PI / 2 - Math.atan2(slope(b) - slope(a), b - a)), WOOD, 0.6, 0, 0, 'wood');
   });
   d.beat = 'small';
-  // Lanterns on the walls, a rug under the hooks, cobwebs in the corners
+  // Lanterns on the walls. What else there is to see down there is in butcher.js.
   for (const [x, z, s] of [[x1 - 0.2, 1.35, -1], [x1 - 0.2, 4.0, -1], [x0 + 0.2, 3.3, 1]]) d.together(x, z, () => {
     d.add(at(slab(0.05, 0.05, 0.05, 0.01), x - s * 0.04, 0.02, z), IRON, 0.4, 0.7);
     d.add(at(cyl(0.012, 0.012, 0.16, 6), x + s * 0.04, 0.02, z, 0, 0, Math.PI / 2), IRON, 0.4, 0.7);
     d.add(at(cyl(0.055, 0.07, 0.15, 6), x + s * 0.1, -0.1, z), '#ffd27a', 0.4, 0, 2.6);
     for (const y1 of [0.0, -0.19]) d.add(at(cyl(y1 ? 0.085 : 0.03, 0.085, 0.045, 6), x + s * 0.1, y1, z), IRON, 0.4, 0.7);
   });
-  d.together(4.5, 2.9, () => { for (const [w, dz, c, k] of [[3.7, 1.75, '#8a3f63', 0.006], [3.5, 1.55, '#ffb861', 0.01], [3.4, 1.45, '#a34a72', 0.014]]) d.add(at(slab(w, 0.02, dz, 0.008), 4.5, -deep + k, 2.95), c, 0.95, 0, 0, 'cloth'); });
+  den(d);
   for (const o of [chute, well]) if (o) d.together(o.out.x, o.out.z, () => d.target(o.out.x, -deep, o.out.z, 0.78));
 }
 

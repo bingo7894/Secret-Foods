@@ -3,7 +3,7 @@ import * as THREE from 'three';
 
 import {
   S, K, SPECIES, PLATE, RECIPES, PART_NAMES, isChoppable, isCutMeat, isEvidence, isGrilled, isPlate, dishOf, partOf, partsOf, itemName,
-  putTarget, cartSpot, reachFor, sourceOf, unzipTime, processTime, chopTime, cookTime, sodaMax, VISION_HALF_ANGLE, BURN_TIME, WAKE_WARNING,
+  putTarget, cartSpot, reachFor, sourceOf, gutTime, processTime, chopTime, cookTime, sodaMax, VISION_HALF_ANGLE, BURN_TIME, WAKE_WARNING, CUT, TUG,
 } from '../shared/sim.js';
 import { COP_VISION } from '../shared/police.js';
 import { INSPECT_VISION, isFood } from '../shared/inspector.js';
@@ -21,17 +21,17 @@ import { Pictures } from './cards.js';
 import { BUILT, CHEFS_AT, Diner, makeEnvironment } from './diner.js';
 import { Particles, Post, GLOW, STAR, BUBBLE } from './fx.js';
 import { Party } from './twists.js';
-import { plaster, pointedKnife, slider, zip } from './castle.js';
+import { pointedKnife } from './castle.js';
+import { FILL, GOO, Gore, Guts, Lens, gore, murk, splashes } from './butcher.js';
 
 /** One colour per chef: blue, coral, amber, green. The lighter ones are for name tags. */
 export const ACCENT = ['#3B7DD8', '#F26D5B', '#F2B735', '#4CB963'];
 const TAG = ['#8fc3ff', '#ff9d8c', '#ffd873', '#9be89a'];
 const HEADS = ['Head_A', 'Head_B', 'Head_C', 'Head_D'];
 const PRIVACY = 0.55; // no chef is drawn closer than this to somebody who is shown a moment late, see sync()
-const GOO = ['#B54CFF', '#36E0A8', '#FF5200', '#3FA9FF'];
 const CONE_SEGS = 40;
 const BEADS = 13; // on the line of a throw
-const FLAT = 0.34; // how thick somebody is without their filling
+const PALM = { ArmL: [0.17, -0.22, 0.06], ArmR: [-0.17, -0.22, 0.06] }; // where the hands of a chef are, seen from the shoulder
 const FOV = 32.5;
 const GOLD = '#FFD23F';
 
@@ -55,6 +55,7 @@ export class View {
     this.labels = new Map();
     this.pops = [];
     this.swings = new Map();
+    this.mess = []; // what is on the floor below each hook, for the rest of the shift: { sp, k 0..1 }
     this.thuds = new Map(); // when a chef last ran into another one
     this.time = 0;
     this.shake = 0;
@@ -129,6 +130,11 @@ export class View {
     for (const b of this.bars || []) this.scene.remove(b.g);
     this.bars = map.stations.map((s) => this.makeBar(s));
     this.resize();
+    if (map.pit && !this.sharpened) { // measure everybody for the hooks while the opening card is up, a bit at a time
+      this.sharpened = true;
+      const jobs = this.kinds.body.flatMap((kind, sp) => [() => gore(kind, sp), () => this.spots4(0, sp)]), next = () => { jobs.shift()?.(); if (jobs.length) setTimeout(next, 30); };
+      setTimeout(next, 400);
+    }
   }
 
   resize() {
@@ -225,10 +231,11 @@ export class View {
     this.diner = new Diner(this.scene, this.models, surfaces, this.larder);
     this.buildShared();
     this.party = new Party(this);
+    this.lens = new Lens(this.scene, this.itemMat);
     this.setLevel({ level, gear: [] });
     this.setQuality(this.quality);
     // Compile shaders while the loading text is up, not on the first frame. One of each moving thing is enough.
-    const warm = [this.makeChef(0), this.makeGuest(0), this.makeBody(0), this.makeItem(K.SODA), this.makeGoo(0), this.makeSplat(), this.makeArc(), new THREE.Mesh(this.heartGeo, this.heartMat)];
+    const warm = [this.makeChef(0), this.makeGuest(0), this.makeBody(0), this.makeHung(0), this.makeItem(K.SODA), this.makeGoo(0), this.makeSplat(), this.makeArc(), new THREE.Mesh(this.heartGeo, this.heartMat)];
     this.scene.add(...warm);
     this.party.warm(true);
     this.renderer.setRenderTarget(this.quality ? this.post.rt : null);
@@ -275,6 +282,7 @@ export class View {
     this.kinds.body = [...this.kinds.guest, this.kinds.cop[0]];
     this.itemMat = uber({ rim: '#ffe2b0', rimPower: 0.35, ground: 0 });
     this.gooMat = GOO.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.12, emissive: c, emissiveIntensity: 0.3, envMapIntensity: 0.7 }));
+    this.murkMat = GOO.map((_, i) => new THREE.MeshStandardMaterial({ color: murk(i, 0.4), roughness: 0.06, envMapIntensity: 1.1 }));
     this.gooGeo = this.goo();
     this.spitMat = new THREE.MeshStandardMaterial({ color: '#c9e34a', roughness: 0.1, emissive: '#9bbf1e', emissiveIntensity: 0.25, envMapIntensity: 0.7 });
     this.angerGeo = this.anger();
@@ -479,21 +487,21 @@ export class View {
     return g;
   }
 
-  /** Somebody on a hook: the zip on the belly, its slider, and the plaster for later. */
+  /** Somebody on a hook, with everything that is going to come out of them. */
   makeHung(sp) {
-    const g = new THREE.Group(), pup = new Puppet(this.kinds.body[sp]), { geo, way } = (this.zips ??= {})[sp] ??= zip(this.kinds.body[sp]), body = pup.bones[pup.index.Body / 7];
-    const teeth = new THREE.Mesh(geo, this.itemMat), tab = new THREE.Mesh(this.tabGeo ??= slider(), this.itemMat);
-    body.add(teeth, tab);
-    g.add(pup.mesh);
-    g.userData = { pup, teeth, tab, way, own: [pup], fix: this.addPlaster(pup, sp) };
+    const g = new THREE.Group(), pup = new Puppet(this.kinds.body[sp], { rim: '#ff6a6a' }), gore = new Gore(pup, sp, this.itemMat), guts = new Guts(sp, gore.kit.link, this.itemMat);
+    g.add(pup.mesh, guts.group);
+    g.userData = { pup, gore, guts, own: [pup], grip: new THREE.Vector3(0, 0.6, 0.5) };
     return g;
   }
-  addPlaster(pup, sp) {
-    const { way } = (this.zips ??= {})[sp] ??= zip(this.kinds.body[sp]), [y, z] = way[Math.floor(way.length / 2)] || [0.1, 0.3], m = new THREE.Mesh(this.plasterGeo ??= plaster(), this.itemMat);
-    m.position.set(0, y, z + 0.02);
-    m.visible = false;
-    pup.bones[pup.index.Body / 7].add(m);
-    return m;
+  /** What sticks to a chef after the work at a hook. `dirty`: seconds until it is gone. */
+  spots4(slot, sp) { return (this.soiled ??= {})[slot * 4 + sp] ??= splashes(this.kinds.chef[slot], sp); }
+  soil(u, slot, dt) {
+    u.dirty -= dt;
+    const { body, head } = this.spots4(slot, u.goo);
+    u.spots ??= ['Body', 'Head'].map((n) => { const m = new THREE.Mesh(body, this.itemMat); u.pup.bones[u.pup.index[n] / 7].add(m); return m; });
+    [u.spots[0].geometry, u.spots[1].geometry] = [body, head];
+    for (const m of u.spots) { m.visible = u.dirty > 0; m.scale.setScalar(Math.min(1, 0.97 + u.dirty * 0.01)); }
   }
 
   makeItem(k) {
@@ -725,10 +733,11 @@ export class View {
       this.shake = Math.max(this.shake, 0.26);
       fx.emit({ ...at, n: 16, spread: 0.3, vel: 2.4, up: 1.6, g: 3, drag: 2, life: 0.8, size: 0.5, grow: 0.7, color: ['#fff6e2', '#ffe6bd', '#ee4f42'], alpha: 0.95 });
       fx.emit({ ...at, n: 8, vel: 2.2, up: 3, g: 8, life: 0.7, size: 0.22, kind: STAR, color: ['#dfe8f0', GOLD] });
-    } else if (/^POP!/.test(T)) {
-      this.shake = Math.max(this.shake, 0.14);
-      fx.emit({ ...at, n: 22, spread: 0.25, vel: 2.2, up: 3, g: 6, life: 1, size: 0.26, kind: STAR, color: [GOLD, '#ffffff', '#ff93a8', '#8a6bff'] });
-      fx.emit({ ...at, n: 10, spread: 0.25, vel: 1.6, up: 0.8, drag: 4, life: 0.6, size: 0.5, grow: 0.9, color: '#fff6e2', alpha: 0.85 });
+    } else if (/^SPLORCH!/.test(T)) {
+      const c = GOO[/DONUTS/.test(T) ? 3 : /NOODLES/.test(T) ? 2 : this.map.stations.reduce((m, q, i) => (q.kind === 'hook' && Math.hypot(q.x - e.x, q.z - e.z) < 0.1 && this.mess[i] ? this.mess[i].sp : m), 0)], dark = `#${new THREE.Color(c).multiplyScalar(0.4).getHexString()}`;
+      this.shake = Math.max(this.shake, calm.matches ? 0 : 0.2);
+      fx.emit({ ...at, y: 1, z: e.z + 0.5, n: 26, spread: 0.2, vel: 2.6, up: 2.6, g: 9, drag: 0.8, life: 0.9, size: 0.2, color: [c, dark, dark] });
+      fx.emit({ ...at, y: 1, z: e.z + 0.5, n: 9, spread: 0.3, vel: 1.2, up: 0.5, drag: 3, life: 0.8, size: 0.6, grow: 1, color: dark, alpha: 0.5 });
     } else if (/^BOO!/.test(T)) {
       this.shake = Math.max(this.shake, calm.matches ? 0 : 0.14);
       fx.emit({ ...at, n: 16, spread: 0.3, vel: 2, up: 0.8, drag: 3, life: 0.9, size: 0.4, grow: 1.2, color: ['#efe6ff', '#bfffe6'], alpha: 0.7 });
@@ -793,6 +802,8 @@ export class View {
     this.pops = [];
     this.thuds.clear();
     this.swings.clear();
+    this.mess = [];
+    this.lens.shut();
     this.party.reset();
     this.land();
     this.stage = '';
@@ -820,7 +831,7 @@ export class View {
     this.time += dt;
     this.moveCamera(dt, b, attract);
     this.sync(a || b, b, t, own, dt);
-    this.diner.update(this.time, dt, { busy: b.stations.some((s) => s.proc >= 0), turbo: b.gear.includes('turbo'), chute: b.chute, well: !!b.well, motion: !calm.matches, open: b.state !== 'prep' && b.state !== 'ready', siren: b.siren > 0 || !!b.cop });
+    this.diner.update(this.time, dt, { busy: b.stations.some((s) => s.proc >= 0), turbo: b.gear.includes('turbo'), chute: b.chute, well: !!b.well, motion: !calm.matches, open: b.state !== 'prep' && b.state !== 'ready', siren: b.siren > 0 || !!b.cop, gutting: this.gutting });
     this.party.update(b, this.time, dt, calm.matches);
     this.setTone();
     this.updatePops(dt);
@@ -829,8 +840,51 @@ export class View {
     this.danger += (want - this.danger) * Math.min(1, dt * 3);
     this.tick = (this.tick + 1) % 2 || 0;
     if (!this.tick) this.renderer.shadowMap.needsUpdate = true;
-    if (this.quality) this.post.render(calm.matches ? 0 : this.time, this.danger);
-    else this.renderer.render(this.scene, this.camera);
+    const { lens } = this, close = lens.on && this.near && ((rt) => lens.draw(this, rt, this.near, this.diner, { T: this.time, busy: this.gutting, calm: calm.matches }));
+    if (this.quality) this.post.render(calm.matches ? 0 : this.time, this.danger, close || null);
+    else {
+      this.renderer.render(this.scene, this.camera);
+      if (close) close(null);
+    }
+  }
+
+  /** Where on the screen the close-up goes: over the cellar, clear of the great hall. */
+  lensSpot() {
+    const { x0, z0 } = this.map.rooms.cellar, { x1, z1 } = this.map.rim, low = this.level0(x1 - 0.5, z1 - 0.5);
+    const see = (x, z) => { const v = this.tmp.set(x, low, z).project(this.camera); return [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight]; };
+    const mid = (z0 + z1) / 2, [left] = see(x0, mid), [right] = see(x1, mid), top = see(x1, z0)[1], bottom = see(x1, z1)[1];
+    const r = Math.min(Math.max((right - left) * 0.53, innerHeight * 0.2, 80), 240, innerWidth * 0.22, innerHeight * 0.36);
+    const foot = this.tiny ? 8 : +getComputedStyle(document.getElementById('hud')).getPropertyValue('--fit').trim().split(/\s+/)[4] || 30; // the line with the keys
+    if (innerHeight > innerWidth * 1.2) return { x: innerWidth - r - 8, y: bottom + r + 14, r }; // a phone held upright has room below the diner
+    return { x: Math.min(Math.max((left + right) / 2, left + r - 12), innerWidth - r - 8), y: clamp((top + bottom) / 2, r + 8, innerHeight - r - foot - 12), r };
+  }
+  /** The close-up opens while a chef of this screen works at a hook, stays for a last look, and closes as soon as they walk off. */
+  watchHooks(b, own, dt) {
+    const { lens, map } = this, at = (p) => map.stations[p.work]?.kind === 'hook', { cellar } = map.rooms;
+    this.gutting = !this.quiet && b.players.some(at);
+    const p = this.quiet || this.hush ? null : b.players.find((q) => at(q) && (!own || own.id === q.id));
+    const crowd = p && !own && b.players.some((q) => q !== p && q.x > cellar.x0 && q.z > cellar.z0); // somebody else on this screen needs to see the cellar
+    if (p && !crowd) Object.assign(lens, { n: p.work, who: p.id, slot: p.slot, left: 1.7 });
+    else if (lens.left > 0) {
+      const q = own?.id === lens.who ? own : b.players.find((c) => c.id === lens.who);
+      lens.left = !q || q.mv || crowd || this.hush || this.quiet || !b.stations[lens.n]?.body?.flat ? 0 : lens.left - dt;
+    }
+    const open = lens.left > 0;
+    if (open && !lens.on) { this.near = null; lens.splat = 0; lens.zoom = 0; }
+    lens.size += ((open ? 1 : 0) - lens.size) * Math.min(1, dt * (calm.matches ? 60 : open ? 13 : 20));
+    const hung = this.ents.get(`u${b.stations[lens.n]?.body?.id}`)?.obj;
+    if (!lens.on || !hung) { if (lens.near.length) lens.show([]); return; }
+    const st = b.stations[lens.n], def = map.stations[lens.n], u = hung.userData, chef = this.ents.get(`p${lens.who}:${lens.slot}`)?.obj.userData.pup.mesh, pick = (k) => this.ents.get(k)?.obj;
+    this.near ??= this.lensSpot();
+    lens.show([hung, !u.gone && chef, st.item && pick(`i${st.item[0]}:${st.item[1]}`), pick(`j${lens.n}`), pick(`q${lens.n}:${st.body.sp}`), this.fx.points]);
+    lens.zoom += ((u.gone ? 1 : 0) - lens.zoom) * Math.min(1, dt * 2.6);
+    lens.splat = Math.max(lens.splat, u.pull);
+    const g = lens.glass.material.uniforms;
+    g.uP.value = u.share;
+    g.uT.value = this.time;
+    g.uSplat.value = lens.splat;
+    g.uGoo.value.copy(this.murkMat[st.body.sp].color).multiplyScalar(1.15);
+    lens.aim({ x: def.x + def.bodyX, y: this.level0(def.x, def.z), z: def.z + 0.16, side: def.side }, this.time, { face: lens.zoom, jerk: u.jerk, calm: calm.matches });
   }
 
   // ---------------------------------------------------------------- the set falls from the sky
@@ -839,6 +893,7 @@ export class View {
     const stage = attract ? '' : s.state === 'ready' ? `level ${s.level}` : s.state === 'shop' ? 'shop' : '';
     if (stage === this.stage) return;
     this.stage = stage;
+    if (stage) this.mess = [];
     this.land();
     if (stage && !calm.matches) this.fall(s, this.shown.has(stage) ? 2.3 : stage === 'shop' ? 1.5 : 1);
     this.shown.add(stage);
@@ -944,15 +999,28 @@ export class View {
       u.go = lerp(u.go || 0, m.mv && !done ? 1 : 0, Math.min(1, dt * 12));
       o.position.set(m.x, falling ? fallen(falling.t - CHEFS_AT - 0.15 * p.slot) : 0, m.z);
       o.rotation.set(0, m.r, 0);
+      const job = map.stations[p.work]?.kind === 'hook' ? map.stations[p.work] : null, hung = job && b.stations[p.work].body;
+      u.step = lerp(u.step || 0, hung ? 1 : 0, Math.min(1, dt * 13));
+      if (hung) { // drawn beside the belly, so that everybody can see what goes on. A second one stands across
+        const s = job.side * (b.players.find((q) => q.work === p.work) === p ? 1 : -0.98), x = job.x + job.bodyX, z = job.z + 0.16;
+        u.by = { x: x + s * 0.92, z: z + 0.06, r: Math.atan2(-s, 0.38), ...this.progress(a, b, t, p.work) };
+      }
+      if (u.step > 0.01) {
+        o.position.x = lerp(m.x, u.by.x, u.step);
+        o.position.z = lerp(m.z, u.by.z, u.step);
+        o.rotation.y = lerpAngle(m.r, u.by.r, u.step);
+      }
       party.hover(o, p.slot, T);
       const rate = poseChef(u.pup, {
-        T, phase: u.phase, go: u.go, aim: p.held ? aim : 0, daze, held: !!p.held, drag: !!p.drag && !cart, push: cart, charge, work: p.work >= 0, zip: map.stations[p.work]?.kind === 'hook', down: p.down,
+        T, phase: u.phase, go: u.go, aim: p.held ? aim : 0, daze, held: !!p.held, drag: !!p.drag && !cart, push: cart, charge, work: p.work >= 0 && !job, hook: hung ? u.by : null, down: p.down,
         act: sw && { k: sw.k, t: T - sw.at }, happy: (done && b.won) || (shop && p.ready && !m.mv), sad: done && !b.won,
       });
-      if (map.stations[p.work]?.kind === 'hook' || u.tip) { // the pointed knife is only out while it is needed
-        if (!u.tip) { u.tip = new THREE.Mesh(this.tipGeo ??= pointedKnife(), this.itemMat); u.tip.castShadow = true; const hand = u.pup.bones[u.pup.index.Knife / 7]; u.tip.position.copy(hand.userData.rest); u.tip.rotation.x = -0.35; u.pup.bones[u.pup.index.ArmR / 7].add(u.tip); }
-        u.tip.visible = map.stations[p.work]?.kind === 'hook';
+      if (hung || u.tip) { // the pointed knife is only out while it is needed
+        if (!u.tip) { u.tip = new THREE.Mesh(this.tipGeo ??= pointedKnife(), this.itemMat); u.tip.castShadow = true; const hand = u.pup.bones[u.pup.index.Knife / 7]; u.tip.position.copy(hand.userData.rest); u.tip.rotation.set(-0.5, 0, 0.35); u.pup.bones[u.pup.index.ArmR / 7].add(u.tip); }
+        u.tip.visible = !!hung && !(u.by.pull > 0);
       }
+      if (hung && u.by.pull > 0.12) { u.dirty = 9; u.goo = hung.sp; }
+      if (u.dirty > 0) this.soil(u, p.slot, dt);
       const thud = (T - (this.thuds.get(p.id) ?? -9)) / 0.32;
       if (thud < 1) u.pup.squash += Math.sin(thud * Math.PI) * 0.17;
       u.pup.settle(dt, rate);
@@ -977,7 +1045,7 @@ export class View {
       }
       if (m.mv && event === 'tide' && chance(12)) fx.emit({ x: m.x, y: 0.2, z: m.z, spread: 0.2, vel: 0.8, up: 1.2, g: 6, life: 0.4, size: 0.14, color: ['#ffffff', '#9be8ff'], alpha: 0.9 });
       else if (m.mv && chance(9)) fx.emit({ x: m.x - Math.sin(m.r) * 0.2, y: 0.07, z: m.z - Math.cos(m.r) * 0.2, vel: 0.25, up: 0.35, life: 0.4, size: 0.2, grow: 0.8, color: '#e9dcc6', alpha: 0.35 });
-      if (b.players.length > 1) this.label(`p${p.id}`, own && own.id === p.id ? 'You' : `P${p.slot + 1}`, m.x, 2.05, m.z, { cls: 'who', color: TAG[p.slot] });
+      if (b.players.length > 1) this.label(`p${p.id}`, own && own.id === p.id ? 'You' : `P${p.slot + 1}`, o.position.x, 2.05, o.position.z, { cls: 'who', color: TAG[p.slot] });
       u.wind = lerp(u.wind || 0, p.held && aim > 0.08 && !daze ? 1 : 0, Math.min(1, dt * 15)); // aiming: the thing goes up beside the head
       if (p.held) {
         const f = lerp(0.6, -0.12, u.wind), s = 0.42 * u.wind, full = aim >= 1 ? Math.sin(T * 50) * 0.02 : 0;
@@ -1198,17 +1266,16 @@ export class View {
       o.position.set(m.x, help ? 0.32 : wet ? 0.12 + Math.sin(T * 2.6 + k.id) * 0.04 : 0, m.z);
       o.rotation.set(0, m.r, 0);
       if (!k.cart) party.hover(o, k.id, T);
-      u.pup.settle(dt, poseOut(u.pup, { T, dragged: !!by, waking }));
+      u.pup.settle(dt, poseOut(u.pup, { T, dragged: !!by, waking, gone: k.flat }));
       u.lie.rotation.x = -Math.PI / 2 * ease(clamp(u.age / 0.2)); // topples over backwards
       u.lie.position.y = 0.3 + Math.sin(land * Math.PI) * 0.35 * (1 - land) + (waking ? Math.abs(Math.sin(T * 30)) * 0.05 : 0);
       u.lie.rotation.y = by ? Math.sin(T * 9) * 0.05 : 0;
       u.lie.visible = !k.cart; // under the cloth
-      if (k.flat) { // nothing left inside
-        u.fix ??= this.addPlaster(u.pup, k.sp);
-        u.fix.visible = true;
-        u.pup.mesh.scale.z *= FLAT;
-        u.pup.mesh.scale.x *= 1.06;
-        u.lie.position.y -= 0.18;
+      if (k.flat) { // only the skin is left
+        u.gore ??= new Gore(u.pup, k.sp, this.itemMat);
+        u.gore.set({ T, cut: 1, pull: 1, gone: true, flies: !k.cart });
+        u.lie.position.y -= 0.14;
+        if (by && by.mv && chance(5)) fx.emit({ x: m.x, y: 0.3, z: m.z, spread: 0.12, vel: 0.3, up: 0.3, g: 8, life: 0.5, size: 0.1, color: `#${this.murkMat[k.sp].color.getHexString()}` });
       }
       const dressed = k.fancy > 0 && !k.cart;
       if (dressed && !u.mask) party.dressBody(u, k.sp);
@@ -1233,7 +1300,7 @@ export class View {
       if (waking) this.label(`b${k.id}`, k.by ? `Wakes up in ${left}!` : k.snoozed ? `Wakes up in ${left}! [E] Drag` : `[Space] Snooze, ${left}s`, m.x, 1.35, m.z, { cls: 'bad', size: 1.1 + (beat ? 0.1 : 0) });
       else if (!dressed && !help && offers(m, 'disguise', DRESS_REACH) && !(k.by && targets.some((q) => q?.kind === 'processor'))) this.label(`b${k.id}`, k.by || !grab ? '[F] Party disguise' : '[E] Drag, or [F] disguise', m.x, 1.25, m.z, { cls: 'act' });
       else if (dressed && !k.by && !grab) this.label(`b${k.id}`, `Just a tired guest, ${Math.ceil(k.fancy)}s`, m.x, 0.05, m.z + 0.85, { cls: 'good', size: 0.9 });
-      else this.label(`b${k.id}`, help ? 'Teamwork! Full speed' : k.by ? (grab ? '[E] Take the other end' : k.flat ? 'Light as a feather' : map.station('hook') >= 0 ? 'Hang it up or grind it' : 'Hide it or feed the processor') : grab ? '[E] Drag' : k.flat ? 'Flat, never wakes up' : 'Body!', m.x, 1.25, m.z, { cls: k.by || grab ? 'act' : 'bad' });
+      else this.label(`b${k.id}`, help ? 'Teamwork! Full speed' : k.by ? (grab ? '[E] Take the other end' : k.flat ? 'Nothing but skin' : map.station('hook') >= 0 ? 'Hang it up or grind it' : 'Hide it or feed the processor') : grab ? '[E] Drag' : k.flat ? 'Empty skin' : 'Body!', m.x, 1.25, m.z, { cls: k.by || grab ? 'act' : 'bad' });
     }
 
     // ---- goo and loose items
@@ -1298,7 +1365,7 @@ export class View {
       const st = b.stations[n], item = st.item ? st.item[1] : -1, chopping = def.kind === 'chop' && isChoppable(item);
       let ratio = 0, col = '#ffc02e';
       if (st.proc >= 0) ratio = st.prog / processTime(b.gear);
-      else if (def.kind === 'hook') { this.hook(b, st, def, n, dt, chance); ratio = st.body && !st.body.flat ? st.prog / unzipTime(b.gear) : 0; }
+      else if (def.kind === 'hook') { this.hook(a, b, t, n, dt, chance); ratio = st.body && !st.body.flat && !(this.lens.on && this.lens.n === n) ? st.prog / gutTime(b.gear) : 0; }
       else if (chopping) ratio = st.prog / chopTime(item, b.gear);
       else if (def.kind === 'grill' && isCutMeat(item)) ratio = st.prog / cookTime(b.gear);
       else if (def.kind === 'grill' && isGrilled(item) && !b.gear.includes('grill')) { ratio = 1 - st.prog / BURN_TIME; col = ratio > 0.35 ? '#49c764' : '#ff3d2e'; }
@@ -1331,7 +1398,7 @@ export class View {
       else if (def.kind === 'hook') {
         const { body } = st, drags = who.some((c) => c.drag);
         text = !close ? def.title : item >= 0 ? (free ? `[E] Take ${itemName(item)}` : `Full of ${itemName(item)}`) : !body ? (drags ? '[E] Hang them up' : 'Drag a body here')
-          : drags ? 'This hook is taken' : body.flat ? (free ? '[E] Take them down' : def.title) : who.some((c) => b.players.find((p) => p.id === c.id)?.work === n) ? 'Unzipping' : free ? '[E] Open the zip' : 'Sleeps like a baby';
+          : drags ? 'This hook is taken' : body.flat ? (free ? '[E] Take the skin down' : def.title) : who.some((c) => b.players.find((p) => p.id === c.id)?.work === n) ? (st.prog < CUT * gutTime(b.gear) ? 'Cutting them open...' : 'Out with it!') : free ? (st.prog ? '[E] Go on' : '[E] Cut them open') : 'Hangs very still';
       }
       else if (!close) act = false;
       else if (bin !== undefined) text = free ? `[E] ${def.title}` : held === bin ? '[E] Put it back' : def.title;
@@ -1422,28 +1489,78 @@ export class View {
       o.position.y += u.low;
     }
     for (const [k, l] of this.labels) if (l.seen !== T) { l.el.remove(); this.labels.delete(k); }
+    this.watchHooks(b, own, dt);
+    const { lens, near: spot } = this, covers = lens.on && spot;
+    for (const [k, l] of this.labels) {
+      const mine = covers && k === `s${lens.n}`, under = covers && !mine && Math.hypot(l.x - spot.x, l.y - spot.y) < spot.r + 6;
+      if (mine) { l.x = spot.x; l.y = spot.y - spot.r * lens.size - this.labelPx * 0.9; l.off = 0; }
+      if (!!l.under !== !!under) l.el.style.visibility = (l.under = under) ? 'hidden' : '';
+    }
     this.layoutLabels(goal);
   }
 
-  /** Whoever hangs on a hook, asleep, and what the pointed knife does to their zip. */
-  hook(b, st, def, n, dt, chance) {
-    const { body } = st, T = this.time, { fx } = this;
-    if (!body || this.falling) return;
-    const o = this.ent(`u${body.id}`, () => this.makeHung(body.sp)), u = o.userData, busy = b.players.some((p) => p.work === n), open = body.flat ? 1 : clamp(st.prog / unzipTime(b.gear));
-    const land = Math.min(1, u.age / 0.45), swing = calm.matches ? 0 : Math.sin(T * 1.7 + n) * 0.035 + Math.sin(land * 14) * 0.25 * (1 - land), x = def.x + def.bodyX, z = def.z + 0.26;
-    o.position.set(x, 0.46 + 0.4 * (1 - ease(land)), z);
-    o.rotation.set(0, Math.sin(T * 0.8 + n * 2) * 0.12, swing);
-    u.pup.settle(dt, poseHang(u.pup, { T, busy, flat: body.flat }));
-    u.thin = lerp(u.thin ?? (body.flat ? 1 : 0), body.flat ? 1 : 0, Math.min(1, dt * 14));
-    u.pup.mesh.scale.z *= lerp(1, FLAT, u.thin);
-    u.pup.mesh.scale.x *= lerp(1, 1.06, u.thin);
-    const at = open * (u.way.length - 1), i = Math.floor(at), [p, q] = [u.way[i], u.way[Math.min(i + 1, u.way.length - 1)]];
-    u.tab.position.set(0, lerp(p[0], q[0], at - i), lerp(p[1], q[1], at - i) + 0.02);
-    u.teeth.visible = u.tab.visible = !body.flat;
-    u.fix.visible = body.flat;
-    if (busy && chance(9)) fx.emit({ x, y: 1.2, z: z + 0.45, spread: 0.12, vel: 0.9, up: 1.3, g: 4, life: 0.5, size: 0.2, kind: STAR, color: [GOLD, '#ffffff'] });
-    if (!busy && !body.flat && chance(0.9)) fx.emit({ x: x + 0.2, y: 1.95, z: z + 0.2, up: 0.4, vel: 0.15, life: 1.6, size: 0.2, grow: 0.8, kind: BUBBLE, color: '#e8f4ff', alpha: 0.8 }); // snores
-    if (!busy && !body.flat && !(st.item)) this.label(`u${body.id}`, 'Zzz', x + 0.34, 2.5, z, { cls: 'pop', size: 0.85 + 0.1 * Math.sin(T * 2.2), color: '#cfe0ff' });
+  /** How far the work at hook `n` is, between two snapshots: all of it, the cut, the pulling, which pull it is and how far that one got. */
+  progress(a, b, t, n) {
+    const st = b.stations[n], was = a.stations[n], all = gutTime(b.gear);
+    if (!st.body || st.body.flat) return { share: 1, cut: 1, pull: 1, turn: 0, beat: 1 };
+    const prog = was?.body?.id === st.body.id && was.prog <= st.prog ? lerp(was.prog, st.prog, t) : st.prog, late = prog - CUT * all;
+    return { share: clamp(prog / all), cut: clamp(prog / (CUT * all)), pull: clamp(late / (all - CUT * all)), turn: Math.max(0, Math.floor(late / TUG)), beat: late > 0 ? (late / TUG) % 1 : 0 };
+  }
+
+  /** Whoever hangs on a hook, and what the chefs do to them there. See butcher.js. */
+  hook(a, b, t, n, dt, chance) {
+    if (this.falling) return;
+    const { map, fx, time: T } = this, def = map.stations[n], st = b.stations[n], { body } = st, { side } = def, still = calm.matches, x = def.x + def.bodyX, z = def.z + 0.16;
+    if (this.mess[n]) { // stays there until the shift is over
+      const { sp, k } = this.mess[n], o = this.ent(`j${n}`, () => { const m = new THREE.Mesh(this.gooGeo, this.murkMat[0]); m.receiveShadow = true; return m; });
+      o.material = this.murkMat[sp];
+      o.position.set(x + side * 0.06, 0.085, z + 0.12);
+      o.rotation.y = n * 2.2;
+      o.scale.set(0.25 + 0.42 * k, 0.7, 0.2 + 0.36 * k);
+    }
+    if (!body) return;
+    const o = this.ent(`u${body.id}`, () => this.makeHung(body.sp)), u = o.userData, at = this.progress(a, b, t, n), hands = b.players.filter((p) => p.work === n), busy = hands.length > 0 && !body.flat;
+    const { pup, gore, guts, grip } = u, dark = `#${this.murkMat[body.sp].color.getHexString()}`, both = [GOO[body.sp], dark, dark];
+    if ((at.cut > 0 && u.cut === 0) || (body.flat && u.gone === false)) u.hit = T; // the knife goes in, and later: that was the last of it
+    Object.assign(u, { cut: at.cut, pull: at.pull, share: at.share, gone: body.flat, jerk: busy && at.pull > 0 && !still ? (1 - at.beat) ** 2 * Math.min(1, at.beat * 8) : 0 });
+    const shock = Math.exp((u.hit ?? -9) * 3.4 - T * 3.4), land = Math.min(1, u.age / 0.45), nod = u.jerk * 0.06;
+    const swing = still ? 0 : Math.sin(T * 1.7 + n) * 0.03 + Math.sin(land * 14) * 0.25 * (1 - land) + side * (u.jerk * 0.08 + shock * Math.sin(T * 34) * 0.03);
+    o.position.set(x + swing * 1.5, 0.46 + 0.4 * (1 - ease(land)), z - nod * 1.5); // swings below the chain
+    o.rotation.set(nod, Math.sin(T * 0.8 + n * 2) * 0.1, swing);
+    pup.settle(dt, poseHang(pup, { T, shock: shock > 0.01 ? shock : 0, jerk: u.jerk, gone: body.flat }));
+    gore.set({ T, cut: at.cut, pull: at.pull, gone: body.flat, jerk: u.jerk });
+
+    const [from, to, want, q] = this.spare ??= [0, 1, 2, 3].map(() => new THREE.Vector3()), out = at.pull > 0 && !body.flat;
+    guts.group.visible = out;
+    if (out) { // from the belly through the hands of the chef into the bucket. Without a chef it dangles in between
+      o.updateMatrixWorld(true);
+      gore.mouthOf(o, from);
+      o.worldToLocal(to.set(def.x + def.itemX, def.itemY - 0.02, def.z + def.itemZ));
+      want.lerpVectors(from, to, 0.55).y -= 0.12;
+      const who = busy && this.ents.get(`p${hands[0].id}:${hands[0].slot}`)?.obj;
+      if (who) {
+        who.updateMatrixWorld(true);
+        const p = who.userData.pup, k = at.turn % 2 ? 0.75 : 0.25; // mostly in the hand that pulls
+        want.set(0, 0, 0);
+        for (const [arm, w] of [['ArmL', k], ['ArmR', 1 - k]]) want.addScaledVector(q.set(...PALM[arm]).applyMatrix4(p.bones[p.index[arm] / 7].matrixWorld), w);
+        o.worldToLocal(want);
+      }
+      grip.lerp(want, u.tied ? Math.min(1, dt * (who ? 24 : 7)) : 1);
+      const full = guts.lay(from, grip, to, at.pull, u.jerk);
+      if (full > 0.02) { // it piles up
+        const pile = this.ent(`q${n}:${body.sp}`, () => this.makeItem(FILL[body.sp]));
+        pile.position.set(def.x + def.itemX, def.itemY - 0.14 * (1 - full), def.z + def.itemZ);
+        pile.scale.setScalar(0.55 + 0.75 * full);
+      }
+      const m = this.mess[n] ??= { sp: body.sp, k: 0 };
+      m.sp = body.sp;
+      m.k = Math.max(m.k, at.pull);
+    }
+    u.tied = out;
+    if (busy && at.pull > 0 && at.turn !== u.turn) fx.emit({ x: x + side * 0.12, y: 1.02, z: z + 0.48, n: 7, spread: 0.08, vel: 1.3, up: 1.7, g: 9, drag: 0.8, life: 0.6, size: 0.12, color: both });
+    else if (busy && at.pull <= 0 && chance(26)) fx.emit({ x, y: 1.4 - 0.62 * at.cut, z: z + 0.46, n: 2, spread: 0.04, vel: 0.9, up: 1, g: 9, drag: 0.8, life: 0.5, size: 0.085, color: both });
+    u.turn = at.turn;
+    if (at.cut > 0.3 && chance(busy ? 12 : body.flat ? 1.1 : 3)) fx.emit({ x: x + (Math.random() - 0.5) * 0.3, y: 0.62, z: z + 0.4, vel: 0.03, g: 7, drag: 0.1, life: 0.55, size: 0.085, color: dark }); // drip, drip
   }
 
   /** The night shop: a tag on every stand, the ware somebody looks at floats up, the keeper waves, and the way out. */

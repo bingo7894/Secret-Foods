@@ -25,8 +25,8 @@ const KINDS = {
   chop: { title: 'Chop board', itemY: 0.88, model: 'prop_chop_station' },
   grill: { title: 'Grill', itemY: 0.88, model: 'prop_grill_station' },
   incinerator: { title: 'Incinerator', itemY: 0.88, model: 'prop_incinerator' },
-  // The pillar stands on the left, a basket for the filling on the right. `bodyX` and `itemX` are measured from the middle.
-  hook: { title: 'Hook', itemY: 0.5, model: 'hook_post', w: 1.15, d: 0.8, bodyX: -0.24, itemX: 0.36, itemZ: 0.12, if: 'hook' },
+  // The body hangs on one side, the bucket for the filling stands in front on the other one (`side`), all measured from the middle.
+  hook: { title: 'Hook', itemY: 0.5, model: 'hook_post', w: 1.15, d: 1.1, side: 1, bodyX: -0.24, itemX: 0.27, itemZ: 0.42, if: 'hook' },
   soda: { title: 'Chili soda', itemY: 0.88, model: 'prop_soda_machine', if: 'soda' },
 };
 const HIDES = {
@@ -202,7 +202,7 @@ const LAYOUTS = {
     stations: [
       st('lettuce', -2.9, -1.5), st('tomato', -2.24, -1.5), st('carrot', -1.58, -1.5), st('bun', -0.92, -1.5), st('plate', -0.12, -1.55),
       st('incinerator', -3.15, -3.65), st('chop', -1.9, -3.65), st('chop', -0.98, -3.65, { if: 'chop2' }), st('plate', 0.0, -3.65, { if: 'plate2' }), st('grill', 1.0, -3.65), st('grill', 1.92, -3.65, { if: 'grill2' }), st('soda', 5.75, -3.65),
-      st('processor', 4.75, -0.1), st('hook', 3.6, 2.75), st('hook', 5.4, 2.75, { if: 'hook2' }),
+      st('processor', 4.75, -0.1), st('hook', 3.3, 2.75), st('hook', 5.7, 2.75, { if: 'hook2', model: 'hook_post2', side: -1, bodyX: 0.24, itemX: -0.27 }),
     ],
     hides: [], // there is no need to hide anybody: both ways down lead to the hooks
     well: { if: 'well', x: -6.9, z: 2.9, w: 1.02, d: 0.92, out: { x: 3.4, z: 4.35 } },

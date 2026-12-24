@@ -89,9 +89,35 @@ const SFX = {
   flush() { const t = now(); air(t, 0.05, 0.35, { f: 2300, q: 2 }); air(t + 0.08, 1.5, 0.34, { f: 2100, to: 330, q: 0.9, attack: 0.12 }); air(t + 0.3, 1.1, 0.16, { f: 480, to: 190, q: 3, attack: 0.3 }); for (let i = 0; i < 5; i++) osc(420 - i * 45, t + 1.05 + i * 0.1, 0.09, 0.12, { to: 190 - i * 15 }); },
   splash() { const t = now(); for (const d of [0, 0.17, 0.33]) { air(t + d, 0.13, 0.24, { f: 2600 + d * 2000, to: 900, q: 0.9, attack: 0.02 }); osc(700 + d * 900, t + d + 0.03, 0.06, 0.08, { to: 1500 }); } },
   // ---- the cellar and the castle
-  hang() { const t = now(); osc(240, t, 0.32, 0.12, { type: 'sawtooth', to: 330, attack: 0.05 }); osc(300, t + 0.2, 0.26, 0.1, { type: 'sawtooth', to: 220, attack: 0.04 }); osc(1976, t + 0.42, 0.5, 0.14, { wet: 0.6 }); air(t + 0.42, 0.04, 0.3, { f: 3200 }); },
-  unzip() { const t = now(); for (let i = 0; i < 7; i++) air(t + i * 0.034, 0.028, 0.3, { f: 2300 + i * 260 + Math.random() * 200, q: 4 }); },
-  pop() { const t = now(); osc(260, t, 0.09, 0.6, { to: 900 }); air(t, 0.04, 0.4, { f: 1500 }); for (let i = 0; i < 4; i++) osc(420 + i * 130, t + 0.12 + i * 0.075, 0.09, 0.22, { type: 'triangle', to: 720 + i * 170, attack: 0.01 }); notes([1047, 1319, 1568], 0.07, 0.4, 0.13, { type: 'triangle', wet: 0.5 }); },
+  hang() { // iron chains, a creaking beam, and the weight that drops into them
+    const t = now();
+    for (let i = 0; i < 9; i++) { osc(1500 + Math.random() * 2300, t + i * 0.045 + Math.random() * 0.02, 0.09, 0.07, { type: 'triangle', wet: 0.5 }); air(t + i * 0.045, 0.02, 0.16, { f: 4200, q: 3 }); }
+    osc(96, t + 0.42, 0.3, 0.8, { to: 38 });
+    air(t + 0.42, 0.06, 0.4, { f: 900, to: 260 });
+    osc(210, t + 0.5, 0.55, 0.09, { type: 'sawtooth', to: 158, attack: 0.09, wet: 0.7 });
+    osc(166, t + 0.95, 0.5, 0.07, { type: 'sawtooth', to: 222, attack: 0.09, wet: 0.7 });
+  },
+  slice() { // the point goes in, then a long wet tear
+    const t = now();
+    air(t, 0.05, 0.6, { f: 6200, to: 2600, q: 1.5 });
+    osc(190, t, 0.1, 0.5, { to: 60 });
+    for (let i = 0; i < 13; i++) air(t + 0.08 + i * 0.05 + Math.random() * 0.015, 0.045, 0.2 + Math.random() * 0.22, { f: 2600 - i * 130 + Math.random() * 500, to: 700, q: 2.2 });
+    osc(58, t, 0.9, 0.3, { type: 'triangle', to: 43, attack: 0.1, wet: 0.4 });
+  },
+  tug() { // squelch
+    const t = now(), f = 300 + Math.random() * 160;
+    osc(f, t, 0.13, 0.42, { to: f * 0.3, attack: 0.012 });
+    osc(f * 0.5, t + 0.1, 0.09, 0.3, { to: f * 1.25, attack: 0.02 });
+    for (let i = 0; i < 4; i++) air(t + i * 0.032, 0.05, 0.3, { f: 420 + Math.random() * 520, to: 190, q: 5 });
+    air(t + 0.13, 0.03, 0.22, { f: 1700, to: 600, q: 3 });
+  },
+  gutted() { // everything lands in the bucket, and something in the dark draws a bow across its strings
+    const t = now();
+    osc(130, t, 0.35, 0.8, { to: 34 });
+    air(t, 0.22, 0.6, { f: 900, to: 160, q: 0.8 });
+    for (let i = 0; i < 6; i++) { const f = 240 + Math.random() * 260; osc(f, t + 0.06 + i * 0.05, 0.08, 0.2, { to: f * 0.4 }); }
+    for (const [f, v] of [[622, 0.05], [659, 0.05], [932, 0.035], [1319, 0.02]]) osc(f, t + 0.16, 1.1, v, { type: 'sawtooth', to: f * 0.985, attack: 0.03, wet: 0.9 });
+  },
   thunder() { const t = now(); air(t, 0.16, 0.9, { f: 2600, to: 500, q: 0.4 }); air(t + 0.08, 2.1, 0.95, { f: 330, to: 70, q: 0.6, attack: 0.04 }); osc(74, t + 0.03, 1.7, 0.7, { to: 30 }); for (let i = 0; i < 5; i++) air(t + 0.35 + i * 0.24 + Math.random() * 0.1, 0.22, 0.4, { f: 240 - i * 25, to: 80, q: 0.7 }); },
   fanfare() { const t = now(); [[523, 0], [523, 0.14], [523, 0.28], [698, 0.42], [659, 0.7], [698, 0.84], [880, 0.98]].forEach(([f, d], i) => { const l = i === 3 || i === 6 ? 0.5 : 0.13; osc(f, t + d, l, 0.13, { type: 'sawtooth', attack: 0.015, wet: 0.4 }); osc(f * 1.5, t + d, l, 0.06, { type: 'square', attack: 0.015, wet: 0.4 }); }); },
   boo() { const t = now(); osc(330, t, 0.85, 0.34, { type: 'triangle', to: 190, attack: 0.1, wet: 0.9 }); osc(495, t, 0.85, 0.14, { to: 280, attack: 0.12, wet: 0.9 }); air(t, 0.7, 0.14, { f: 700, to: 300, q: 2, attack: 0.1 }); },
