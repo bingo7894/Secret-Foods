@@ -6,6 +6,7 @@
 //   prep    seconds to get ready before the doors open             pair   every nth arrival is a couple
 //   max     guests inside at once, those who eat included          rude   chance that a guest is rude (never with police)
 //   crowd   how many of them should be waiting for food: for a chef who struggles, and for one who keeps up (see wish in sim.js)
+//   hungry  every second order is meat or a filling, elsewhere every third
 //   spawn   seconds between two arrivals, about                    police 1 = stunned by a blow, 2 = can be cooked once
 //   brains  1 to 3, how clever the guests are, see minds.js
 //   notice  seconds a guest must keep evidence in sight before it sinks in
@@ -56,13 +57,13 @@ export const LEVELS = [
     news: ['howler', 'warn', 'finale'], lessons: [],
     twists: ['howler', 'blackout'], dares: [{ text: 'Feed the Howler until it is full', key: 'wolf', need: 1 }, { text: 'No witness escapes', key: 'escaped', most: 0 }] },
 
-  { name: 'Down Below', world: 3, map: 'castle', tables: 4, has: ['soda', 'dumpster', 'chute', 'hook', ...PRO], mix: [BOAR, DEER], menu: ['garden', 'crunch', 'rainbow', 'boar', 'deer', 'hotdog'], meats: 2, police: 1, prep: 30, max: 5, crowd: [1.7, 3.3], brains: 2, spawn: 7.5, patience: 74, escape: 30, notice: 1.25, lull: 11, time: 190, stars: [260, 560, 950],
+  { name: 'Down Below', world: 3, map: 'castle', tables: 4, has: ['soda', 'chute', 'well', 'hook', ...PRO], mix: [BOAR, DEER], menu: ['garden', 'crunch', 'rainbow', 'boar', 'deer', 'hotdog'], meats: 2, hungry: true, police: 1, prep: 30, max: 5, crowd: [1.7, 3.3], brains: 2, spawn: 7.5, patience: 74, escape: 30, notice: 1.25, lull: 11, time: 190, stars: [250, 560, 980],
     news: ['cellar', 'hotdog', 'thunder'], lessons: ['hang', 'unzip'],
     twists: ['thunder'], dares: [{ text: 'Hang 2 guests on the hook', key: 'hung', need: 2 }, { text: 'Knock out a guest during a clap of thunder', key: 'storm', need: 1 }] },
-  { name: 'Royal Appetite', world: 3, map: 'castle', tables: 4, has: ['soda', 'dumpster', 'chute', 'hook', 'hook2', 'sign', ...PRO], mix: [DEER, BOAR, OCTO], menu: ['garden', 'crunch', 'rainbow', 'deer', 'octo', 'hotdog', 'platter'], meats: 2, police: 1, prep: 30, pair: 5, max: 5, crowd: [1.9, 3.6], brains: 2, spawn: 7.5, patience: 72, escape: 35, notice: 1.25, lull: 10, time: 195, stars: [260, 560, 950],
+  { name: 'Royal Appetite', world: 3, map: 'castle', tables: 4, has: ['soda', 'chute', 'well', 'hook', 'hook2', 'sign', ...PRO], mix: [DEER, BOAR, OCTO, DEER, BOAR], menu: ['garden', 'crunch', 'rainbow', 'boar', 'deer', 'hotdog', 'platter'], meats: 2, hungry: true, police: 1, prep: 30, pair: 5, max: 5, crowd: [1.9, 3.6], brains: 2, spawn: 7.5, patience: 72, escape: 35, notice: 1.25, lull: 10, time: 195, stars: [330, 760, 1350],
     news: ['hook2', 'platter', 'feast'], lessons: [],
     twists: ['feast'], dares: [{ text: 'Serve 3 salads while the king is paying', key: 'feast', need: 3 }, { text: 'Get 3 fillings out of your guests', key: 'links', need: 3 }] },
-  { name: 'Midnight Feast', world: 3, map: 'castle', tables: 5, has: ['soda', 'dumpster', 'chute', 'hook', 'hook2', 'sign', 'radio', ...PRO], mix: [OCTO, DEER, BOAR], menu: ['garden', 'crunch', 'rainbow', 'boar', 'deer', 'octo', 'hotdog', 'platter', 'noodles'], meats: 2, police: 2, checkin: 0.55, prep: 30, pair: 5, max: 6, crowd: [2.1, 4.1], brains: 3, spawn: 6.5, patience: 70, escape: 40, notice: 1.0, lull: 8, time: 210, stars: [280, 620, 1100],
+  { name: 'Midnight Feast', world: 3, map: 'castle', tables: 5, has: ['soda', 'chute', 'well', 'hook', 'hook2', 'sign', 'radio', ...PRO], mix: [OCTO, DEER, BOAR], menu: ['garden', 'crunch', 'rainbow', 'boar', 'deer', 'octo', 'hotdog', 'platter', 'noodles'], meats: 2, hungry: true, police: 2, checkin: 0.55, prep: 30, pair: 5, max: 6, crowd: [2.1, 4.1], brains: 3, spawn: 6.5, patience: 70, escape: 40, notice: 1.0, lull: 8, time: 210, stars: [340, 800, 1450],
     news: ['noodles', 'donuts', 'ghost'], lessons: [],
     twists: ['ghost', 'thunder', 'feast'], dares: [{ text: 'Find out what an officer is stuffed with', key: 'donuts', need: 1 }, { text: 'Serve 8 happy guests in a row', key: 'best', need: 8 }] },
 ];

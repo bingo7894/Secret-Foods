@@ -188,14 +188,14 @@ const LAYOUTS = {
       ...alongZ(-3.9, -4.55, -0.85, 1.12, [[-2.65, -1.4]]), ...alongX(-0.8, -7.7, -3.77, 0.72, [[-5.44, -4.06]], 'wall', 0.26),
       ...alongX(-0.8, -3.77, 6.4, 0.56, [[0.78, 1.97], [2.3, 3.5]], 'trim'),
       ...alongZ(2.12, -0.7, 5.25, 0.72), ...alongZ(3.6, -0.7, 0.9, 0.5, [], 'rail', 0.12),
-      ...alongX(2.2, -7.7, -5.0, 0.6), ...alongZ(-5.1, 2.2, 5.25, 0.6, [[3.0, 4.3]]),
+      ...alongX(2.2, -7.7, -5.0, 0.6, [[-6.3, -5.26]]), ...alongZ(-5.1, 2.2, 5.25, 0.6),
     ],
     tables: [table(-2.9, 1.2), table(0.5, 1.4), table(-3.05, 3.5), table(0.75, 3.7), table(-6.45, 0.5)],
     restroom: { door: { x: -4.75, z: -0.8 }, spots: [post(-5.8, -3.7, N), post(-4.7, -3.48, N)], mid: { x: -4.9, z: -2.3 } },
     sink: { x: -4.7, z: -4.05 }, urinal: { x: -5.8, z: -4.22 },
     cart: { if: 'cart', x: -7.05, z: -1.42, w: 0.92, d: 0.76 },
-    chute: { if: 'chute', x: -7.1, z: -3.6, w: 0.8, d: 0.72, out: { x: 4.6, z: 4.2 } },
-    smoke: { door: { x: -5.1, z: 3.65 }, spots: [{ x: -6.75, z: 3.9 }, { x: -6.3, z: 4.6 }], fx: -1, fz: 0 },
+    chute: { if: 'chute', x: -7.1, z: -3.6, w: 0.8, d: 0.72, out: { x: 5.0, z: 4.35 } },
+    smoke: { door: { x: -5.78, z: 2.2 }, spots: [{ x: -6.55, z: 4.15 }, { x: -5.75, z: 4.55 }], fx: 0, fz: 1 },
     sign: { if: 'sign', dock: { x: -3.7, z: -0.38 }, deploy: { x: -4.75, z: -0.76 } },
     radio: { if: 'radio', x: 1.7, z: 4.8 },
     spawns: [{ x: -0.6, z: -2.6 }, { x: 0.3, z: -2.6 }, { x: -1.5, z: -2.6 }, { x: 1.2, z: -2.6 }],
@@ -204,7 +204,8 @@ const LAYOUTS = {
       st('incinerator', -3.15, -3.65), st('chop', -1.9, -3.65), st('chop', -0.98, -3.65, { if: 'chop2' }), st('plate', 0.0, -3.65, { if: 'plate2' }), st('grill', 1.0, -3.65), st('grill', 1.92, -3.65, { if: 'grill2' }), st('soda', 5.75, -3.65),
       st('processor', 4.75, -0.1), st('hook', 3.6, 2.75), st('hook', 5.4, 2.75, { if: 'hook2' }),
     ],
-    hides: [st('dumpster', -6.9, 2.8, { out: { x: -6.1, z: 3.5 } })],
+    hides: [], // there is no need to hide anybody: both ways down lead to the hooks
+    well: { if: 'well', x: -6.9, z: 2.9, w: 1.02, d: 0.92, out: { x: 3.4, z: 4.35 } },
     blocks: [{ x: 3.35, z: -4.05, w: 1.5, d: 0.5 }, { x: 4.55, z: -1.35, w: 1.7, d: 0.62 }], // a shelf with jars and three barrels
     lamp: { x: -5.4, z: 4.85 }, lights: [[-7.75, 2.2], [-7.75, 5.1]],
     rooms: {
@@ -247,7 +248,7 @@ class DinerMap {
     Object.assign(this, def, { layout, tables: def.tables.slice(0, tables) });
     this.stations = def.stations.map((s) => ({ w: 0.78, d: 0.68, ...KINDS[s.kind], ...s })).filter(on);
     this.hides = def.hides.map((h) => ({ ...HIDES[h.kind], ...h })).filter(on);
-    for (const k of ['sign', 'radio', 'chute', 'belt', 'cart']) this[k] = on(def[k]) ? def[k] : null;
+    for (const k of ['sign', 'radio', 'chute', 'well', 'belt', 'cart']) this[k] = on(def[k]) ? def[k] : null;
     for (const k of ['restroom', 'smoke']) if (def[k]) { // where guests stand on a break, and which way they look
       const { fx, fz, spots, mid = spots[spots.length - 1] } = def[k];
       this[k] = { ...def[k], mid, spots: spots.map((s) => ({ fx, fz, ...s })) };
@@ -257,7 +258,7 @@ class DinerMap {
     const size = (o, w, d) => o && { x: o.x, z: o.z, w, d };
     this.props = [ // block movement, not sight
       ...this.tables.map((t) => size(t, 1.34, 0.82)), ...this.stations.map((s) => size(s, s.w, s.d)), ...this.hides, size(this.openSign, 0.84, 0.26), size(this.sink, 0.74, 0.48), size(this.urinal, this.urinal?.w ?? 0.56, this.urinal?.d ?? 0.4),
-      size(this.lamp, 0.22, 0.22), size(this.ashtray, 0.34, 0.34), size(this.radio, 0.5, 0.36), this.chute, this.cart, ...(this.blocks || []), ...(this.stands || []), this.till,
+      size(this.lamp, 0.22, 0.22), size(this.ashtray, 0.34, 0.34), size(this.radio, 0.5, 0.36), this.chute, this.well, this.cart, ...(this.blocks || []), ...(this.stands || []), this.till,
     ].filter(Boolean);
     this.sight = this.walls.map(box);
     this.barrier = [...this.sight, ...this.edges.map(box)];

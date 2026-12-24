@@ -180,12 +180,13 @@ export function handTarget(p, map, s) {
   return best && { ...best, gap: bd };
 }
 
-/** Where a chef who has a body in tow would put it, apart from the processor: a hiding place, the chute or the parked cart. */
+/** Where a chef who has a body in tow would put it, apart from the processor: a hiding place, a way down (the chute, the old well) or the parked cart. */
 export function putTarget(p, map, s) {
   let best = null, bd = Infinity;
   const look = (kind, o, reach, i = 0) => { const d = dist(p, o); if (d < reach && d < bd && !map.wallBetween(p.x, p.z, o.x, o.z)) { bd = d; best = { kind, o, i }; } };
   map.hides.forEach((h, i) => look('hide', h, 1.95, i));
   if (map.chute) look('chute', map.chute, 1.5);
+  if (map.well) look('chute', map.well, 1.6, 1);
   if (map.cart && s.cart === 0) look('cart', map.cart, 1.6);
   return best;
 }
@@ -362,7 +363,7 @@ export class Sim {
     this.bodies = [];
     this.stations = map.stations.map((s) => ({ ...s, item: null, prog: 0, proc: -1, more: 0, body: null }));
     this.hides = map.hides.map((h) => ({ ...h, body: null }));
-    this.chute = null; // { body, left } while something slides down
+    this.chute = null; // { body, left, out, well } while something slides down
     this.cartBack = 0; // seconds until the empty cart is in its place again
     this.noise = 0; // guests look at the loud processor
     this.clouds = []; // smoke, toys that squeak: see gadgets.js
@@ -386,7 +387,8 @@ export class Sim {
     this.inspect = null; // see inspector.js
     this.visits = this.peace = 0;
     this.hot = this.checked = this.copCooked = false;
-    this.bag = []; // orders to come: every three hold two salads and one meat dish
+    this.stuffed = false; // the last meat order was for a filling
+    this.bag = []; // orders to come, see nextOrder
     this.spawnTimer = 0;
     this.breakTimer = 0;
     for (const p of this.players.values()) Object.assign(p, { held: null, drag: null, lift: null, down: 0, charge: 0, aim: 0, daze: 0, safe: 0, work: -1, ready: false, bump: 0, press: 0, slip: 0 }, map.spawns[p.slot]);
@@ -549,15 +551,17 @@ export class Sim {
     this.spawnTimer = this.turn++ === 0 ? 2.5 : cfg.spawn * this.rand(0.75, 1.25);
   }
 
-  /** One salad or meat dish. Two orders out of three are salads, and only a few meat orders are open at a time. */
+  /** One salad or meat dish. In the castle guests are `hungry`: every second order is meat, and not only of their own kind. Elsewhere two orders out of three are salads and only a few meat orders are open at a time. Meat and fillings take turns, so that one body is good for both. */
   nextOrder(sp) {
     const { menu, meats } = this.cfg, salads = menu.filter((id) => RECIPES[id].meat < 0);
     if (running(this.twist) === 'feast') return FEAST;
-    if (!this.bag.length) { this.bag = shuffle(['meat', 'salad', 'salad'], () => this.rng()); if (!this.turn && this.bag[0] === 'meat') this.bag.reverse(); }
+    if (!this.bag.length) { this.bag = shuffle(this.cfg.hungry ? ['meat', 'salad'] : ['meat', 'salad', 'salad'], () => this.rng()); if (!this.turn && this.bag[0] === 'meat') this.bag.reverse(); }
     const busy = this.inside().filter((c) => !c.served && c.meat >= 0).length >= meats, i = busy ? this.bag.findIndex((b) => b === 'salad') : 0;
     const kind = i < 0 ? 'salad' : this.bag.splice(i, 1)[0];
-    const theirs = menu.filter((id) => RECIPES[id].meat === sp), list = kind === 'meat' && theirs.length ? theirs : salads;
-    return list[Math.floor(this.rng() * list.length)];
+    const theirs = menu.filter((id) => (this.cfg.hungry ? RECIPES[id].meat >= 0 : RECIPES[id].meat === sp)), other = theirs.filter((id) => !!RECIPES[id].fill !== this.stuffed), list = kind === 'meat' && theirs.length ? (other.length ? other : theirs) : salads;
+    const dish = list[Math.floor(this.rng() * list.length)];
+    if (kind === 'meat' && theirs.length) this.stuffed = !!RECIPES[dish].fill;
+    return dish;
   }
 
   /** Now and then one guest at a time leaves the table. When meat is needed, it is somebody who can supply it. */
@@ -673,9 +677,9 @@ export class Sim {
       for (const b of this.bodies) if (!b.hidden && !b.by) { ride(b); if (this.map.onBelt(b) && inside(kitchen, b)) this.tried.add('belt'); }
     }
     if (this.chute && (this.chute.left -= dt) <= 0) {
-      const b = this.chute.body;
+      const { body: b, out } = this.chute;
       this.chute = null;
-      Object.assign(b, { hidden: false, x: this.map.chute.out.x, z: this.map.chute.out.z, r: 0 });
+      Object.assign(b, { hidden: false, x: out.x, z: out.z, r: 0 });
       this.sfx('thud');
       this.popup(b, 1.4, 'SPECIAL DELIVERY!', GOLD);
     }
@@ -1236,8 +1240,8 @@ export class Sim {
       return this.popup(o, 1.5, 'NOBODY SEES A THING!', SKY);
     }
     if (put.kind === 'chute') {
-      if (this.chute) return this.popup(o, 1.5, 'CHUTE BUSY!', '#FF5A4E');
-      this.chute = { body: b, left: CHUTE_TIME };
+      if (this.chute) return this.popup(o, 1.5, 'SOMEBODY IS STILL SLIDING!', '#FF5A4E');
+      this.chute = { body: b, left: CHUTE_TIME, out: o.out, well: put.i };
       Object.assign(b, { by: 0, hidden: true, x: o.out.x, z: o.out.z });
       p.drag = null;
       this.uncover(b);
@@ -1693,7 +1697,7 @@ export class Sim {
       twist: this.twist && { id: this.twist.id, soon: r2(Math.max(0, this.twist.soon)), left: r2(this.twist.left), max: this.twist.max, who: this.twist.who, boom: r2(this.twist.boom || 0), ...(this.twist.id === 'ghost' && this.twist.soon <= 0 && { x: r3(this.twist.x), z: r3(this.twist.z), r: r3(this.twist.r) }) }, raccoon: raccoonSnapshot(this),
       streak: this.streak, duck: this.duck, dares: daresOf(this.cfg).map((d) => this.tally[d.key]),
       extras: this.extras, clouds: this.clouds.map((o) => ({ id: o.id, x: r2(o.x), z: r2(o.z), left: r2(o.left) })), toys: this.toys.map((o) => ({ id: o.id, x: r2(o.x), z: r2(o.z), left: r2(o.left) })), goTo: this.goTo,
-      soda: this.soda, wet: r2(this.wet), radio: r2(this.radio), chute: this.chute ? r2(this.chute.left) : 0, star: this.star, ...policeSnapshot(this),
+      soda: this.soda, wet: r2(this.wet), radio: r2(this.radio), chute: this.chute ? r2(this.chute.left) : 0, well: this.chute?.well || 0, star: this.star, ...policeSnapshot(this),
       gear: this.gear, big: this.big, goals: this.goals, cart: this.cart, tally: this.state === 'win' || this.state === 'busted' ? this.tally : null,
       players: [...this.players.values()].map((p) => ({
         id: p.id, slot: p.slot, x: r3(p.x), z: r3(p.z), r: r3(p.r), fx: r3(p.fx), fz: r3(p.fz), mv: p.mv, down: r2(p.down),

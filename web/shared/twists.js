@@ -9,7 +9,7 @@
 //   critic    one important guest who sees further, waits less and writes a review
 //   zero      no gravity: bodies weigh nothing, things fly far, the belt stands still
 //   thunder   a storm over the castle: with every clap of thunder all guests cover their eyes for a moment
-//   feast     the king treats the whole hall: everybody wants the same salad now, and it pays half as much again
+//   feast     the king treats the whole hall: every salad order becomes the same salad, and it pays half as much again
 //   ghost     the castle ghost floats from guest to guest. Whoever it says BOO to is too scared to move or see for a while
 //   howler    a guest turns into a hungry monster that wants three plates of anything
 //
@@ -118,7 +118,7 @@ function go(sim) {
   if (tw.id === 'happy') sim.soda = sim.gear.includes('tank') ? 5 : 3;
   if (tw.id === 'thunder') tw.clap = 0.6;
   if (tw.id === 'ghost') Object.assign(tw, { ...middle(sim), r: 0, goal: 0 });
-  if (tw.id === 'feast') for (const g of sim.customers) if (g.table >= 0 && !g.served && !g.wolf && !g.vip && g.st !== S.PANIC && g.st !== S.LEAVING) { sim.order(g, FEAST); g.refused = ''; }
+  if (tw.id === 'feast') for (const g of sim.customers) if (g.meat < 0 && g.table >= 0 && !g.served && !g.wolf && !g.vip && g.st !== S.PANIC && g.st !== S.LEAVING) { sim.order(g, FEAST); g.refused = ''; }
   if (tw.id === 'cupid') { c.love = T.last; sim.say(c, 'In love!', PINK); }
   if (tw.id === 'howler') { transform(sim, c); sim.twist = null; }
 }

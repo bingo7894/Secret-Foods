@@ -180,7 +180,7 @@ test('the king\'s feast changes every open order and pays more', () => {
 test('the ghost petrifies one guest after the other, once each', () => {
   const { sim, p } = setup({ level: 13, twists: true }), a = seat(sim, BOAR, 1), c = inRestroom(sim, DEER, 2);
   sim.due = [];
-  c.secluded = 3;
+  c.secluded = 9;
   startTwist(sim, 'ghost', 0);
   let hit = 0;
   for (let i = 0; i < 100 && !(a.booed && c.booed); i++) { run(sim, 0.1); if (a.fright > 0 && !hit) { hit = 1; assert.ok(!sim.canSee(a, { x: a.x + a.fx, z: a.z + a.fz })); } }
