@@ -1,6 +1,6 @@
 // The two ways to play. Both expose the same interface to main.js:
 //   frame(dt) -> { a, b, t, own } for the view, `last` snapshot for the HUD, begin(), skip(), next(retry), stop().
-import { Sim, DT, moveChef, paceOf } from '../shared/sim.js';
+import { Sim, DT, moveChef, paceOf, towed } from '../shared/sim.js';
 import { mapOf } from '../shared/levels.js';
 import { readSeat } from './input.js';
 
@@ -11,14 +11,16 @@ export async function onlineAvailable() {
   try { return (await (await fetch(`${SERVER}/online`, { signal: AbortSignal.timeout(5000) })).json()).rooms === true; } catch { return false; }
 }
 
+/** Chefs can walk while preparing and during the shift. */
+const moving = (s) => s.state === 'active' || s.state === 'prep';
 const clampDt = (v) => Math.min(v, 0.25);
 
 /** Solo, or two players on one keyboard. Everything runs in this tab. */
 export class LocalGame {
-  constructor({ seats, level, learned, onEvent }) {
+  constructor({ seats, level, learned, gear, onEvent }) {
     this.seats = seats;
     this.onEvent = onEvent;
-    this.sim = new Sim({ level, learned });
+    this.sim = new Sim({ level, learned, gear });
     for (let i = 0; i < seats; i++) this.sim.addPlayer(`p${i + 1}`);
     this.prev = this.last = this.sim.snapshot();
     this.acc = 0;
@@ -38,6 +40,8 @@ export class LocalGame {
   begin() { this.sim.begin(); }
   skip() { this.sim.skipLessons(); }
   next(retry) { this.sim.advance(retry); }
+  /** Something was bought or put away; it counts from the next shift on. */
+  setGear(gear) { this.sim.setGear(gear); }
   status() { return this.seats === 2 ? 'P1 + P2 on this keyboard' : 'Solo'; }
   stop() {}
 }
@@ -101,10 +105,10 @@ export class OnlineGame {
     if (me) {
       this.cmds = this.cmds.filter((c) => c[0] > ack);
       const old = this.me;
-      this.me = { id: me.id, x: me.x, z: me.z, r: me.r, fx: me.fx, fz: me.fz, mv: me.mv, down: me.down };
+      this.me = { id: me.id, x: me.x, z: me.z, r: me.r, fx: me.fx, fz: me.fz, mv: me.mv, down: me.down, charge: me.charge };
       const body = me.drag && s.bodies.find((b) => b.id === me.drag);
-      this.dragged = body ? body.sp : null;
-      if (s.state === 'active') for (const c of this.cmds) this.predict(c);
+      this.dragged = towed(body);
+      if (moving(s)) for (const c of this.cmds) this.predict(c);
       if (old) {
         this.err.x += old.x - this.me.x;
         this.err.z += old.z - this.me.z;
@@ -117,7 +121,7 @@ export class OnlineGame {
   /** Move our own chef exactly as the server will. */
   predict([, mx, mz]) {
     const me = this.me;
-    moveChef(mapOf(this.last.level), me, mx, mz, paceOf(me, this.dragged, this.last.splats));
+    moveChef(mapOf(this.last.level, this.last.gear), me, mx, mz, paceOf(me, this.dragged, this.last.splats));
     me.down = Math.max(0, me.down - DT);
   }
 
@@ -131,7 +135,7 @@ export class OnlineGame {
       this.cmds.push(c);
       if (this.cmds.length > 120) this.cmds.shift();
       this.out.push(c);
-      if (this.last.state === 'active') this.predict(c);
+      if (moving(this.last)) this.predict(c);
     }
     if (this.out.length >= 2) {
       this.send({ t: 'in', c: this.out.slice(-30) });
@@ -153,6 +157,7 @@ export class OnlineGame {
   begin() { this.send({ t: 'go' }); }
   skip() { this.send({ t: 'skip' }); }
   next(retry) { this.send({ t: 'next', retry: !!retry }); }
+  setGear(gear) { this.send({ t: 'gear', gear }); }
   status() {
     const n = this.slots?.length || 1;
     return `Room ${this.code}, ${n === 2 ? `${Math.round(this.rtt)} ms` : 'waiting for P2'}`;

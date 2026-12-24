@@ -197,7 +197,7 @@ export function bakeFloorLight(rect, boxes, lights, clearFraction, base) {
 
 // ------------------------------------------------------------------ uber material
 // Every model is baked to one geometry whose vertices carry colour, roughness, metalness, glow and
-// surface type. A character is then a single draw call instead of thirteen.
+// surface type. A character is then a single draw call instead of forty.
 const T = { plain: 0, fur: 1, wood: 2, metal: 3, cloth: 4, meat: 5 };
 function look(name, m) {
   const r = m.roughness, k = m.metalness;
@@ -215,11 +215,11 @@ function look(name, m) {
   return [r, k, 0, T.plain];
 }
 
-/** Stamp one flat look on a geometry so it can be merged with baked models. */
+/** Stamp one look on a geometry so it can be merged with baked models. Colours painted on the vertices are tinted by `color`. */
 export function part(geo, color, rough = 0.6, metal = 0, glow = 0, type = 'plain') {
-  const g = geo.index ? geo : geo.clone(), n = g.attributes.position.count;
+  const g = geo.index ? geo : geo.clone(), n = g.attributes.position.count, old = g.attributes.color;
   const c = color.isColor ? color : new THREE.Color(color), col = new Float32Array(n * 3), mat = new Float32Array(n * 4);
-  for (let i = 0; i < n; i++) { col.set([c.r, c.g, c.b], i * 3); mat.set([rough, metal, glow, T[type] ?? type], i * 4); }
+  for (let i = 0; i < n; i++) { col.set(old ? [c.r * old.getX(i), c.g * old.getY(i), c.b * old.getZ(i)] : [c.r, c.g, c.b], i * 3); mat.set([rough, metal, glow, T[type] ?? type], i * 4); }
   for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   g.setAttribute('aMat', new THREE.BufferAttribute(mat, 4));
@@ -228,6 +228,14 @@ export function part(geo, color, rough = 0.6, metal = 0, glow = 0, type = 'plain
 }
 export const merge = (list) => mergeGeometries(list);
 
+/** One mesh of a loaded .glb as a mergeable geometry, moved by `matrix`. */
+export function paint(mesh, matrix, recolor) {
+  const c = mesh.material.color.clone();
+  if (/FireGlow/.test(mesh.material.name)) c.set('#ff7a1a');
+  recolor?.(mesh.material.name, c);
+  return part(mesh.geometry.clone().applyMatrix4(matrix), c, ...look(mesh.material.name, mesh.material));
+}
+
 /** Bake a loaded .glb to one geometry. `recolor(name, color)` may change a colour in place. */
 export function bakeModel(root, { recolor, only, skip } = {}) {
   root.updateMatrixWorld(true);
@@ -235,56 +243,35 @@ export function bakeModel(root, { recolor, only, skip } = {}) {
   const inside = (o, a) => { for (; o; o = o.parent) if (o === a) return true; return false; };
   root.traverse((o) => {
     if (!o.isMesh || (only && !inside(o, only)) || (skip && inside(o, skip))) return;
-    const g = o.geometry.clone().applyMatrix4(base.clone().multiply(o.matrixWorld));
-    const c = o.material.color.clone();
-    if (/FireGlow/.test(o.material.name)) c.set('#ff7a1a');
-    recolor?.(o.material.name, c);
-    out.push(part(g, c, ...look(o.material.name, o.material)));
+    out.push(paint(o, base.clone().multiply(o.matrixWorld), recolor));
   });
   return merge(out);
 }
 
-/** Characters are drawn larger than their collision size: big heads and hands read better from the play camera. */
-export const BODY_SCALE = 1.2;
 const VERT = `
-#define BODY_SCALE ${BODY_SCALE.toFixed(2)}
 attribute vec4 aMat; varying vec4 vMat; varying vec3 vObj;
-uniform vec4 uWalk; // step phase, stride, breath phase, shiver
 `;
-const DEFORM = `
-vMat = aMat; vObj = position; float mY = position.y / BODY_SCALE;
-if (uWalk.y + uWalk.w > 0.0 || uWalk.z > 0.0) {
-  float leg = 1.0 - smoothstep(0.08, 0.40, mY);
-  float side = clamp(position.x * 14.0, -1.0, 1.0) * 1.5708;
-  transformed.z += sin(uWalk.x + side) * uWalk.y * leg;
-  transformed.y += max(0.0, cos(uWalk.x + side)) * uWalk.y * 0.55 * leg;
-  float chest = smoothstep(0.28, 0.55, mY) * (1.0 - smoothstep(0.75, 1.0, mY));
-  transformed.xz *= 1.0 + 0.022 * sin(uWalk.z) * chest;
-  float head = smoothstep(0.72, 1.05, mY);
-  transformed.x += sin(uWalk.x) * uWalk.y * 0.16 * head + sin(uWalk.z * 9.0) * uWalk.w * (0.3 + head);
-  transformed.y += sin(uWalk.z) * 0.008 * head;
-}
-`;
+const DEFORM = 'vMat = aMat; vObj = position;';
 const FRAG = `
-varying vec4 vMat; varying vec3 vObj; uniform vec3 uRim; uniform vec4 uFlash;
+varying vec4 vMat; varying vec3 vObj; uniform vec3 uRim; uniform vec4 uFlash; uniform float uGround;
 `;
 // Hand-painted look: everything is a little darker and cooler near the ground, wood gets a few broad grain bands.
 const DETAIL = `
 float dT = vMat.w;
-diffuseColor.rgb *= mix(vec3(0.74, 0.72, 0.82), vec3(1.0), smoothstep(0.0, 0.55, vObj.y));
+diffuseColor.rgb *= mix(vec3(1.0), vec3(0.74, 0.72, 0.82), uGround * (1.0 - smoothstep(0.0, 0.55, vObj.y)));
 if (dT > 1.5 && dT < 2.5) {
   float g = vObj.y * 7.0 + sin(vObj.x * 5.0 + vObj.z * 3.0) * 0.35;
   diffuseColor.rgb *= 0.93 + 0.1 * smoothstep(0.35, 0.5, abs(fract(g) - 0.5));
 }
 `;
 
-/** One material per character (own animation state) or one shared by all static props. */
-export function uber({ rim = '#000000', rimPower = 1 } = {}) {
+/** One material per character (it can flash) or one shared by all static props. `ground`: how much darker the feet of things are. */
+export function uber({ rim = '#000000', rimPower = 1, ground = 1 } = {}) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true });
   const u = m.userData.u = {
-    uWalk: { value: new THREE.Vector4() },
     uRim: { value: new THREE.Color(rim).multiplyScalar(rimPower) },
     uFlash: { value: new THREE.Vector4(1, 1, 1, 0) },
+    uGround: { value: ground },
   };
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);

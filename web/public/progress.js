@@ -1,15 +1,19 @@
-// Stars, best takings and finished lessons, kept in this browser. Works without storage too, it just forgets.
+// Stars, best takings, savings, shop gear and finished lessons, kept in this browser. Works without storage too, it just forgets.
 import { LEVELS } from '../shared/levels.js';
+import { GEAR } from '../shared/gear.js';
 
-const KEY = 'bite-and-hide';
-const data = { stars: {}, cash: {}, learned: [] };
+const KEY = 'bite-and-hide', RULES = 2; // RULES goes up when takings and lessons are no longer comparable
+const data = { rules: RULES, stars: {}, cash: {}, learned: [], saved: 0, gear: {} }; // gear: { mop: true } is in use, false is put away
 try {
   const old = JSON.parse(localStorage.getItem(KEY)) || {};
   for (let n = 1; n <= LEVELS.length; n++) {
     if (old.stars?.[n] > 0) data.stars[n] = Math.min(3, Math.trunc(old.stars[n]));
-    if (old.cash?.[n] > 0) data.cash[n] = Math.trunc(old.cash[n]);
+    if (old.rules === RULES && old.cash?.[n] > 0) data.cash[n] = Math.trunc(old.cash[n]);
   }
-  if (Array.isArray(old.learned)) data.learned = old.learned.filter((l) => typeof l === 'string');
+  if (old.rules === RULES && Array.isArray(old.learned)) data.learned = old.learned.filter((l) => typeof l === 'string');
+  // Whoever played before the shop opened starts with their best takings.
+  data.saved = old.saved >= 0 ? Math.trunc(old.saved) : Object.values(data.cash).reduce((a, v) => a + v, 0);
+  for (const id of Object.keys(GEAR)) if (typeof old.gear?.[id] === 'boolean') data.gear[id] = old.gear[id];
 } catch { /* private mode or damaged data: start fresh */ }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* no storage */ } };
 
@@ -26,6 +30,23 @@ export function learn(id) {
   data.learned.push(id);
   save();
 }
+// ---- the shop. With ?levels=all everything is free, and nothing of it is saved.
+export const freeShop = everything;
+const gear = everything ? {} : data.gear;
+export const savings = () => data.saved;
+export const owns = (id) => id in gear;
+/** What the chef takes to the next shift. */
+export const gearInUse = () => Object.keys(gear).filter((id) => gear[id]);
+/** Money from a shift that was not raided. */
+export function earn(cash) { data.saved += cash; save(); }
+export function buy(id) {
+  if (owns(id) || (!everything && data.saved < GEAR[id].price)) return false;
+  if (!everything) data.saved -= GEAR[id].price;
+  gear[id] = true;
+  save();
+  return true;
+}
+export function toggleGear(id) { gear[id] = !gear[id]; save(); }
 /** @returns {boolean} true when this is a new best */
 export function record(n, stars, cash) {
   const best = stars > 0 && cash > bestOf(n);

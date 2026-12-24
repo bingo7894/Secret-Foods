@@ -10,6 +10,7 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { WebSocketServer } from 'ws';
 import { Sim, DT, MAX_PLAYERS } from './shared/sim.js';
 import { clampLevel } from './shared/levels.js';
+import { validGear } from './shared/gear.js';
 
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), 'dist');
 const TYPES = {
@@ -81,11 +82,12 @@ class Room {
     this.last = performance.now();
     this.acc = 0;
   }
-  join(ws) {
+  join(ws, gear) {
     const id = `p${this.nextPid++}`;
     const p = this.sim.addPlayer(id);
     if (!p) return false;
-    this.clients.set(ws, { id, slot: p.slot, queue: [], ack: 0 });
+    this.clients.set(ws, { id, slot: p.slot, gear: validGear(gear), queue: [], ack: 0 });
+    this.shareGear();
     this.emptySince = 0;
     send(ws, { t: 'joined', code: this.code, id, slot: p.slot });
     this.lobby();
@@ -96,9 +98,12 @@ class Room {
     if (!c) return;
     this.sim.removePlayer(c.id);
     this.clients.delete(ws);
+    this.shareGear();
     if (!this.clients.size) this.emptySince = performance.now();
     this.lobby();
   }
+  /** Both chefs use what either of them owns. */
+  shareGear() { this.sim.setGear([...this.clients.values()].flatMap((c) => c.gear)); }
   lobby() {
     const m = { t: 'lobby', slots: [...this.clients.values()].map((c) => c.slot), started: this.started, level: this.sim.level };
     for (const ws of this.clients.keys()) send(ws, m);
@@ -144,11 +149,11 @@ function onMessage(ws, raw) {
     const r = new Room(clampLevel(m.level), learned);
     rooms.set(r.code, r);
     ws.room = r;
-    r.join(ws);
+    r.join(ws, m.gear);
   } else if (m.t === 'join' && !room) {
     const r = rooms.get(String(m.code || '').toUpperCase());
     if (!r) return send(ws, { t: 'error', msg: 'Room not found. Check the code.' });
-    if (!r.join(ws)) return send(ws, { t: 'error', msg: `Room is full (${MAX_PLAYERS} players).` });
+    if (!r.join(ws, m.gear)) return send(ws, { t: 'error', msg: `Room is full (${MAX_PLAYERS} players).` });
     ws.room = r;
   } else if (m.t === 'start' && room && !room.started) {
     room.started = true;
@@ -161,8 +166,11 @@ function onMessage(ws, raw) {
     const c = room.clients.get(ws);
     for (const cmd of m.c.slice(0, 30)) {
       if (!Array.isArray(cmd) || !Number.isSafeInteger(cmd[0]) || c.queue.length >= 60) continue;
-      c.queue.push([cmd[0], num(cmd[1]), num(cmd[2]), cmd[3] & 7]);
+      c.queue.push([cmd[0], num(cmd[1]), num(cmd[2]), cmd[3] & 15]);
     }
+  } else if (m.t === 'gear' && room) {
+    room.clients.get(ws).gear = validGear(m.gear);
+    room.shareGear();
   } else if (m.t === 'ping') send(ws, { t: 'pong', at: Number(m.at) || 0 });
 }
 

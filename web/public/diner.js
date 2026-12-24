@@ -56,8 +56,9 @@ export function makeEnvironment(renderer) {
 }
 
 export class Diner {
-  constructor(scene, models, surfaces) {
+  constructor(scene, models, surfaces, larder) {
     this.scene = scene;
+    this.larder = larder;
     this.models = models;
     this.surf = surfaces;
     this.baked = new Map();
@@ -137,7 +138,7 @@ export class Diner {
 
   model(name, skip) {
     const key = skip ? `${name} without lid` : name;
-    if (!this.baked.has(key)) this.baked.set(key, bakeModel(this.models[name], { skip }));
+    if (!this.baked.has(key)) this.baked.set(key, this.models[name] ? bakeModel(this.models[name], { skip }) : this.larder.thing(name));
     return this.baked.get(key).clone();
   }
   /** Put a baked model into the static mesh. */
@@ -164,6 +165,13 @@ export class Diner {
       if (s.kind === 'processor') this.processor = this.live(this.model(s.model), s.x, s.z);
       else this.put(s.model, s.x, s.z);
     }
+    { // the sign at the door: closed on one side, open on the other
+      const { things } = this.models, sign = things.children.find((o) => o.name === 'open_sign'), board = sign.children.find((o) => o.name === 'Board'), { x, z } = map.openSign;
+      this.parts.push(bakeModel(things, { only: sign, skip: board }).translate(x, 0, z));
+      this.board = this.live(bakeModel(things, { only: board }), x, z);
+      this.board.position.add(board.position);
+      this.board.rotation.x = this.flip ?? 0;
+    }
     this.lids = map.hides.map((h) => {
       let lid = null;
       this.models[h.model].traverse((o) => { if (!lid && o.name.startsWith(h.lid)) lid = o; });
@@ -175,6 +183,12 @@ export class Diner {
     });
     this.wetSign = map.sign && this.live(this.model('prop_wet_sign'), map.sign.dock.x, map.sign.dock.z);
     this.radio = map.radio && this.live(this.model('prop_radio'), map.radio.x, map.radio.z);
+    { // On the side of the processor that has no wall next to it.
+      const p = map.stations.find((q) => q.kind === 'processor');
+      this.booster = this.live(this.model('booster').scale(1.3, 1.3, 1.3), p.x + (map.chute ? -0.36 : 0.4), p.z + 0.36);
+    }
+    if (map.cart) this.put('cart_dock', map.cart.x, map.cart.z);
+    this.cart = map.cart && this.live(this.model('serving_cart'), map.cart.x, map.cart.z);
     this.chute = map.chute && this.live(this.chuteBox(), map.chute.x, map.chute.z);
     if (map.chute) { // where things land: a padded mat with a target
       const { x, z } = map.chute.out;
@@ -597,7 +611,8 @@ export class Diner {
     this.group.add(this.floorLight);
   }
 
-  update(t, dt, busyProcessor, chute, motion) {
+  /** busy: the processor runs. turbo: it is overclocked. chute: seconds until something drops out. open: which side the door sign shows. */
+  update(t, dt, { busy, turbo, chute, motion, open, siren }) {
     // The word HIDE cannot help itself.
     const k = t % 9, off = motion && ((k > 6.2 && k < 6.28) || (k > 6.4 && k < 6.5) || (k > 6.62 && k < 7.5));
     this.neon[2].userData.mat.color.copy(this.neon[2].userData.base).multiplyScalar(off ? 0.05 : 1);
@@ -608,9 +623,18 @@ export class Diner {
       this.bulbs.instanceColor.needsUpdate = true;
     }
     this.fire.intensity = 2.2 + (motion ? Math.sin(t * 13) * 0.6 + Math.sin(t * 29) * 0.4 : 0);
-    const wob = busyProcessor ? Math.sin(t * 38) * 0.035 : 0;
+    this.flip = (this.flip ?? 0) + ((open ? Math.PI : 0) - (this.flip ?? 0)) * (motion ? 1 - Math.exp(-dt * 7) : 1);
+    this.board.rotation.x = this.flip + (motion ? Math.sin(t * 1.7) * 0.05 : 0);
+    if (siren || this.siren) { // blue and red light sweeps over the diner
+      this.siren = siren;
+      this.rim.color.set(!siren ? this.theme.rim : Math.sin(t * 9) > 0 ? '#ff3040' : '#3070ff');
+      this.rim.intensity = siren && motion ? 3.2 : 0.8;
+    }
+    const wob = busy ? Math.sin(t * 38) * 0.035 : 0;
     this.processor.scale.set(1 + wob, 1 - wob, 1 + wob);
-    this.processor.rotation.z = busyProcessor ? Math.sin(t * 31) * 0.02 : 0;
+    this.processor.rotation.z = busy ? Math.sin(t * 31) * 0.02 : 0;
+    this.booster.visible = turbo;
+    this.booster.position.y = 0.62 + (busy && motion ? Math.abs(Math.sin(t * 47)) * 0.04 : 0);
     if (this.chute) { const q = chute > 0 ? Math.sin(t * 34) * 0.07 * Math.min(1, chute) : 0; this.chute.scale.set(1 + q, 1 - q, 1 + q); }
     if (this.tread) this.treadTex.offset.x = (this.treadTex.offset.x - (this.map.belt.vx * dt * this.treadTex.repeat.x) / (this.map.belt.x1 - this.map.belt.x0)) % 1;
   }

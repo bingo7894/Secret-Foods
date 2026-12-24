@@ -35,14 +35,24 @@ function air(t, dur, vol, { f = 1200, to = f, q = 0.8, type = 'bandpass', attack
 const notes = (list, gap, dur, vol, o) => list.forEach((f, i) => osc(f, now() + i * gap, dur, vol, o));
 
 const SFX = {
-  // Cast-iron pan: a thump, a slap, and partials that do not line up like a musical note.
+  // The flat of a big knife: a thump, a slap, and partials that do not line up like a musical note.
   bonk() {
     const t = now();
     osc(170, t, 0.2, 0.9, { to: 48 });
     air(t, 0.05, 0.7, { f: 2600, q: 0.5 });
     [[523, 0.34, 0.85], [1217, 0.22, 0.6], [1949, 0.13, 0.42], [3083, 0.08, 0.3]].forEach(([f, v, d]) => osc(f, t, d, v, { to: f * 0.985, wet: 0.5 }));
   },
-  chop() { const t = now(); for (const d of [0, 0.09, 0.17]) { air(t + d, 0.045, 0.5, { f: 3200, to: 900 }); osc(210, t + d, 0.07, 0.4, { to: 90 }); } },
+  chop() { const t = now(); air(t, 0.045, 0.5, { f: 3200, to: 900 }); osc(210 + Math.random() * 40, t, 0.07, 0.42, { to: 90 }); },
+  raise() { const t = now(); air(t, 0.32, 0.22, { f: 900, to: 5200, q: 2, attack: 0.12 }); osc(1500, t + 0.05, 0.3, 0.05, { to: 2600, attack: 0.08, wet: 0.4 }); },
+  ready() { const t = now(); osc(3136, t, 0.5, 0.14, { wet: 0.7 }); osc(4699, t + 0.03, 0.4, 0.07, { wet: 0.7 }); },
+  whiff() { air(now(), 0.16, 0.4, { f: 1400, to: 420, q: 1.4, attack: 0.03 }); },
+  clang() { const t = now(); air(t, 0.03, 0.7, { f: 4200, q: 0.5 }); [[1480, 0.3, 0.9], [2217, 0.22, 0.7], [3520, 0.14, 0.5], [5274, 0.08, 0.35]].forEach(([f, v, d]) => osc(f, t, d, v, { to: f * 0.99, wet: 0.6 })); },
+  pick() { osc(520, now(), 0.07, 0.16, { type: 'triangle', to: 780 }); },
+  plate() { const t = now(); osc(1760, t, 0.12, 0.12, { type: 'triangle', to: 1700, wet: 0.3 }); osc(300, t, 0.06, 0.2, { to: 160 }); },
+  open() { notes([659, 784, 988, 1319], 0.08, 0.35, 0.2, { type: 'triangle', wet: 0.5 }); const t = now() + 0.34; for (let i = 0; i < 3; i++) osc(2093, t + i * 0.12, 0.3, 0.1, { wet: 0.7 }); },
+  siren() { const t = now(); for (let i = 0; i < 3; i++) { osc(560, t + i * 0.6, 0.32, 0.13, { type: 'sawtooth', to: 880, wet: 0.3 }); osc(880, t + i * 0.6 + 0.3, 0.32, 0.13, { type: 'sawtooth', to: 560, wet: 0.3 }); } },
+  whistle() { const t = now(); for (const d of [0, 0.22]) for (let i = 0; i < 5; i++) osc(2350 + (i % 2) * 190, t + d + i * 0.03, 0.05, 0.16, { type: 'square', wet: 0.2 }); },
+  beep() { notes([1568, 1568], 0.09, 0.07, 0.16, { type: 'square' }); },
   sizzle() { air(now(), 0.9, 0.34, { f: 5200, to: 3400, q: 0.6, attack: 0.03 }); },
   serve() { notes([784, 1047, 1319], 0.07, 0.5, 0.2, { type: 'triangle', wet: 0.5 }); osc(2637, now() + 0.2, 0.9, 0.07, { wet: 0.8 }); },
   mop() { const t = now(); air(t, 0.2, 0.36, { f: 700, to: 2100, q: 2.5, attack: 0.05 }); osc(480, t + 0.05, 0.13, 0.1, { to: 980 }); },
@@ -54,6 +64,8 @@ const SFX = {
   },
   pass() { notes([523, 659, 784, 1047, 1319], 0.1, 0.7, 0.2, { type: 'triangle', wet: 0.6 }); },
   grind() { const t = now(); for (let i = 0; i < 13; i++) { osc(88 + (i % 3) * 21, t + i * 0.16, 0.17, 0.2, { type: 'sawtooth' }); air(t + i * 0.16, 0.12, 0.2, { f: 700 + (i % 2) * 500 }); } },
+  turbo() { const t = now(); osc(90, t, 1.05, 0.3, { type: 'sawtooth', to: 420, attack: 0.05 }); osc(180, t + 0.05, 1, 0.14, { type: 'square', to: 880, attack: 0.08 }); for (let i = 0; i < 12; i++) air(t + i * 0.085, 0.07, 0.24, { f: 900 + i * 180 }); air(t + 1.05, 0.35, 0.3, { f: 3200, to: 500 }); },
+  buy() { notes([1047, 1319, 1568, 2093], 0.06, 0.4, 0.2, { type: 'triangle', wet: 0.5 }); const t = now(); air(t, 0.05, 0.5, { f: 5200, q: 0.6 }); osc(2637, t + 0.24, 0.8, 0.12, { wet: 0.7 }); },
   hide() { const t = now(); air(t, 0.22, 0.4, { f: 500, to: 180, attack: 0.03 }); osc(130, t + 0.14, 0.18, 0.6, { to: 62 }); air(t + 0.14, 0.05, 0.4, { f: 1800 }); },
   soda() { const t = now(); air(t, 0.7, 0.24, { f: 7000, to: 4200, type: 'highpass', attack: 0.03 }); for (let i = 0; i < 7; i++) osc(500 + Math.random() * 900, t + 0.1 + i * 0.07, 0.06, 0.09, { to: 1700 }); },
   radio() { air(now(), 0.25, 0.2, { f: 1800, to: 3600, q: 3 }); notes([392, 523, 440, 659, 523], 0.11, 0.2, 0.1, { type: 'square' }); },

@@ -1,0 +1,383 @@
+// Toy puppets: every character is one skinned mesh whose parts sit stiff on their own bone, posed in code.
+// Models come from ../assets/blender/cast. They look along +z, their right hand is at -x and arms hang down at rest,
+// so turning an arm by -90 degrees about x points it forward.
+import * as THREE from 'three';
+import { merge, paint, uber } from './surfaces.js';
+
+/** Characters are drawn larger than their collision size: big heads and hands read better from the play camera. */
+export const BODY_SCALE = 1.2;
+const HIDDEN = new Set(['KO', 'Open', 'Mop', 'Sheath']); // only shown by some poses
+const FULL = Math.PI / 2;
+const clamp = (v, a = 0, b = 1) => Math.min(Math.max(v, a), b);
+const ease = (t) => t * t * (3 - 2 * t);
+const lerp = (a, b, t) => a + (b - a) * t;
+
+/** Turn a loaded character into what all its puppets share. `skip` names parts this variant does not have. */
+export function carve(root, { skip = [], recolor } = {}) {
+  const bones = [], geo = [], at = new Map();
+  root.updateMatrixWorld(true);
+  root.traverse((o) => {
+    if (!o.name || o.isMesh || skip.includes(o.name)) return;
+    const p = o.getWorldPosition(new THREE.Vector3()), id = bones.length;
+    at.set(o, id);
+    bones.push({ name: o.name, up: at.get(o.parent) ?? -1, p });
+    for (const m of o.children) {
+      if (!m.isMesh) continue;
+      const g = paint(m, m.matrixWorld, recolor), n = g.attributes.position.count;
+      g.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint8Array(n * 4).map((_, i) => (i % 4 ? 0 : id)), 4));
+      g.setAttribute('skinWeight', new THREE.BufferAttribute(new Uint8Array(n * 4).map((_, i) => (i % 4 ? 0 : 255)), 4, true));
+      geo.push(g);
+    }
+  });
+  return { bones, geo: merge(geo), inverse: bones.map((b) => new THREE.Matrix4().makeTranslation(-b.p.x, -b.p.y, -b.p.z)) };
+}
+
+const N = 7; // per bone: turn x y z, move x y z, size
+
+export class Puppet {
+  constructor(kind, { rim = '#ffd9a0', rimPower = 0.8, scale = 1 } = {}) {
+    this.kind = kind;
+    this.bones = kind.bones.map((b) => {
+      const o = new THREE.Bone(), up = kind.bones[b.up];
+      o.position.copy(b.p);
+      if (up) o.position.sub(up.p);
+      o.userData.rest = o.position.clone();
+      return o;
+    });
+    kind.bones.forEach((b, i) => { if (b.up >= 0) this.bones[b.up].add(this.bones[i]); });
+    this.index = Object.fromEntries(kind.bones.map((b, i) => [b.name, i * N]));
+    this.skeleton = new THREE.Skeleton(this.bones, kind.inverse);
+    this.mesh = new THREE.SkinnedMesh(kind.geo, uber({ rim, rimPower, ground: 0.45 }));
+    this.mesh.add(this.bones[0]);
+    this.mesh.bind(this.skeleton, new THREE.Matrix4());
+    this.mesh.castShadow = this.mesh.receiveShadow = true;
+    this.mesh.frustumCulled = false;
+    this.size = BODY_SCALE * scale;
+    this.want = new Float32Array(this.bones.length * N);
+    this.now = new Float32Array(this.bones.length * N);
+    this.seed = Math.random() * 10;
+    this.rest();
+    this.now.set(this.want);
+    this.settle(1);
+  }
+  get flash() { return this.mesh.material.userData.u.uFlash.value; }
+  dispose() { this.skeleton.dispose(); this.mesh.material.dispose(); }
+
+  /** Start a pose from the rest position. The calls below add to it. */
+  rest() {
+    this.want.fill(0);
+    this.kind.bones.forEach((b, i) => { this.want[i * N + 6] = HIDDEN.has(b.name) ? 0 : 1; });
+    this.squash = 0;
+  }
+  turn(name, x = 0, y = 0, z = 0) {
+    const i = this.index[name];
+    if (i === undefined) return;
+    this.want[i] += x;
+    this.want[i + 1] += y;
+    this.want[i + 2] += z;
+  }
+  move(name, x = 0, y = 0, z = 0) {
+    const i = this.index[name];
+    if (i === undefined) return;
+    this.want[i + 3] += x;
+    this.want[i + 4] += y;
+    this.want[i + 5] += z;
+  }
+  show(name, size = 1) { const i = this.index[name]; if (i !== undefined) this.want[i + 6] = size; }
+  /** Both arms or both legs, mirrored: `out` swings them away from the body. */
+  arms(x, out = 0) { this.turn('ArmL', x, 0, out); this.turn('ArmR', x, 0, -out); }
+  legs(x, out = 0) { this.turn('LegL', x, 0, out); this.turn('LegR', x, 0, -out); this.turn('LegL2', x, 0, out); this.turn('LegR2', x, 0, -out); }
+  /** 1 = furious, -1 = worried. */
+  brows(mood) {
+    this.turn('BrowL', 0, 0, mood * 0.45);
+    this.turn('BrowR', 0, 0, -mood * 0.45);
+    for (const b of ['BrowL', 'BrowR']) this.move(b, 0, mood > 0 ? -0.025 * mood : -0.05 * mood, 0);
+  }
+  dizzy() { this.show('KO'); this.show('Eyes', 0); this.show('Open'); }
+
+  /** Walk, trot or waddle. `go` 0 to 1, `step` is how far the legs reach. */
+  walk(phase, go, step = 0.85, roll = 0.07) {
+    if (go < 0.01) return;
+    const s = Math.sin(phase), c = Math.cos(phase);
+    this.turn('LegL', s * step * go);
+    this.turn('LegR', -s * step * go);
+    this.turn('LegL2', Math.sin(phase + 2) * step * go);
+    this.turn('LegR2', -Math.sin(phase + 2) * step * go);
+    this.move('LegL', 0, Math.max(0, c) * 0.05 * go, s * 0.03 * go);
+    this.move('LegR', 0, Math.max(0, -c) * 0.05 * go, -s * 0.03 * go);
+    this.move('Body', 0, Math.abs(c) * 0.045 * go, 0);
+    this.turn('Body', 0, -s * 0.12 * go, c * roll * go);
+    this.turn('Head', 0, s * 0.08 * go, -c * roll * 0.7 * go);
+    this.turn('Top', 0, 0, -c * 0.03 * go);
+  }
+
+  /** Glide towards the pose. `rate`: how quickly, per second. */
+  settle(dt, rate = 20) {
+    const k = dt >= 1 ? 1 : 1 - Math.exp(-dt * rate), q = dt >= 1 ? 1 : 1 - Math.exp(-dt * 45), { now, want } = this;
+    const t = performance.now() / 1000 + this.seed, blink = t % 3.4 < 0.11 ? 0.12 : 1;
+    this.bones.forEach((b, i) => {
+      const a = i * N, { rest } = b.userData;
+      for (let j = 0; j < 6; j++) now[a + j] += (want[a + j] - now[a + j]) * k;
+      now[a + 6] += (want[a + 6] - now[a + 6]) * q;
+      b.rotation.set(now[a], now[a + 1], now[a + 2]);
+      b.position.set(rest.x + now[a + 3], rest.y + now[a + 4], rest.z + now[a + 5]);
+      const s = Math.max(now[a + 6], 1e-4);
+      b.scale.set(s, i * N === this.index.Eyes ? s * blink : s, s);
+    });
+    this.flat = (this.flat || 0) + (this.squash - (this.flat || 0)) * q;
+    this.mesh.scale.set(this.size * (1 + this.flat * 0.55), this.size * (1 - this.flat), this.size * (1 + this.flat * 0.55));
+  }
+}
+
+// ------------------------------------------------------------------ chefs
+/**
+ * o: phase, go (0..1 walking), T (seconds), held (has something in hand), drag, push (the cart), charge 0..1, work (at the board),
+ * act: { k: 'strike' | 'mop' | 'toss' | 'snooze' | 'clang' | 'serve', t: seconds since }, down 0..1, happy, sad
+ */
+export function poseChef(p, o) {
+  const { T, go } = o, act = o.act && o.act.t < 0.5 ? o.act : null;
+  p.rest();
+  const knife = !o.held && !o.drag && !o.push;
+  p.show('Knife', knife ? 1 : 0);
+  p.show('Sheath', knife ? 0 : 1);
+  p.walk(o.phase, go);
+  p.turn('Body', go * (o.drag ? 0.3 : 0.14));
+  p.turn('Head', -go * 0.08);
+  p.move('Body', 0, Math.sin(T * 2.6 + p.seed) * 0.006, 0);
+  const swing = Math.sin(o.phase) * go;
+  let rate = 20;
+
+  if (o.down > 0.01) { // knocked over, legs in the air
+    p.dizzy();
+    p.arms(-0.4 + Math.sin(T * 9) * 0.3, 1.5);
+    p.legs(-0.7, 0.2);
+    p.turn('LegL', Math.sin(T * 14) * 0.4);
+    p.turn('LegR', -Math.sin(T * 14) * 0.4);
+  } else if (o.happy) {
+    const hop = Math.abs(Math.sin(T * 6 + p.seed));
+    p.move('Body', 0, hop * 0.16, 0);
+    p.arms(-2.7 + Math.sin(T * 12) * 0.25, 0.35);
+    p.turn('Knife', -1.2);
+    p.show('Open', 1);
+    p.turn('Body', 0, Math.sin(T * 3) * 0.25);
+    p.squash = (1 - hop) * 0.07;
+  } else if (o.sad) {
+    p.turn('Head', 0.45 + Math.sin(T * 2) * 0.04, Math.sin(T * 1.7) * 0.2);
+    p.brows(-1);
+    p.arms(0.1, 0.05);
+  } else if (act?.k === 'mop') {
+    const w = Math.sin(act.t * 26);
+    p.show('Mop');
+    p.show('Knife', 0);
+    p.show('Sheath');
+    p.turn('ArmR', -0.95, 0, 0.35);
+    p.turn('ArmL', -1.05, 0, -0.35);
+    p.turn('Body', 0.28, w * 0.45);
+    p.turn('Head', 0.1, -w * 0.3);
+    rate = 34;
+  } else if (act?.k === 'toss') {
+    const k = clamp(act.t / 0.13);
+    p.arms(lerp(-2.5, -0.9, ease(k)), 0.1);
+    p.turn('Body', lerp(-0.25, 0.4, k));
+    rate = 45;
+  } else if (act && act.t < (act.k === 'clang' ? 0.5 : 0.36)) { // the blow: down fast, stay there a moment
+    const k = ease(clamp(act.t / 0.085)), back = act.k === 'clang' ? Math.sin(clamp((act.t - 0.09) / 0.4) * Math.PI) : 0;
+    p.turn('ArmR', lerp(-2.8, -0.72, k) - back * 1.3, 0, lerp(-0.3, 0.3, k));
+    p.turn('ArmL', lerp(-0.9, 0.7, k), 0, 0.4);
+    p.turn('Knife', 0.1, 0, FULL); // flat side first
+    p.show('Knife', 1.65 - clamp((act.t - 0.2) / 0.16) * 0.65);
+    p.turn('Body', lerp(-0.15, 0.42, k) - back * 0.4, lerp(-0.6, 0.55, k));
+    p.turn('Head', -0.15, lerp(0.5, -0.35, k));
+    p.turn('LegL', -0.55 * k);
+    p.turn('LegR', 0.5 * k);
+    p.brows(1);
+    p.show('Open');
+    p.squash = Math.sin(clamp(act.t / 0.3) * Math.PI) * 0.12;
+    rate = 75;
+  } else if (o.charge > 0) { // winding up: the blade goes up beside the hat and grows, so it reads from every side
+    const c = ease(clamp(o.charge * 1.15)), full = o.charge >= 1, shake = full ? Math.sin(T * 58) * 0.035 : 0;
+    p.turn('ArmR', lerp(-0.5, -2.7, c) + shake, 0, -0.75 * c);
+    p.move('ArmR', -0.04 * c, 0.12 * c, 0);
+    p.turn('Knife', lerp(-0.6, 1.45, c), 0, 0.75 * c);
+    p.show('Knife', 1 + 0.65 * c);
+    p.turn('ArmL', -1.15 * c, 0, 0.35 * c);
+    p.turn('Body', -0.14 * c, -0.6 * c + shake * 0.4);
+    p.turn('Head', 0.12 * c, 0.52 * c);
+    p.turn('LegL', -0.35 * c);
+    p.turn('LegR', 0.4 * c);
+    p.move('Body', 0, -0.02 * c, -0.03 * c);
+    p.brows(c);
+    p.squash = full ? 0.03 + shake * 0.4 : 0.05 * c;
+    rate = 30;
+  } else if (o.work) { // chopping, one stroke per beat of the sound
+    const w = Math.abs(Math.sin(T * 14.28));
+    p.turn('ArmR', -0.95 - w * 0.95, 0, 0.12);
+    p.turn('Knife', 0.75 - w * 0.6);
+    p.turn('ArmL', -1.0, 0, -0.3);
+    p.turn('Body', 0.2 - w * 0.05);
+    p.turn('Head', 0.28);
+    p.move('Head', 0, w * 0.012, 0);
+    p.brows(0.35);
+    rate = 45;
+  } else if (o.drag) { // both hands behind the back, leaning into it
+    p.arms(0.95 + swing * 0.08, 0.05);
+    p.turn('Body', 0.14, Math.sin(o.phase) * 0.06);
+    p.brows(0.5);
+  } else if (o.push) { // both hands on the handle of the cart
+    p.arms(-1.12 + swing * 0.05, 0.08);
+    p.turn('Body', 0.1 + go * 0.08);
+  } else if (o.held) {
+    p.arms(-1.38 + Math.abs(swing) * 0.06, -0.22);
+  } else {
+    p.turn('ArmL', -swing * 0.75, 0, 0.2);
+    p.turn('ArmR', swing * 0.5 - 0.12, 0, -0.2);
+    p.turn('Knife', 0.35);
+    if (go < 0.1) p.turn('Head', 0, Math.sin(T * 0.7 + p.seed) * 0.16 * (1 - go));
+  }
+  return rate;
+}
+
+// ------------------------------------------------------------------ guests
+const GAIT = [[0.7, 0.13], [0.95, 0.05], [0.5, 0.06]]; // boars waddle, deer trot, octo-folk ripple
+/**
+ * o: sp, phase, go, T, pose: 'sit' | 'eat' | 'wash' | 'smoke' | 'look' | 'shock' | 'panic' | 'stun' | 'happy' | 'walk',
+ * hurry 0..1 (patience running out), huh 0..1 (has noticed something)
+ */
+export function poseGuest(p, o) {
+  const { T, go, sp, pose } = o, [step, roll] = GAIT[sp] || GAIT[0], t = T + p.seed * 3;
+  p.rest();
+  p.walk(o.phase, go, pose === 'panic' ? 1.1 : step, roll);
+  p.turn('Body', go * 0.09);
+  p.move('Body', 0, Math.sin(t * 2.2) * 0.006, 0);
+  if (sp === 2) for (const [i, n] of ['LegL', 'LegR2', 'LegR', 'LegL2'].entries()) p.turn(n, Math.sin(t * 2.6 + i * 1.6) * 0.12, 0, Math.cos(t * 2.6 + i * 1.6) * 0.08); // tentacles never rest
+  if (sp === 1) p.turn('Head', 0, Math.sin(t * 1.3) * 0.12);
+  const swing = Math.sin(o.phase) * go;
+  let rate = 16;
+
+  switch (pose) {
+    case 'sit': {
+      const tap = o.hurry > 0.55 ? Math.abs(Math.sin(t * 9)) : 0;
+      sit(p, sp);
+      p.turn('ArmL', -1.05, 0, -0.12);
+      p.turn('ArmR', -1.05 - tap * 0.3, 0, 0.12); // drums on the table when it takes too long
+      p.turn('Head', 0.02 - tap * 0.03, Math.sin(t * 0.8) * 0.2, Math.sin(t * 1.1) * 0.05);
+      p.brows(o.hurry > 0.55 ? (o.hurry - 0.4) * 1.5 : -0.2);
+      break;
+    }
+    case 'eat': {
+      const w = Math.sin(t * 9), bite = Math.max(0, w);
+      sit(p, sp);
+      p.turn('ArmR', -1.15 - bite * 1.1, 0, 0.3);
+      p.turn('ArmL', -1.15 - Math.max(0, -w) * 1.1, 0, -0.3);
+      p.turn('Head', 0.12 - Math.abs(w) * 0.1, 0, w * 0.06);
+      p.show('Open', Math.abs(w) > 0.55 ? 1 : 0);
+      p.squash = Math.abs(w) * 0.025;
+      break;
+    }
+    case 'wash': // at the mirror: straightens up, whistles a tune
+      p.turn('ArmL', -1.9 + Math.sin(t * 7) * 0.25, 0, 0.3);
+      p.turn('ArmR', -0.35, 0, -0.5);
+      p.turn('Head', -0.05, Math.sin(t * 2) * 0.35, Math.sin(t * 4) * 0.1);
+      p.turn('Body', 0, 0, Math.sin(t * 2) * 0.05);
+      break;
+    case 'smoke': { // a break outside: leans back, one hand up now and then
+      const up = clamp(Math.sin(t * 1.2) * 2.4 - 0.6);
+      p.turn('ArmR', -0.3 - up * 1.75, 0, 0.35 * up - 0.15);
+      p.turn('ArmL', 0.25, 0, 0.35);
+      p.turn('Body', -0.07, Math.sin(t * 0.7) * 0.15);
+      p.turn('Head', -0.12 * (1 - up), Math.sin(t * 0.9) * 0.25);
+      p.brows(-0.4);
+      break;
+    }
+    case 'look': // hand above the eyes
+      p.turn('ArmR', -2.25, 0, 0.35);
+      p.turn('ArmL', 0, 0, 0.3);
+      p.turn('Head', 0.05, Math.sin(t * 3) * 0.2);
+      p.brows(-0.8);
+      break;
+    case 'shock':
+      p.arms(-2.9 + Math.sin(T * 40) * 0.08, 0.45);
+      p.move('Body', 0, Math.abs(Math.sin(T * 16)) * 0.14, 0);
+      p.turn('Head', -0.2);
+      p.show('Open', 1.25);
+      p.show('Eyes', 1.18);
+      p.brows(-1.6);
+      p.legs(0, 0.25);
+      rate = 40;
+      break;
+    case 'panic':
+      p.arms(-2.8 + Math.sin(T * 22) * 0.35, 0.4 + Math.cos(T * 22) * 0.2);
+      p.turn('Body', 0.2);
+      p.show('Open', 1.2);
+      p.show('Eyes', 1.15);
+      p.brows(-1.6);
+      rate = 30;
+      break;
+    case 'stun':
+      p.dizzy();
+      p.arms(0.1, 0.5 + Math.sin(T * 7) * 0.2);
+      p.turn('Body', Math.sin(T * 5) * 0.1, 0, Math.cos(T * 5) * 0.16);
+      p.turn('Head', Math.cos(T * 5) * 0.2, 0, Math.sin(T * 5) * 0.25);
+      break;
+    case 'happy':
+      p.turn('ArmL', -swing * 0.6, 0, 0.3);
+      p.turn('ArmR', -2.6 + Math.sin(T * 13) * 0.3, 0, -0.35); // waves goodbye
+      p.move('Body', 0, Math.abs(Math.sin(o.phase * 0.5)) * 0.06 * go, 0);
+      p.show('Open', 0.8);
+      break;
+    default:
+      p.turn('ArmL', -swing * 0.7, 0, 0.22);
+      p.turn('ArmR', swing * 0.7, 0, -0.22);
+  }
+  if (o.huh > 0 && pose !== 'panic' && pose !== 'shock') { // something is not right over there
+    p.brows(-o.huh);
+    p.move('Head', 0, 0.03 * o.huh, 0.02 * o.huh);
+    p.turn('Top', 0, 0, Math.sin(T * 18) * 0.05 * o.huh);
+  }
+  if (o.mad && pose === 'sit') p.brows(1.1);
+  return rate;
+}
+function sit(p, sp) {
+  if (sp === 2) return; // tentacles simply drape over the seat
+  p.legs(-1.4, 0.1);
+  p.move('Body', 0, -0.05, 0);
+}
+
+/** Lying on the back, out cold. `kick` makes the last seconds before waking visible. */
+export function poseOut(p, { T, dragged, waking }) {
+  p.rest();
+  p.dizzy();
+  const w = waking ? Math.sin(T * 40) * 0.25 : 0;
+  p.turn('ArmL', dragged ? -2.9 : -0.2, 0, dragged ? 0.35 : 1.75 + Math.sin(T * 2.2) * 0.05);
+  p.turn('ArmR', dragged ? -2.9 : -0.2, 0, dragged ? -0.35 : -1.75 - Math.sin(T * 2.2) * 0.05);
+  p.legs(dragged ? -0.45 : -0.1 + w, 0.22);
+  p.turn('Head', -0.1 + w * 0.5, 0, Math.sin(T * 2.6) * 0.14 + w);
+  p.squash = -0.02;
+  return 14;
+}
+
+/** o: phase, go, T, call 0..1 (reporting on the radio), stun, look (scanning a room), angry */
+export function poseCop(p, o) {
+  const { T, go } = o, swing = Math.sin(o.phase) * go;
+  p.rest();
+  p.walk(o.phase, go, 0.75, 0.1);
+  p.brows(0.55);
+  if (o.stun) {
+    p.dizzy();
+    p.arms(0.1, 0.6 + Math.sin(T * 7) * 0.2);
+    p.turn('Body', Math.sin(T * 5) * 0.12, 0, Math.cos(T * 5) * 0.18);
+    p.turn('Head', Math.cos(T * 5) * 0.25, 0, Math.sin(T * 5) * 0.3);
+    p.turn('Top', 0.1, 0, 0.18);
+  } else if (o.call > 0) { // reports what they see: one hand points, the other holds the radio
+    p.turn('ArmL', -2.15, 0, -0.5);
+    p.turn('ArmR', -1.55 + Math.sin(T * 12) * 0.08, 0, 0.05);
+    p.show('Open', Math.sin(T * 24) > 0 ? 1 : 0);
+    p.turn('Body', 0.08, 0.15);
+    p.brows(0.8);
+  } else {
+    p.turn('ArmL', go > 0.2 ? -swing * 0.8 : 0.55, 0, go > 0.2 ? 0.25 : -0.25); // hands behind the back while looking around
+    p.turn('ArmR', go > 0.2 ? swing * 0.8 : 0.55, 0, go > 0.2 ? -0.25 : 0.25);
+    if (go < 0.3) p.turn('Head', 0.05, Math.sin(T * 2.4) * 0.5);
+  }
+  return 18;
+}

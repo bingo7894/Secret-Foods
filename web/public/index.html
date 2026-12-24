@@ -22,6 +22,7 @@
       <div id="bar"><i id="fill"></i><i id="floor"></i></div>
     </div>
     <i class="dome blue"></i>
+    <div id="alarm" hidden></div>
   </div>
   <div id="stats" class="panel">
     <div class="row"><span id="night"></span><b id="clock"></b></div>
@@ -45,7 +46,7 @@
   <div id="stick"><i></i></div>
   <div id="pads">
     <button data-act="4">Toss</button>
-    <button data-act="2">Bonk<small>or mop</small></button>
+    <button data-act="2">Knife<small>hold, or mop</small></button>
     <button data-act="1">Use<small>grab, serve</small></button>
   </div>
 </div>
@@ -83,6 +84,7 @@
     <div id="worlds"></div>
     <div class="row">
       <label class="tick"><input type="checkbox" id="replay"> Show lessons again</label>
+      <button id="pickShop" class="btn teal"><span>Shop</span><small></small></button>
       <button id="pickBack" class="btn plain">Back</button>
     </div>
   </div>
@@ -93,19 +95,37 @@
     <p id="cardWorld"></p>
     <h2 id="cardTitle"></h2>
     <div id="cardNews"></div>
+    <div id="cardMenu"></div>
     <div id="cardGoals"></div>
-    <button id="open" class="btn go center">Open the doors</button>
+    <button id="open" class="btn go center">Start preparing</button>
   </div>
 </div>
 
 <div id="over" class="screen" hidden>
+  <article id="paper">
+    <h3>The Daily Crumb</h3>
+    <p class="date"><span id="paperDay"></span><span>Still free of charge</span></p>
+    <h4 id="paperHead"></h4>
+    <img id="paperPicture" alt="" width="224" height="224">
+    <p id="paperStory"></p>
+    <p id="paperAd"></p>
+  </article>
   <div class="panel bill">
     <div id="overStars" aria-hidden="true"></div>
     <h2 id="overTitle"></h2>
     <dl id="overStats"></dl>
     <p id="overNote"></p>
     <button id="next" class="btn go center"></button>
+    <button id="overShop" class="btn"><span>Shop</span><small></small></button>
     <div class="row pair"><button id="retry" class="btn teal center">Retry</button><button id="levels" class="btn plain center">Levels</button></div>
+  </div>
+</div>
+
+<div id="shop" class="screen" hidden>
+  <div class="panel board">
+    <div class="row"><h2>Shop</h2><b id="savings"></b></div>
+    <div id="wares"></div>
+    <div class="row"><p id="shopNote"></p><button id="shopBack" class="btn plain center">Back</button></div>
   </div>
 </div>
 <script type="module" src="main.js"></script>

@@ -30,10 +30,10 @@ test('two clients share one authoritative room', async (t) => {
   await Promise.all([a.open, b.open, c.open]);
 
   let w = a.next((m) => m.t === 'joined');
-  a.send({ t: 'create', level: 9, learned: ['belt', 7, null] });
+  a.send({ t: 'create', level: 9, learned: ['belt', 7, null], gear: ['cart'] });
   const { code, id } = await w;
   w = b.next((m) => m.t === 'joined');
-  b.send({ t: 'join', code: code.toLowerCase() });
+  b.send({ t: 'join', code: code.toLowerCase(), gear: ['mop', 'nope', 3] });
   assert.equal((await w).slot, 1);
   w = c.next((m) => m.t === 'error');
   c.send({ t: 'join', code });
@@ -45,18 +45,27 @@ test('two clients share one authoritative room', async (t) => {
   w = b.next((m) => m.t === 'snap');
   a.send({ t: 'start' });
   const card = (await w).s; // the opening card: everybody waits
-  assert.deepEqual([card.state, card.level, card.lesson], ['ready', 9, '']);
+  assert.deepEqual([card.state, card.level, card.lesson, card.gear, card.cart], ['ready', 9, '', ['mop', 'cart'], 0]); // both use what either one owns
   const first = card.players.find((p) => p.id === id);
-  w = a.next((m) => m.t === 'snap' && m.s.state === 'active');
-  b.send({ t: 'go' }); // either chef can open the doors
+  w = a.next((m) => m.t === 'snap' && m.s.state === 'prep');
+  b.send({ t: 'go' }); // either chef can close the card
   await w;
   w = b.next((m) => m.t === 'snap' && m.s.players.find((p) => p.id === id).x > first.x + 0.5);
   a.send({ t: 'in', c: Array.from({ length: 20 }, (_, i) => [i + 1, 1, 0, 0]) });
   await w;
   if (!a.log.some((m) => m.ack === 20)) await a.next((m) => m.ack === 20);
 
+  // A knife that is held up is seen by the other chef, and goes down again.
+  const charge = (m) => m.s.players.find((p) => p.id === id).charge;
+  w = b.next((m) => m.t === 'snap' && charge(m) === 1);
+  for (const from of [21, 46]) a.send({ t: 'in', c: Array.from({ length: 25 }, (_, i) => [from + i, 0, 0, from + i === 21 ? 10 : 8]) });
+  await w;
+  w = b.next((m) => m.t === 'snap' && charge(m) === 0);
+  a.send({ t: 'in', c: [[71, 0, 0, 0]] });
+  await w;
+
   // Garbage must not take the room down.
-  a.ws.send('not json'); a.ws.send('null'); a.send({ t: 'in', c: [null, ['x'], [21, 'NaN', null, 'z']] });
+  a.ws.send('not json'); a.ws.send('null'); a.send({ t: 'in', c: [null, ['x'], [72, 'NaN', null, 'z']] });
   w = b.next((m) => m.t === 'snap' && m.s.players.length === 1);
   a.ws.close();
   await w;
@@ -73,13 +82,13 @@ test('online lessons: taught to a new chef, skipped for both, and bad levels are
   let w = a.next((m) => m.t === 'snap');
   a.send({ t: 'start' });
   const { s } = await w;
-  assert.deepEqual([s.level, s.lesson, s.steps], [1, 'cook', 4]);
-  w = a.next((m) => m.t === 'snap' && m.s.state === 'active' && !m.s.lesson && m.e.some((e) => e.t === 'l'));
+  assert.deepEqual([s.level, s.lesson, s.steps], [1, '', 8]);
+  w = a.next((m) => m.t === 'snap' && m.s.state === 'prep' && !m.s.lesson && m.e.some((e) => e.t === 'l'));
   a.send({ t: 'go' });
   a.send({ t: 'skip' });
   await w;
   a.send({ t: 'next', retry: true }); // ignored in the middle of a shift
-  assert.equal((await a.next((m) => m.t === 'snap')).s.state, 'active');
+  assert.equal((await a.next((m) => m.t === 'snap')).s.state, 'prep');
 });
 
 test('static files are served and paths cannot escape', async (t) => {

@@ -2,6 +2,8 @@ import { ACT } from '../shared/sim.js';
 
 const down = new Set();
 const pending = [0, 0]; // action bits waiting for the next tick, per local seat
+const KNIFE = ['Space', 'ShiftRight']; // held down to raise the knife
+let padHeld = false;
 const stick = { x: 0, y: 0 };
 let twoSeats = false;
 
@@ -15,7 +17,7 @@ const ACTS = {
 };
 
 export function setTwoSeats(v) { twoSeats = v; clearInput(); }
-export function clearInput() { down.clear(); pending.fill(0); stick.x = stick.y = 0; }
+export function clearInput() { down.clear(); pending.fill(0); padHeld = false; stick.x = stick.y = 0; }
 
 const axis = (m) => [(down.has(m.r) ? 1 : 0) - (down.has(m.l) ? 1 : 0), (down.has(m.d) ? 1 : 0) - (down.has(m.u) ? 1 : 0)];
 
@@ -24,8 +26,9 @@ export function readSeat(i) {
   let [x, z] = axis(MOVE[i]);
   if (!twoSeats && !x && !z) [x, z] = axis(MOVE[1]); // alone on this keyboard: arrows work too
   if (i === 0 && !x && !z) { x = stick.x; z = stick.y; }
-  const act = pending[i];
+  let act = pending[i];
   pending[i] = 0;
+  if (twoSeats ? down.has(KNIFE[i]) : padHeld || KNIFE.some((k) => down.has(k))) act |= ACT.HOLD;
   return [x, z, act];
 }
 
@@ -68,6 +71,15 @@ export function initInput(playing, onKey) {
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
   for (const b of document.querySelectorAll('#pads button')) {
-    b.addEventListener('pointerdown', (e) => { e.preventDefault(); if (playing()) pending[0] |= Number(b.dataset.act); });
+    const act = Number(b.dataset.act), up = () => { if (act === ACT.BONK) padHeld = false; };
+    b.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (!playing()) return;
+      pending[0] |= act;
+      if (act === ACT.BONK) { padHeld = true; b.setPointerCapture(e.pointerId); }
+    });
+    b.addEventListener('pointerup', up);
+    b.addEventListener('pointercancel', up);
+    b.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 }
