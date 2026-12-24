@@ -147,11 +147,44 @@ export class View {
     const flat = h <= 480 && w > h, left = flat ? (parseFloat(getComputedStyle(document.getElementById('orders')).left) || 12) + 106 : 0, right = flat ? 52 : 0;
     this.tiny = flat || w <= 500;
     this.slide = (left - right) / 2;
+    this.lean = 1;
     this.half = Math.tan((FOV / 2) * (Math.PI / 180)) * Math.max((share < 0.9 ? 0.9 : 1) + 0.05 * this.deep, (1.74 * share * h) / (w - left - right));
-    this.labelPx = Math.max(this.tiny ? 10 : 9, (h / (2 * this.half * 17.3)) * 0.19);
+    if (this.map && !this.map.stands && !flat && w > 820 && w > h * 1.15) this.frame(w, h);
+    this.labelPx = Math.max(10, (h / (2 * this.half * 17.3)) * 0.19);
     this.labelRoot.style.fontSize = `${this.labelPx}px`;
     for (const l of this.labels.values()) l.w = l.h = 0;
     this.top = 0;
+  }
+
+  /**
+   * On a computer the tickets stand on the left, the money in the top right corner and the hints at the bottom.
+   * Make the room as large as it can be without going under any of them, and move it to where that works.
+   * style.css says how much each panel takes: left, right, where the right one ends, top, bottom (`--fit`).
+   */
+  frame(w, h) {
+    const [left, right, under, top, foot] = getComputedStyle(document.getElementById('hud')).getPropertyValue('--fit').trim().split(/\s+/).map(Number);
+    if (!(left > 0)) return;
+    const { x0, x1, z1 } = this.map.rim, far = Math.hypot(12.1, 11.98), cz = 12.4 + this.deep / 2, most = h / 2 / this.half;
+    const see = (x, y, z) => { const b = y - 12.1, c = z - cz, d = (-12.1 * b - 11.98 * c) / far; return [(x - this.mid) / d, (12.1 * c - 11.98 * b) / far / d]; }; // to the right and down, for a room of size 1
+    const back = see(0, 1, -4.75)[1], front = see(0, 0, z1 + 0.15)[1], sides = [];
+    for (let i = 0; i <= 10; i++) { const z = -4.6 + ((z1 + 4.6) * i) / 10; sides.push([see(x0, 0.95, z), see(x1, 0.95, z)]); }
+    for (let k = most; k > most * 0.62; k *= 0.99) {
+      const lo = top - h / 2 - back * k, hi = h / 2 - foot - front * k, down = [];
+      for (let y = lo; y <= hi; y += 4) down.push(y);
+      for (const y of down.sort((a, b) => Math.abs(a) - Math.abs(b))) {
+        let min = -Infinity, max = Infinity;
+        for (const [l, r] of sides) {
+          min = Math.max(min, left - w / 2 - l[0] * k);
+          max = Math.min(max, (h / 2 + y + r[1] * k < under ? w - right : w - 10) - w / 2 - r[0] * k);
+        }
+        if (min > max) continue;
+        this.half = h / 2 / k;
+        this.slide = clamp(0, min, max);
+        this.lift = -y;
+        this.lean = 0.5;
+        return;
+      }
+    }
   }
 
   /**
@@ -848,8 +881,8 @@ export class View {
     let fx = 0, fz = 0;
     if (!attract && s.players.length) for (const p of s.players) { fx += (p.x - this.mid) / s.players.length; fz += p.z / s.players.length; }
     const k = 1 - Math.exp(-dt * 2.2);
-    this.focus.x += (fx * 0.07 - this.focus.x) * k;
-    this.focus.y += (fz * 0.05 - this.focus.y) * k;
+    this.focus.x += (fx * 0.07 * this.lean - this.focus.x) * k;
+    this.focus.y += (fz * 0.05 * this.lean - this.focus.y) * k;
     this.punch *= Math.exp(-dt * 9);
     this.shake *= Math.exp(-dt * 7);
     const sway = still ? 0 : Math.sin(T * 0.16) * m;
@@ -1397,8 +1430,8 @@ export class View {
     const { body } = st, T = this.time, { fx } = this;
     if (!body || this.falling) return;
     const o = this.ent(`u${body.id}`, () => this.makeHung(body.sp)), u = o.userData, busy = b.players.some((p) => p.work === n), open = body.flat ? 1 : clamp(st.prog / unzipTime(b.gear));
-    const land = Math.min(1, u.age / 0.45), swing = calm.matches ? 0 : Math.sin(T * 1.7 + n) * 0.035 + Math.sin(land * 14) * 0.25 * (1 - land), x = def.x + def.bodyX, z = def.z + 0.1;
-    o.position.set(x, 0.24 + 0.4 * (1 - ease(land)), z);
+    const land = Math.min(1, u.age / 0.45), swing = calm.matches ? 0 : Math.sin(T * 1.7 + n) * 0.035 + Math.sin(land * 14) * 0.25 * (1 - land), x = def.x + def.bodyX, z = def.z + 0.26;
+    o.position.set(x, 0.46 + 0.4 * (1 - ease(land)), z);
     o.rotation.set(0, Math.sin(T * 0.8 + n * 2) * 0.12, swing);
     u.pup.settle(dt, poseHang(u.pup, { T, busy, flat: body.flat }));
     u.thin = lerp(u.thin ?? (body.flat ? 1 : 0), body.flat ? 1 : 0, Math.min(1, dt * 14));
@@ -1408,9 +1441,9 @@ export class View {
     u.tab.position.set(0, lerp(p[0], q[0], at - i), lerp(p[1], q[1], at - i) + 0.02);
     u.teeth.visible = u.tab.visible = !body.flat;
     u.fix.visible = body.flat;
-    if (busy && chance(9)) fx.emit({ x, y: 1.0, z: z + 0.45, spread: 0.12, vel: 0.9, up: 1.3, g: 4, life: 0.5, size: 0.2, kind: STAR, color: [GOLD, '#ffffff'] });
-    if (!busy && !body.flat && chance(0.9)) fx.emit({ x: x + 0.2, y: 1.75, z: z + 0.2, up: 0.4, vel: 0.15, life: 1.6, size: 0.2, grow: 0.8, kind: BUBBLE, color: '#e8f4ff', alpha: 0.8 }); // snores
-    if (!busy && !body.flat && !(st.item)) this.label(`u${body.id}`, 'Zzz', x + 0.3, 2.25, z, { cls: 'pop', size: 0.85 + 0.1 * Math.sin(T * 2.2), color: '#cfe0ff' });
+    if (busy && chance(9)) fx.emit({ x, y: 1.2, z: z + 0.45, spread: 0.12, vel: 0.9, up: 1.3, g: 4, life: 0.5, size: 0.2, kind: STAR, color: [GOLD, '#ffffff'] });
+    if (!busy && !body.flat && chance(0.9)) fx.emit({ x: x + 0.2, y: 1.95, z: z + 0.2, up: 0.4, vel: 0.15, life: 1.6, size: 0.2, grow: 0.8, kind: BUBBLE, color: '#e8f4ff', alpha: 0.8 }); // snores
+    if (!busy && !body.flat && !(st.item)) this.label(`u${body.id}`, 'Zzz', x + 0.34, 2.5, z, { cls: 'pop', size: 0.85 + 0.1 * Math.sin(T * 2.2), color: '#cfe0ff' });
   }
 
   /** The night shop: a tag on every stand, the ware somebody looks at floats up, the keeper waves, and the way out. */

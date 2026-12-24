@@ -207,7 +207,7 @@ const LAYOUTS = {
     hides: [], // there is no need to hide anybody: both ways down lead to the hooks
     well: { if: 'well', x: -6.9, z: 2.9, w: 1.02, d: 0.92, out: { x: 3.4, z: 4.35 } },
     blocks: [{ x: 3.35, z: -4.05, w: 1.5, d: 0.5 }, { x: 4.55, z: -1.35, w: 1.7, d: 0.62 }], // a shelf with jars and three barrels
-    lamp: { x: -5.4, z: 4.85 }, lights: [[-7.75, 2.2], [-7.75, 5.1]],
+    lights: [[-7.75, 2.2], [-7.75, 5.1]],
     rooms: {
       restroom: { name: 'Restroom', x0: -7.7, x1: -3.9, z0: -4.6, z1: -0.8, at: [-5.3, -2.5] },
       kitchen: { name: 'Kitchen', x0: -3.9, x1: 6.5, z0: -4.6, z1: -0.8, at: [1.7, -2.3] },

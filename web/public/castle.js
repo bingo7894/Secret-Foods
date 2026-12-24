@@ -13,7 +13,8 @@ const kit = () => { const list = []; return [(g, ...look) => list.push(part(g, .
 /** A wooden post with an arm, a golden hook on a rope, and a basket for what comes out of the guests. */
 export function hookPost() {
   const [add, done] = kit();
-  add(at(slab(1.02, 0.1, 0.72, 0.03), 0.02, 0.05, 0), '#8d80a6', 0.85);
+  for (const s of [-1, 1]) add(at(slab(0.1, 0.06, 0.72, 0.02), 0.02 + s * 0.4, 0.03, 0), DARK, 0.7, 0, 0, 'wood');
+  for (let i = 0; i < 4; i++) add(at(slab(1.02, 0.045, 0.165, 0.015), 0.02, 0.078, -0.27 + i * 0.18), i % 2 ? '#b27a4b' : '#c18a58', 0.8, 0, 0, 'wood');
   add(at(slab(0.21, 2.5, 0.2, 0.03), 0.12, 1.3, -0.2), WOOD, 0.7, 0, 0, 'wood');
   for (const y of [0.32, 1.25, 2.2]) {
     add(at(slab(0.25, 0.075, 0.24, 0.015), 0.12, y, -0.2), IRON, 0.35, 0.7);
@@ -22,9 +23,9 @@ export function hookPost() {
   add(at(slab(0.86, 0.15, 0.16, 0.03), -0.18, 2.44, -0.2), WOOD, 0.7, 0, 0, 'wood');
   add(at(slab(0.09, 0.52, 0.09, 0.02), -0.06, 2.22, -0.2, 0, 0, 0.8), DARK, 0.7, 0, 0, 'wood');
   add(at(new THREE.TorusGeometry(0.095, 0.026, 8, 24), -0.24, 2.44, -0.2, 0, Math.PI / 2), '#e8cf9c', 0.9, 0, 0, 'cloth'); // the rope round the arm
-  add(at(cyl(0.022, 0.022, 0.5, 8), -0.24, 2.12, -0.12, 0.2), '#e8cf9c', 0.9, 0, 0, 'cloth');
-  add(at(new THREE.TorusGeometry(0.075, 0.024, 10, 24, Math.PI * 1.45), -0.24, 1.8, -0.07, 0, Math.PI / 2, 0), GOLD, 0.22, 0.9);
-  add(at(ball(0.036, 12, 8), -0.24, 1.88, -0.07), GOLD, 0.22, 0.9);
+  add(at(cyl(0.024, 0.024, 0.72, 8), -0.24, 2.02, -0.14, 0.12), '#e8cf9c', 0.9, 0, 0, 'cloth'); // it goes down behind the head and holds the collar
+  add(at(new THREE.TorusGeometry(0.09, 0.028, 10, 24, Math.PI * 1.45), -0.24, 1.56, -0.09, 0, Math.PI / 2, 0), GOLD, 0.22, 0.9);
+  add(at(ball(0.042, 12, 8), -0.24, 1.66, -0.09), GOLD, 0.22, 0.9);
   // the basket, with a cloth over the rim
   add(at(lathe([[0, 0], [0.17, 0], [0.225, 0.18], [0.235, 0.36], [0.2, 0.36], [0.19, 0.06], [0, 0.05]], 26), 0.37, 0.1, 0.13), '#d9a066', 0.85, 0, 0, 'wood');
   for (const y of [0.18, 0.28, 0.38]) add(at(new THREE.TorusGeometry(0.2 + y * 0.09, 0.016, 6, 28), 0.37, y, 0.13, Math.PI / 2), '#b9793f', 0.85);
@@ -224,7 +225,7 @@ export function sink(d) {
     for (const y1 of [0.0, -0.19]) d.add(at(cyl(y1 ? 0.085 : 0.03, 0.085, 0.045, 6), x + s * 0.1, y1, z), IRON, 0.4, 0.7);
   });
   d.together(4.5, 2.9, () => { for (const [w, dz, c, k] of [[3.7, 1.75, '#8a3f63', 0.006], [3.5, 1.55, '#ffb861', 0.01], [3.4, 1.45, '#a34a72', 0.014]]) d.add(at(slab(w, 0.02, dz, 0.008), 4.5, -deep + k, 2.95), c, 0.95, 0, 0, 'cloth'); });
-  for (const o of [chute, well]) if (o) d.together(o.out.x, o.out.z, () => d.target(o.out.x, -deep, o.out.z));
+  for (const o of [chute, well]) if (o) d.together(o.out.x, o.out.z, () => d.target(o.out.x, -deep, o.out.z, 0.78));
 }
 
 /** The kitchen's storage: a shelf with jars and three barrels. They stand where map.blocks says. */

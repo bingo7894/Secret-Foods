@@ -8,17 +8,17 @@ import { at, inRestroom, knockOut, lay, press, run, seat, setup, station } from 
 const AWAY = [S.GOING_RESTROOM, S.IN_RESTROOM, S.GOING_SMOKING, S.IN_SMOKING, S.SEARCHING, S.LOOKING];
 const dice = (seed) => { let s = seed * 7919; return () => ((s = (s * 16807) % 2147483647) / 2147483647); };
 
-test('two orders out of three are salads, and meat orders never pile up', () => {
+test('two orders out of three are salads, in the castle every second one, and meat orders never pile up', () => {
   for (let level = 1; level <= LEVELS.length; level++) {
-    const { sim } = setup({ level, rng: dice(level) }), { meats, menu } = sim.cfg;
+    const { sim } = setup({ level, rng: dice(level) }), { meats, menu, hungry } = sim.cfg;
     let salads = 0;
     for (let i = 0; i < 300; i++) {
       const sp = sim.cfg.mix[i % sim.cfg.mix.length], dish = sim.nextOrder(sp);
       assert.ok(menu.includes(dish));
       if (RECIPES[dish].meat < 0) salads++;
-      else assert.equal(RECIPES[dish].meat, sp); // meat dishes are always of their own kind
+      else if (!hungry) assert.equal(RECIPES[dish].meat, sp); // meat dishes are always of their own kind, but not in the castle
     }
-    assert.ok(salads >= 195 && salads <= 210, `level ${level}: ${salads} salads of 300`);
+    assert.ok(hungry ? salads >= 145 && salads <= 155 : salads >= 195 && salads <= 210, `level ${level}: ${salads} salads of 300`);
     for (let t = 0; t < sim.map.tables.length; t++) sim.order(seat(sim, BOAR, t), t < meats ? 'boar' : 'garden');
     for (let i = 0; i < 12; i++) assert.ok(RECIPES[sim.nextOrder(BOAR)].meat < 0, `level ${level}: one meat order too many`);
   }

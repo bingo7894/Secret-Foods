@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 import { startServer } from '../server.js';
+import { LEVELS } from '../shared/levels.js';
 
 function client(port) {
   const ws = new WebSocket(`ws://localhost:${port}/ws`);
@@ -122,7 +123,7 @@ test('online lessons: taught to a new chef, skipped for both, and bad levels are
   await Promise.all([a.open, b.open]);
   a.send({ t: 'create', level: 'x', learned: 'nope' });
   b.send({ t: 'create', level: 999 });
-  assert.equal((await b.next((m) => m.t === 'lobby')).level, 10);
+  assert.equal((await b.next((m) => m.t === 'lobby')).level, LEVELS.length);
   let w = a.next((m) => m.t === 'snap');
   a.send({ t: 'start' });
   const { s } = await w;

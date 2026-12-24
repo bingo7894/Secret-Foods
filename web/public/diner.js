@@ -191,10 +191,10 @@ export class Diner {
   /** Height of the floor for things that stand at (x, z). */
   level(x, z) { return this.map.level(x, z); }
   /** A padded mat with a target: where things land. */
-  target(x, y, z) {
-    this.add(at(cyl(0.56, 0.6, 0.05, 32), x, y + 0.025, z), '#ffc933', 0.7, 0, 0, 'cloth');
-    this.add(at(cyl(0.4, 0.4, 0.052, 32), x, y + 0.028, z), '#fff6e0', 0.7, 0, 0, 'cloth');
-    this.add(at(cyl(0.22, 0.22, 0.055, 24), x, y + 0.03, z), '#f0483e', 0.7, 0, 0, 'cloth');
+  target(x, y, z, k = 1) {
+    this.add(at(cyl(0.56 * k, 0.6 * k, 0.05, 32), x, y + 0.025, z), '#ffc933', 0.7, 0, 0, 'cloth');
+    this.add(at(cyl(0.4 * k, 0.4 * k, 0.052, 32), x, y + 0.028, z), '#fff6e0', 0.7, 0, 0, 'cloth');
+    this.add(at(cyl(0.22 * k, 0.22 * k, 0.055, 24), x, y + 0.03, z), '#f0483e', 0.7, 0, 0, 'cloth');
   }
 
   walls() {

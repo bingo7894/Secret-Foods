@@ -130,8 +130,8 @@ export class Party {
     to('gloom', id === 'thunder' ? 1 : id === 'ghost' ? 0.75 : soon === 'thunder' || soon === 'ghost' ? 0.4 : 0, 3);
     to('gold', id === 'feast' ? 1 : 0, 4);
     const { dark, glitz, gloom, gold } = this, L = this.light, lit = flash * (still ? 0.25 : 1);
-    L.hemi = (1 - 0.84 * dark) * (1 - 0.55 * glitz) * (1 - 0.36 * gloom) + lit * 1.1;
-    L.key = (1 - 0.95 * dark) * (1 - 0.72 * glitz) * (1 - 0.55 * gloom) + lit * 0.9;
+    L.hemi = (1 - 0.84 * dark) * (1 - 0.55 * glitz) * (1 - 0.5 * gloom) + lit * 1.1;
+    L.key = (1 - 0.95 * dark) * (1 - 0.72 * glitz) * (1 - 0.74 * gloom) + lit * 0.9;
     L.env = (1 - 0.72 * dark) * (1 - 0.4 * glitz);
 
     if (gloom > 0.02 && dark < 0.02 && glitz < 0.02) {

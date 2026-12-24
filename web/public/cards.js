@@ -28,7 +28,7 @@ export const NEWS = {
   belt: ['Conveyor belt', 'Everything on it rides to the east: bodies, food and chefs. Let it do the dragging.'],
   special: ['Officer Special', 'The first officer can be cooked, and everybody takes that dish. Burn the radio within 12 seconds! Later officers wear helmets.'],
   finale: ['Everything at once', 'Six guests, couples, police and every tool you know. Good luck, chef.'],
-  cellar: ['The secret cellar', 'Drag a guest to the hook. There they never wake up, and nobody else knows this room. The chute leads down here.'],
+  cellar: ['The secret cellar', 'Drag a guest to the hook. There they never wake up. The laundry chute and the old well both lead down here.'],
   hotdog: ['What is inside?', 'The pointed knife opens the zip of a guest on the hook. Out pop sausages for the new Boar Hot Dog! Grind the rest.'],
   hook2: ['A second hook', 'Room for two. Hang one guest while you still work on the other. Nobody ever gets off a hook.'],
   platter: ['Hunter Platter', 'Deer are stuffed with fine sausages. Grill them, then add lettuce and carrot.'],
@@ -63,7 +63,7 @@ function scenes(view) {
   const critic = () => { const p = guest(OCTO, 'happy'); party.dressCritic({ pup: p }, OCTO); return p; };
   const howler = () => { const p = guest(BOAR, 'howl', { mad: true }); party.dressWolf({ pup: p }, BOAR); return p; };
   /** Somebody asleep on a hook, at x. */
-  const hung = (sp, x, z = 0, flat = false) => { const p = new Puppet(kinds.body[sp]); poseHang(p, { T: 1 + sp, flat }); p.settle(1); if (flat) p.mesh.scale.z *= 0.34; return [[hookPost(), x, 0, z, 0, 1], [p, x - 0.24, 0.24, z + 0.1, 0.15, 1]]; };
+  const hung = (sp, x, z = 0, flat = false) => { const p = new Puppet(kinds.body[sp]); poseHang(p, { T: 1 + sp, flat }); p.settle(1); if (flat) p.mesh.scale.z *= 0.34; return [[hookPost(), x, 0, z, 0, 1], [p, x - 0.24, 0.42, z + 0.24, 0.15, 1]]; };
   return {
     cellar: () => [...hung(BOAR, -0.35), [chef({ happy: true, T: 0.25 }), 0.95, 0, 0.35, -0.5, 0.85]],
     hotdog: () => [[item(PLATE + RECIPES.hotdog.parts), 0, 0, 0, 0.35, 1.25], [item(K.LINK_BOAR), 0.42, 0, 0.28, 0.5, 0.75]],
