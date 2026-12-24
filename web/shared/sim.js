@@ -17,6 +17,7 @@ import {
   WOLF_PLATES, arrivalPace, attend, breakStreak, chat, chatTarget, daresOf, feed, groundOf, guestPace, payFor, planTwists, running, sightOf, updateTwists, wakePace,
 } from './twists.js';
 import { newRaccoon, raccoonSnapshot, shoo } from './raccoon.js';
+import { AIM_PACE, CATCH_R, DAZE_TIME, HEAD, SAFE_TIME, ahead, aimStep, arcY, catches, flight, restSpot, takes, tossSpot } from './toss.js';
 
 export * from './food.js';
 export { S, VISION_HALF_ANGLE };
@@ -42,6 +43,7 @@ const RAISE_PACE = 0.65; // walking with the knife up
 const STRIKE_REACH = 1.72;
 const SHOCK_TIME = 1; // a witness freezes this long before running, so there is time to react
 const STUN_TIME = 2; // a tossed item stops a fleeing witness this long
+const HOMING = 3.2; // m/s: a throw follows a moving target this much
 const SNOOZE_TIME = 15;
 const GUEST_SPEED = 2.25;
 const CLEAN_DRIFT = 0.5;
@@ -71,9 +73,12 @@ const LAST_CALL = 12; // nobody comes in any more in the last seconds
 const RINSE = 3.6; // the last seconds in the restroom belong to clean hands
 const [GLANCE_EVERY, GLANCE] = [5, 1.7]; // jumpy guests turn round at the sink, that often and that long
 
-/** BONK is the moment the knife key goes down, HOLD stays on for as long as it is held. ITEM uses what is on top in the pocket, NEXT and PREV switch it. */
-export const ACT = { INTERACT: 1, BONK: 2, TOSS: 4, HOLD: 8, ITEM: 16, NEXT: 32, PREV: 64 };
-export const ACT_MASK = 127;
+/**
+ * BONK is the moment the knife key goes down, HOLD stays on for as long as it is held. TOSS and AIM are the same for the toss key.
+ * ITEM uses what is on top in the pocket, NEXT and PREV switch it.
+ */
+export const ACT = { INTERACT: 1, BONK: 2, TOSS: 4, HOLD: 8, ITEM: 16, NEXT: 32, PREV: 64, AIM: 128 };
+export const ACT_MASK = 255;
 
 const AWAY = [S.SEARCHING, S.LOOKING, S.CHECKING];
 const ON_BREAK = [S.GOING_RESTROOM, S.IN_RESTROOM, S.GOING_SMOKING, S.IN_SMOKING];
@@ -94,6 +99,7 @@ const LESSONS = {
   grind: { done: (s) => !s.bodies.length },
   clean: { done: (s) => !s.evidenceCount() && ![...s.players.values()].some((p) => p.held && isEvidence(p.held.k)) },
   burger: { guest: 'seat', sp: BOAR, dish: 'boar', done: (s) => s.tried.has('boar') },
+  toss: { prep: true, done: (s) => s.tried.has('toss') },
   hide: { guest: 'restroom', sp: DEER, done: hidden('stall') },
   fetch: { done: (s) => !s.bodies.length },
   soda: { guest: 'seat', sp: BOAR, done: (s) => s.tried.has('soda') },
@@ -115,8 +121,8 @@ export const towed = (body) => (body && !body.cart && !body.help ? body.sp : nul
 /** What shoes, gloves and coffee do for a chef. */
 export const feetOf = (gear, extras) => ({ walk: (gear.includes('shoes') ? SHOE_PACE : 1) * (extras.includes('coffee') ? COFFEE_PACE : 1), pull: gear.includes('gloves') ? GLOVE_PULL : 0, sure: gear.includes('shoes') });
 const BAREFOOT = feetOf([], []);
-/** How fast a chef can go: slower with a body in tow, a raised knife or on spit, not at all while knocked over. `ground` comes from groundOf, `feet` from feetOf. */
-export const paceOf = (p, dragged, splats, ground, feet = BAREFOOT) => (p.down > 0 ? 0 : ground.walk * feet.walk * (dragged === null || ground.light ? 1 : Math.max(feet.pull, SPECIES[dragged].drag)) * (p.charge > 0 ? RAISE_PACE : 1) * (!feet.sure && splats.some((s) => dist(s, p) < SPIT_R) ? SPIT_SLOW : 1));
+/** How fast a chef can go: slower with a body in tow, a raised knife, while aiming a throw or on spit, not at all while knocked over or dazed. `ground` comes from groundOf, `feet` from feetOf. */
+export const paceOf = (p, dragged, splats, ground, feet = BAREFOOT) => (p.down > 0 || p.daze > 0 ? 0 : ground.walk * feet.walk * (dragged === null || ground.light ? 1 : Math.max(feet.pull, SPECIES[dragged].drag)) * (p.charge > 0 ? RAISE_PACE : p.aim > 0 ? AIM_PACE : 1) * (!feet.sure && splats.some((s) => dist(s, p) < SPIT_R) ? SPIT_SLOW : 1));
 
 const kindOf = (i) => (i ? i.k ?? i[1] : -1); // an item in the sim, or [id, kind] in a snapshot
 /** How useful the interact key is at this station, 0 to 1. `has` is what lies there, both are item kinds or -1. */
@@ -270,7 +276,7 @@ export class Sim {
     let slot = 0;
     while (slots.has(slot)) slot++;
     if (slot >= MAX_PLAYERS) return null;
-    const p = { id, slot, ...this.map.spawns[slot], r: 0, fx: 0, fz: 1, mv: false, cd: 0, down: 0, held: null, drag: null, lift: null, charge: 0, work: -1, ready: false, bump: 0, press: 0, slip: 0, pick: '' };
+    const p = { id, slot, ...this.map.spawns[slot], r: 0, fx: 0, fz: 1, mv: false, cd: 0, down: 0, held: null, drag: null, lift: null, charge: 0, aim: 0, daze: 0, safe: 0, work: -1, ready: false, bump: 0, press: 0, slip: 0, pick: '' };
     this.players.set(id, p);
     if (this.state === 'ready' && this.players.size >= MANY !== this.big) this.startLevel(this.level); // the kitchen grows
     if (this.state === 'ready' || this.state === 'prep') this.crew = this.players.size;
@@ -297,9 +303,11 @@ export class Sim {
     moveChef(this.map, p, mx, mz, paceOf(p, towed(p.drag), this.splats, ground, this.feet), dt, ground.belt);
     bump(this, p, from, dt);
     if (shop) { if (act & ACT.INTERACT) shopUse(this, p); return; }
+    p.safe = Math.max(0, p.safe - dt);
     if (p.down > 0) { p.down = Math.max(0, p.down - dt); return; }
+    if (p.daze > 0) { p.daze = Math.max(0, p.daze - dt); return; }
     if (p.work >= 0) this.chopOn(p, dt);
-    if (act & ACT.INTERACT) { p.charge = 0; this.interact(p); }
+    if (act & ACT.INTERACT) { p.charge = p.aim = 0; this.interact(p); }
     if (act & ACT.BONK) this.knifeKey(p);
     if (p.charge > 0) {
       if (act & (ACT.HOLD | ACT.BONK)) {
@@ -309,7 +317,10 @@ export class Sim {
       } else if (p.charge >= 1) this.strike(p);
       else p.charge = 0; // let go too early: the knife goes down again
     }
-    if (act & ACT.TOSS) { p.charge = 0; this.toss(p); }
+    if (act & ACT.TOSS) { p.charge = 0; if (p.drag) this.popup(p, 1.5, 'TOO HEAVY TO TOSS!', ORANGE); }
+    const was = p.aim, power = aimStep(p, act & ACT.TOSS, act & ACT.AIM, !!p.held && !p.drag, dt);
+    if (power >= 0) this.toss(p, power);
+    else if (was < 1 && p.aim >= 1) this.sfx('ready');
     if (act & ACT.NEXT) swap(this, p);
     if (act & ACT.PREV) swap(this, p, -1);
     if (act & ACT.ITEM) useItem(this, p);
@@ -350,7 +361,7 @@ export class Sim {
     this.tally = { // for the morning paper and the dares
       gone: [0, 0, 0, 0], rude: 0, date: 0, escaped: 0, woke: 0, slow: 0, wrong: 0, special: 0, dizzy: 0, clang: 0, cart: 0, bumped: 0,
       best: 0, peak: 0, panics: 0, hits: 0, dark: 0, happy: 0, sodas: 0, loot: 0, party: 0, radio: 0, chute: 0, washed: 0, loved: 0, couples: 0, critic: 0, floated: 0, wolf: 0, chats: 0, team: 0, duck: 0,
-      cakes: 0, dressed: 0, lawyer: 0, bumps: 0,
+      cakes: 0, dressed: 0, lawyer: 0, bumps: 0, shots: 0, catches: 0, ouch: 0,
     };
     this.streak = 0; // happy guests in a row
     this.twist = null; // the surprise that is going on, see twists.js
@@ -366,7 +377,7 @@ export class Sim {
     this.bag = []; // orders to come: every three hold two salads and one meat dish
     this.spawnTimer = 0;
     this.breakTimer = 0;
-    for (const p of this.players.values()) Object.assign(p, { held: null, drag: null, lift: null, down: 0, charge: 0, work: -1, ready: false, bump: 0, press: 0, slip: 0 }, map.spawns[p.slot]);
+    for (const p of this.players.values()) Object.assign(p, { held: null, drag: null, lift: null, down: 0, charge: 0, aim: 0, daze: 0, safe: 0, work: -1, ready: false, bump: 0, press: 0, slip: 0 }, map.spawns[p.slot]);
     this.tried = new Set();
     this.queue = this.teach ? cfg.lessons.filter((l) => !this.learned.has(l)) : [];
     this.lessons = this.queue.length;
@@ -637,24 +648,7 @@ export class Sim {
     this.noise = Math.max(0, this.noise - dt);
     this.cartBack = Math.max(0, this.cartBack - dt);
     updateGadgets(this, dt);
-    for (const it of [...this.items]) {
-      if (!it.fly) continue;
-      const f = it.fly;
-      f.t = Math.min(1, f.t + dt / 0.36);
-      it.x = f.x0 + (f.x1 - f.x0) * f.t;
-      it.z = f.z0 + (f.z1 - f.z0) * f.t;
-      it.y = 0.8 + (0.06 - 0.8) * f.t + 3.8 * f.t * (1 - f.t);
-      if (f.t >= 1) it.fly = null;
-      const hit = it.fly && this.nearest(this.customers, it, 0.7, (c) => c.st === S.PANIC && c.stun <= 0);
-      if (hit) {
-        hit.stun = STUN_TIME;
-        this.tally.hits++;
-        Object.assign(it, { fly: null, y: 0.05 });
-        this.sfx('stun');
-        this.popup(hit, 1.85, 'STUNNED! GET THEM!', GOLD);
-      } else if (it.fly && this.raid?.cop && dist(it, this.raid.cop) < 0.75 && hitCop(this, this.raid.cop)) Object.assign(it, { fly: null, y: 0.05 });
-      if (!it.fly) landed(this, it);
-    }
+    for (const it of [...this.items]) if (it.fly) this.flyOn(it, dt);
     for (const p of this.players.values()) if (p.drag) this.placeDragged(p);
     this.carryTogether();
     if (this.map.belt && running(this.twist) !== 'zero') {
@@ -687,7 +681,7 @@ export class Sim {
   wakeUp(b) {
     const h = this.hides.find((x) => x.body === b), p = this.players.get(b.by);
     if (h) h.body = null;
-    if (p) { p.drag = null; p.down = 0.6; }
+    if (p) Object.assign(p, { drag: null, down: 0.6, aim: 0 });
     this.uncover(b);
     this.tally.woke++;
     if (this.chute?.body === b) this.chute = null;
@@ -1038,7 +1032,7 @@ export class Sim {
       const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz);
       if (p.down > 0 || d > 0.95 || d < 1e-3 || (dx * c.fx + dz * c.fz) / d < 0.5) continue;
       c.shoved = true;
-      Object.assign(p, { down: DOWN_TIME, charge: 0, work: -1 });
+      Object.assign(p, { down: DOWN_TIME, charge: 0, aim: 0, work: -1 });
       if (p.held) this.dropHeld(p); // a dragged body stays in hand
       p.x += (dx / d) * 0.35;
       p.z += (dz / d) * 0.35;
@@ -1538,30 +1532,90 @@ export class Sim {
     }
   }
 
-  toss(p) {
-    if (p.drag) return this.popup(p, 1.5, 'TOO HEAVY TO TOSS!', ORANGE);
-    if (!p.held) return;
-    const it = p.held;
+  // ---------------------------------------------------------------- throwing, see toss.js
+  /** Who the ring is drawn to, apart from chefs: whoever a hit would stop. */
+  get foes() { const cop = this.raid?.cop; return [...this.customers.filter((c) => c.st === S.PANIC && c.stun <= 0), ...(cop?.helmet && cop.stun <= 0 ? [cop] : [])]; }
+  /** What a chef holds goes to where the ring was. `power`: how long the key was held, 0 to 1. */
+  toss(p, power) {
+    const it = p.held, to = tossSpot(p, it.k, power, { map: this.map, chefs: this.players.values(), foes: this.foes, stations: this.stations, menu: this.cfg.menu, light: running(this.twist) === 'zero' });
     p.held = null;
-    this.fling(p, it);
+    this.fling(p, it, to);
   }
-  /** Something leaves a chef's hand or pocket in a high arc. */
-  fling(p, it) {
+  /** Something leaves a chef's hand or pocket in a high arc. Things from the pocket always go equally far. */
+  fling(p, it, to = null) {
     this.events.push({ t: 'w', id: p.id, k: 'toss' });
-    const { bounds: [x0, x1, z0, z1] } = this.map, toss = this.map.toss * (running(this.twist) === 'zero' ? 1.7 : 1);
-    const far = { x: Math.min(Math.max(p.x + p.fx * toss, x0), x1), z: Math.min(Math.max(p.z + p.fz * toss, z0), z1) };
-    // It comes down where a chef can stand, never in the gap behind a grill: back along the throw until there is room.
-    let end = { x: p.x, z: p.z };
-    for (let k = 1; k > 0; k -= 0.05) {
-      const q = { x: p.x + (far.x - p.x) * k, z: p.z + (far.z - p.z) * k }, at = { ...q };
-      this.map.collide(at, CHEF_R);
-      const there = { ...at };
-      this.map.collide(there, CHEF_R); // pushed from one thing into the next: no room there
-      if (dist(at, q) < 0.2 && dist(at, there) < 0.01) { end = at; break; }
-    }
-    it.fly = { t: 0, x0: p.x, z0: p.z, x1: end.x, z1: end.z };
-    Object.assign(it, { x: p.x, y: 0.8, z: p.z });
+    this.sfx('throw');
+    to ??= { y: 0.06, station: -1, ...restSpot(this.map, p, ahead(this.map, p, this.map.toss * (running(this.twist) === 'zero' ? 1.7 : 1))) };
+    it.fly = { t: 0, by: p.id, x0: p.x, y0: 0.9, z0: p.z, x1: to.x, y1: to.y, z1: to.z, ...flight(dist(p, to)), station: to.station, who: to.chef || to.foe || null };
+    Object.assign(it, { x: p.x, y: 0.9, z: p.z });
     this.items.push(it);
+  }
+  /** One more tick in the air. It may meet a chef, a witness or an officer on the way. */
+  flyOn(it, dt) {
+    const f = it.fly, away = f.who ? dist(f.who, { x: f.x1, z: f.z1 }) : 0;
+    if (away > 0.01 && (this.players.has(f.who.id) || this.foes.includes(f.who))) { // it follows whoever it was meant for a little
+      const k = Math.min(1, (HOMING * dt) / away);
+      f.x1 += (f.who.x - f.x1) * k;
+      f.z1 += (f.who.z - f.z1) * k;
+    }
+    f.t = Math.min(1, f.t + dt / f.T);
+    Object.assign(it, { x: f.x0 + (f.x1 - f.x0) * f.t, y: arcY(f.y0, f.y1, f.h, f.t), z: f.z0 + (f.z1 - f.z0) * f.t });
+    const stop = () => { Object.assign(it, { fly: null, y: 0.05 }); landed(this, it); };
+    if (!isGadget(it.k)) for (const q of this.players.values()) if (q.id !== f.by && it.y < HEAD && dist(q, it) < CATCH_R && this.hitChef(q, it)) return;
+    const hit = this.nearest(this.customers, it, 0.7, (c) => c.st === S.PANIC && c.stun <= 0);
+    if (hit) {
+      hit.stun = STUN_TIME;
+      this.tally.hits++;
+      this.sfx('stun');
+      this.popup(hit, 1.85, 'STUNNED! GET THEM!', GOLD);
+      return stop();
+    }
+    if (this.raid?.cop && dist(it, this.raid.cop) < 0.75 && hitCop(this, this.raid.cop)) return stop();
+    if (f.t < 1) return;
+    if (f.station >= 0 && this.setDown(this.stations[f.station], it)) return;
+    if (f.station >= 0 || f.who) Object.assign(it, restSpot(this.map, { x: f.x0, z: f.z0 }, it)); // somebody was faster, or stepped aside
+    stop();
+  }
+  /** A throw comes down on a board, a grill or a counter. Returns false when there is no room for it any more. */
+  setDown(st, it) {
+    if (!takes(st.kind, st.item ? st.item.k : -1, it.k, this.cfg.menu)) return false;
+    this.items = this.items.filter((x) => x !== it);
+    it.fly = null;
+    const part = st.kind === 'plate' && !isPlate(it.k) ? partOf(it.k) : 0;
+    if (part) { st.item ??= this.makeItem(PLATE); this.addPart(st.item, part, st); } else {
+      Object.assign(st, { item: it, prog: 0 });
+      this.sfx(st.kind === 'grill' ? 'sizzle' : 'plate');
+    }
+    this.tried.add('toss');
+    this.tally.shots++;
+    this.popup(st, 1.95, 'NICE SHOT!', GOLD);
+    return true;
+  }
+  /** Something flies into another chef: into their hands, onto their plate, or against their head. Returns false when it flies on. */
+  hitChef(q, it) {
+    if (q.down > 0 || q.daze > 0) return false;
+    const how = catches(q, it.k, this.cfg.menu);
+    if (!how && q.safe > 0) return false;
+    if (how) {
+      this.items = this.items.filter((x) => x !== it);
+      it.fly = null;
+      Object.assign(q, { charge: 0, work: -1 });
+      if (how === 'plate') this.addPart(q.held, partOf(it.k), { x: q.x, z: q.z + 0.5 });
+      else q.held = it;
+      this.tried.add('toss');
+      this.tally.catches++;
+      this.sfx('catch');
+      this.events.push({ t: 'w', id: q.id, k: 'catch' });
+      this.popup(q, 1.95, how === 'plate' ? 'NICE CATCH!' : 'CAUGHT!', how === 'plate' ? GOLD : GREEN);
+      return true;
+    }
+    Object.assign(q, { daze: DAZE_TIME, safe: DAZE_TIME + SAFE_TIME, charge: 0, aim: 0, work: -1 }); // whatever they carry stays with them
+    const f = it.fly, d = Math.hypot(f.x1 - f.x0, f.z1 - f.z0) || 1;
+    Object.assign(it, this.land(q, { x: q.x - ((f.x1 - f.x0) / d) * 0.5, z: q.z - ((f.z1 - f.z0) / d) * 0.5 }, 0.12), { fly: null, y: 0.05 });
+    this.tally.ouch++;
+    this.sfx('ouch');
+    this.popup(q, 1.95, 'OUCH! HANDS WERE FULL!', ORANGE);
+    return true;
   }
 
   // ---------------------------------------------------------------- snapshot
@@ -1578,7 +1632,7 @@ export class Sim {
       gear: this.gear, big: this.big, goals: this.goals, cart: this.cart, tally: this.state === 'win' || this.state === 'busted' ? this.tally : null,
       players: [...this.players.values()].map((p) => ({
         id: p.id, slot: p.slot, x: r3(p.x), z: r3(p.z), r: r3(p.r), fx: r3(p.fx), fz: r3(p.fz), mv: p.mv, down: r2(p.down),
-        held: p.held ? [p.held.id, p.held.k] : null, drag: p.drag ? p.drag.id : 0, lift: p.lift ? p.lift.id : 0, charge: r2(p.charge), work: p.work, ready: p.ready, press: r2(p.press), slip: r2(p.slip), pocket: pocketOf(this, p), pick: picked(this, p),
+        held: p.held ? [p.held.id, p.held.k] : null, drag: p.drag ? p.drag.id : 0, lift: p.lift ? p.lift.id : 0, charge: r2(p.charge), aim: r2(p.aim), daze: r2(p.daze), work: p.work, ready: p.ready, press: r2(p.press), slip: r2(p.slip), pocket: pocketOf(this, p), pick: picked(this, p),
       })),
       customers: this.customers.map((c) => ({
         id: c.id, sp: c.sp, x: r3(c.x), y: c.y, z: r3(c.z), r: r3(c.r), st: c.st, mv: c.mv, table: c.table, seat: c.seat, dish: c.dish, meat: c.meat,

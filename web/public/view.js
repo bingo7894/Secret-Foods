@@ -11,6 +11,7 @@ import { shopTarget } from '../shared/market.js';
 import { DRESS_REACH, GIVE_REACH, SMOKE_R, TOY_TIME, gadgetOf } from '../shared/gadgets.js';
 import { GEAR } from '../shared/gear.js';
 import { chatTarget, running } from '../shared/twists.js';
+import { arcY, catches, flight, tossSpot } from '../shared/toss.js';
 import { loadModels } from './models.js';
 import { fallen, makeSurfaces, part, merge, uber } from './surfaces.js';
 import { Puppet, carve, poseChef, poseCop, poseGuest, poseOut, poseRaccoon } from './puppet.js';
@@ -27,6 +28,7 @@ const HEADS = ['Head_A', 'Head_B', 'Head_C', 'Head_D'];
 const PRIVACY = 0.55; // no chef is drawn closer than this to somebody who is shown a moment late, see sync()
 const GOO = ['#B54CFF', '#36E0A8', '#FF5200', '#3FA9FF'];
 const CONE_SEGS = 40;
+const BEADS = 13; // on the line of a throw
 const FOV = 32.5;
 const GOLD = '#FFD23F';
 
@@ -185,7 +187,7 @@ export class View {
     this.setLevel({ level, gear: [] });
     this.setQuality(this.quality);
     // Compile shaders while the loading text is up, not on the first frame. One of each moving thing is enough.
-    const warm = [this.makeChef(0), this.makeGuest(0), this.makeBody(0), this.makeItem(K.SODA), this.makeGoo(0), this.makeSplat(), new THREE.Mesh(this.heartGeo, this.heartMat)];
+    const warm = [this.makeChef(0), this.makeGuest(0), this.makeBody(0), this.makeItem(K.SODA), this.makeGoo(0), this.makeSplat(), this.makeArc(), new THREE.Mesh(this.heartGeo, this.heartMat)];
     this.scene.add(...warm);
     this.party.warm(true);
     this.renderer.setRenderTarget(this.quality ? this.post.rt : null);
@@ -306,6 +308,46 @@ export class View {
     g.add(pup.mesh, this.makeRing(0.4, 0.5, ACCENT[slot], 1.4).translateY(0.03));
     g.userData = { pup, own: [pup], phase: 0 };
     return g;
+  }
+
+  /** The line of a throw: a row of beads that runs along the arc, and the ring where it comes down. */
+  makeArc() {
+    const g = new THREE.Group(), bead = new THREE.IcosahedronGeometry(1, 0).attributes.position.array, geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(bead.length * BEADS * 2), 3).setUsage(THREE.DynamicDrawUsage));
+    const col = new Float32Array(bead.length * BEADS * 2).fill(1);
+    col.fill(0.1, 0, bead.length * BEADS); // the first half is a dark rim behind the beads
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const line = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, vertexColors: true }));
+    line.frustumCulled = false;
+    line.renderOrder = 3;
+    const ring = this.makeRing(0.33, 0.45, '#ffffff', 1.4), rim = this.makeRing(0.29, 0.49, '#3b1f3f'), dot = this.makeRing(0, 0.1, '#ffffff', 1.4);
+    ring.position.y = dot.position.y = 0.012;
+    ring.renderOrder = dot.renderOrder = 2;
+    const mark = new THREE.Group();
+    mark.add(rim, ring, dot);
+    g.add(line, mark);
+    g.userData = { bead, line, ring, dot, mark, own: [geo, line.material, ...[ring, rim, dot].flatMap((r) => [r.geometry, r.material])] };
+    return g;
+  }
+  /** Lay it from the hands of `p` to where the throw would end (see tossSpot). */
+  drawArc(o, p, to, color, T) {
+    const { bead, line, ring, dot, mark } = o.userData, { h } = flight(to.d), pos = line.geometry.attributes.position, half = bead.length * BEADS, run = (T * 1.6) % 1;
+    for (let i = 0; i < BEADS; i++) {
+      const t = (i + run) / BEADS, x = lerp(p.x, to.x, t), y = arcY(1.5, to.y, h, t), z = lerp(p.z, to.z, t), r = 0.062 * Math.min(1, t * 6, (1 - t) * 9);
+      for (let j = 0; j < bead.length; j += 3) {
+        const a = i * bead.length + j;
+        for (const [at, s, back] of [[a, r * 1.55, 0.05], [a + half, r, 0]]) {
+          pos.array[at] = x + bead[j] * s;
+          pos.array[at + 1] = y + bead[j + 1] * s - back;
+          pos.array[at + 2] = z + bead[j + 2] * s - back;
+        }
+      }
+    }
+    pos.needsUpdate = true;
+    line.material.color.set(color).multiplyScalar(1.25);
+    mark.position.set(to.x, to.y - 0.02, to.z);
+    mark.scale.setScalar((to.chef || to.foe ? 1.35 : 1) * (1 + 0.07 * Math.sin(T * 11)));
+    for (const r of [ring, dot]) r.material.color.set(color).multiplyScalar(1.4);
   }
 
   makeGuest(sp, id = 0) {
@@ -637,7 +679,14 @@ export class View {
       this.shake = Math.max(this.shake, 0.3);
       fx.emit({ ...at, n: 14, vel: 3, up: 2.4, g: 8, drag: 1, life: 0.5, size: 0.16, kind: GLOW, color: ['#ffe9a0', '#ffffff'] });
     } else if (/OPEN!$/.test(T)) fx.emit({ x: e.x, y: 1.2, z: e.z, n: 22, spread: 0.4, vel: 2.4, up: 3.4, g: 6, life: 1.1, size: 0.26, kind: STAR, color: [GOLD, '#ffffff', '#5ce66e', '#ff8fb0'] });
-    else if (/(SALAD|BURGER|PLATE|SPECIAL)!?$/.test(T)) fx.emit({ ...at, n: 8, vel: 1.2, up: 2.4, g: 5, life: 0.7, size: 0.2, kind: STAR, color: ['#ffffff', GOLD] });
+    else if (/^(NICE|CAUGHT)/.test(T)) {
+      fx.emit({ ...at, n: /^NICE/.test(T) ? 16 : 8, spread: 0.2, vel: 2.1, up: 2.4, g: 5, drag: 1.2, life: 0.8, size: 0.25, kind: STAR, color: [GOLD, '#ffffff', '#8ef567'] });
+      fx.emit({ ...at, n: 1, kind: GLOW, size: 1.7, life: 0.2, color: '#fff3c8', alpha: 0.7 });
+    } else if (/^OUCH/.test(T)) {
+      this.shake = Math.max(this.shake, 0.2);
+      fx.emit({ ...at, n: 14, vel: 2.6, up: 2.6, g: 7, life: 0.8, size: 0.3, kind: STAR, color: [GOLD, '#ffffff', '#ff8a5c'] });
+      fx.emit({ ...at, n: 8, vel: 2, up: 0.8, drag: 4, life: 0.45, size: 0.4, grow: 0.8, color: '#fff6e2', alpha: 0.85 });
+    } else if (/(SALAD|BURGER|PLATE|SPECIAL)!?$/.test(T)) fx.emit({ ...at, n: 8, vel: 1.2, up: 2.4, g: 5, life: 0.7, size: 0.2, kind: STAR, color: ['#ffffff', GOLD] });
     else if (/STUNNED|DAZED|SNOOZE!/.test(T)) {
       this.shake = Math.max(this.shake, 0.18);
       fx.emit({ ...at, n: 9, vel: 2, up: 2.6, g: 6, drag: 1, life: 0.8, size: 0.24, kind: STAR, color: [GOLD, '#fff1a8'] });
@@ -812,17 +861,18 @@ export class View {
     const chefs = this.chefs = [], byId = {}, done = b.state === 'win' || b.state === 'busted', shop = b.state === 'shop', { falling } = this;
     for (const p of b.players) {
       const m = own && own.id === p.id ? own : { ...apart(mix(a.players, p), p), mv: p.mv }, charge = m.charge ?? p.charge;
-      chefs.push({ ...m, id: p.id, slot: p.slot, held: p.held, drag: p.drag, down: p.down, charge });
+      const aim = m.aim ?? p.aim ?? 0, daze = m.daze ?? p.daze ?? 0;
+      chefs.push({ ...m, id: p.id, slot: p.slot, fx: m.fx ?? p.fx, fz: m.fz ?? p.fz, held: p.held, drag: p.drag, lift: p.lift, down: p.down, charge, aim: p.held && !daze ? aim : 0 });
       byId[p.id] = m;
       const o = this.ent(`p${p.id}:${p.slot}`, () => this.makeChef(p.slot)), u = o.userData, sw = this.swings.get(p.id);
       const cart = (!!p.drag && b.bodies.some((k) => k.id === p.drag && k.cart)) || !!p.lift; // the second chef on a body walks behind it
-      u.phase += dt * (p.drag && !cart ? 10 : charge > 0 ? 11 : 15);
+      u.phase += dt * (p.drag && !cart ? 10 : charge > 0 || aim > 0 ? 11 : 15);
       u.go = lerp(u.go || 0, m.mv && !done ? 1 : 0, Math.min(1, dt * 12));
       o.position.set(m.x, falling ? fallen(falling.t - CHEFS_AT - 0.15 * p.slot) : 0, m.z);
       o.rotation.set(0, m.r, 0);
       party.hover(o, p.slot, T);
       const rate = poseChef(u.pup, {
-        T, phase: u.phase, go: u.go, held: !!p.held, drag: !!p.drag && !cart, push: cart, charge, work: p.work >= 0, down: p.down,
+        T, phase: u.phase, go: u.go, aim: p.held ? aim : 0, daze, held: !!p.held, drag: !!p.drag && !cart, push: cart, charge, work: p.work >= 0, down: p.down,
         act: sw && { k: sw.k, t: T - sw.at }, happy: (done && b.won) || (shop && p.ready && !m.mv), sad: done && !b.won,
       });
       const thud = (T - (this.thuds.get(p.id) ?? -9)) / 0.32;
@@ -850,7 +900,12 @@ export class View {
       if (m.mv && event === 'tide' && chance(12)) fx.emit({ x: m.x, y: 0.2, z: m.z, spread: 0.2, vel: 0.8, up: 1.2, g: 6, life: 0.4, size: 0.14, color: ['#ffffff', '#9be8ff'], alpha: 0.9 });
       else if (m.mv && chance(9)) fx.emit({ x: m.x - Math.sin(m.r) * 0.2, y: 0.07, z: m.z - Math.cos(m.r) * 0.2, vel: 0.25, up: 0.35, life: 0.4, size: 0.2, grow: 0.8, color: '#e9dcc6', alpha: 0.35 });
       if (b.players.length > 1) this.label(`p${p.id}`, own && own.id === p.id ? 'You' : `P${p.slot + 1}`, m.x, 2.05, m.z, { cls: 'who', color: TAG[p.slot] });
-      if (p.held) drawItem(p.held[0], p.held[1], m.x + Math.sin(m.r) * 0.6, 0.66 + Math.abs(Math.cos(u.phase)) * u.go * 0.05 + party.lift(p.slot, T), m.z + Math.cos(m.r) * 0.6, m.r, false);
+      u.wind = lerp(u.wind || 0, p.held && aim > 0.08 && !daze ? 1 : 0, Math.min(1, dt * 15)); // aiming: the thing goes up beside the head
+      if (p.held) {
+        const f = lerp(0.6, -0.12, u.wind), s = 0.42 * u.wind, full = aim >= 1 ? Math.sin(T * 50) * 0.02 : 0;
+        drawItem(p.held[0], p.held[1], m.x + Math.sin(m.r) * f - Math.cos(m.r) * s, lerp(0.66, 1.42, u.wind) + full + Math.abs(Math.cos(u.phase)) * u.go * 0.05 + party.lift(p.slot, T), m.z + Math.cos(m.r) * f + Math.sin(m.r) * s, m.r, false);
+      }
+      if (daze > 0 && chance(16)) fx.emit({ x: m.x, y: 1.85, z: m.z, spread: 0.35, vel: 0.5, up: 0.5, life: 0.6, size: 0.26, kind: STAR, color: [GOLD, '#fff1a8'] });
       if (p.held && gadgetOf(p.held[1])) this.label(`t${p.id}`, '[Q] Toss the donut', m.x, 0.05, m.z + 0.85, { cls: 'act', size: 0.9 });
       if (p.work >= 0 && chance(16)) {
         const st = map.stations[p.work], k = b.stations[p.work].item?.[1];
@@ -858,6 +913,14 @@ export class View {
       }
     }
     const near = (o, r) => chefs.some((c) => Math.hypot(c.x - o.x, c.z - o.z) <= r);
+    // Whoever aims shows everybody where it goes: green for a catch or a free place, red for a chef with full hands.
+    for (const c of chefs) {
+      if (!(c.aim > 0.1) || this.quiet) continue;
+      const { menu } = this.cfg, foes = [...b.customers.filter((q) => q.st === S.PANIC && !q.stun), ...(b.cop?.helmet && !b.cop.stun ? [b.cop] : [])];
+      const to = tossSpot(c, c.held[1], c.aim, { map, chefs, foes, stations: b.stations, menu, light: event === 'zero' });
+      const color = to.chef ? (catches(to.chef, c.held[1], menu) ? '#4dff7c' : '#ff3b2a') : to.station >= 0 ? '#4dff7c' : to.foe ? GOLD : '#ffffff';
+      this.drawArc(this.ent(`a${c.id}`, () => this.makeArc()), c, to, color, T);
+    }
     /** Is this on top in the pocket of somebody close by? */
     const offers = (o, id, r) => chefs.some((c, i) => b.players[i].pick === id && !(c.down > 0) && Math.hypot(c.x - o.x, c.z - o.z) < r);
 
@@ -1321,6 +1384,7 @@ export class View {
     };
     switch (s.lesson) {
       case 'chop': case 'salad': return make('garden');
+      case 'toss': return held.some(isChoppable) ? pt((all('chop').find((o) => o.k < 0) || all('chop')[0]).q) : at('lettuce', 1.65);
       case 'open': return pt(map.openSign, 1.7);
       case 'serve': return make('garden', star);
       case 'burger': return make('boar', star);

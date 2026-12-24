@@ -247,6 +247,16 @@ button.btn:active:not(:disabled) { transform:translateY(5px); box-shadow:0 1px 0
 .pair { margin-top:12px; gap:12px; } .pair .btn { min-height:48px; font-size:19px; }
 #roomLevel { color:var(--soft); }
 
+/* ---------- Safari on an iPhone: the page is taller than the screen, so that one swipe puts the bars away. Everything else stays where it is. */
+#swipeProbe { position:fixed; top:0; left:0; width:0; height:100vh; height:100lvh; visibility:hidden; pointer-events:none; }
+.tall { height:auto; overflow:visible; overscroll-behavior:auto; touch-action:auto; } .tall body { height:calc(100lvh + 70vh); overflow:visible; touch-action:auto; }
+.tall canvas,.tall #hud,.tall #touch,.tall #fall,.tall #market { touch-action:none; } .tall .screen { overscroll-behavior:contain; }
+#swipe { position:fixed; inset:0 0 -40vh; padding-bottom:40vh; z-index:9; display:grid; place-items:center; background:rgba(59,31,63,.86); touch-action:pan-y; text-align:center; }
+#swipe .panel { padding:12px 26px 14px; } #swipe h2 { margin:0; font:400 34px/1.1 var(--big); color:var(--red); } #swipe p { margin:4px 0 10px; }
+#swipe svg { width:66px; height:80px; overflow:visible; animation:swipe 1.3s ease-in-out infinite; } #swipe path { fill:none; stroke:var(--ink); stroke-width:6; stroke-linejoin:round; stroke-linecap:round; } #swipe path + path { fill:var(--yellow); stroke-width:5; }
+#swipe button { padding:7px 14px; border:0; border-radius:10px; background:rgba(59,31,63,.14); color:var(--ink); }
+@keyframes swipe { 0% { transform:translateY(14px); } 60%,100% { transform:translateY(-10px); } }
+
 /* ---------- touch */
 #touch { position:fixed; inset:0; pointer-events:none; }
 #touch.idle { opacity:0; } #touch.idle * { pointer-events:none !important; }

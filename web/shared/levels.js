@@ -27,7 +27,7 @@ export const LEVELS = [
     news: ['job', 'knife', 'streak'], lessons: ['chop', 'salad', 'open', 'serve', 'knife', 'grind', 'clean', 'burger'],
     twists: [], dares: [{ text: 'Serve 3 happy guests in a row', key: 'best', need: 3 }, { text: 'Never go above 30% suspicion', key: 'peak', most: 30 }] },
   { name: 'Quiet, Please', world: 0, map: 'small', tables: 3, has: ['stall', 'carrot', 'plate2'], mix: [BOAR, DEER], menu: ['garden', 'crunch', 'boar', 'deer'], meats: 1, prep: 25, max: 3, crowd: [1, 2.2], brains: 1, spawn: 8, patience: 65, escape: 20, notice: 1.5, lull: 14, time: 150, stars: [190, 430, 720],
-    news: ['stall', 'deer', 'blackout'], lessons: ['hide', 'fetch'],
+    news: ['stall', 'deer', 'blackout'], lessons: ['toss', 'hide', 'fetch'],
     twists: ['blackout'], dares: [{ text: 'Nobody runs away screaming', key: 'panics', most: 0 }, { text: 'Knock out a guest at the table, in the dark', key: 'dark', need: 1 }] },
   { name: 'Fizz Rush', world: 0, map: 'small', tables: 3, has: ['stall', 'soda', ...PRO], mix: [DEER, BOAR], menu: ['garden', 'crunch', 'rainbow', 'boar', 'deer'], meats: 1, prep: 25, max: 4, crowd: [1.4, 3], brains: 1, spawn: 7.5, patience: 62, escape: 25, notice: 1.5, lull: 13, time: 160, stars: [260, 600, 1080],
     news: ['soda', 'rainbow', 'happy'], lessons: ['soda'],

@@ -237,8 +237,9 @@ test('zero gravity: bodies weigh nothing, things fly further, the belt stands st
   assert.deepEqual([it.x, p.x], [-3, -3.6]);
   p.held = sim.makeItem(K.TOMATO);
   at(p, -5, -1.8, 1, 0);
-  press(sim, p, ACT.TOSS);
-  assert.ok(p.held === null && sim.items[1].fly.x1 - p.x > 5);
+  for (let i = 0; i < 1.1 / DT; i++) sim.command('a', 0, 0, ACT.AIM | (i ? 0 : ACT.TOSS));
+  press(sim, p, 0);
+  assert.ok(p.held === null && sim.items[1].fly.x1 - p.x > 9);
   run(sim, 10);
   assert.ok(it.x > -3);
 });

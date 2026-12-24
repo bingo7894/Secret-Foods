@@ -1,6 +1,7 @@
 // The two ways to play. Both expose the same interface to main.js:
 //   frame(dt) -> { a, b, t, own } for the view, `last` snapshot for the HUD, begin(), skip(), next(retry, shop), stop().
-import { Sim, DT, feetOf, moveChef, paceOf, towed } from '../shared/sim.js';
+import { ACT, Sim, DT, feetOf, moveChef, paceOf, towed } from '../shared/sim.js';
+import { aimStep } from '../shared/toss.js';
 import { groundOf } from '../shared/twists.js';
 import { mapFor } from '../shared/levels.js';
 import { jostle } from '../shared/crowd.js';
@@ -115,8 +116,9 @@ export class OnlineGame {
     if (me) {
       this.cmds = this.cmds.filter((c) => c[0] > ack);
       const old = this.me;
-      this.me = { id: me.id, x: me.x, z: me.z, r: me.r, fx: me.fx, fz: me.fz, mv: me.mv, down: me.down, charge: me.charge, press: me.press, slip: me.slip };
+      this.me = { id: me.id, x: me.x, z: me.z, r: me.r, fx: me.fx, fz: me.fz, mv: me.mv, down: me.down, daze: me.daze, charge: me.charge, aim: me.aim, press: me.press, slip: me.slip };
       this.crowd = { players: s.players.map((p) => ({ ...p })), customers: s.customers.map((c) => ({ ...c })), cop: s.cop && { ...s.cop } }; // to bump into, see predict()
+      this.full = !!me.held && !me.drag; // something to throw
       const body = me.drag && s.bodies.find((b) => b.id === me.drag);
       this.dragged = towed(body);
       if (moving(s)) for (const c of this.cmds) this.predict(c);
@@ -130,11 +132,13 @@ export class OnlineGame {
   }
 
   /** Move our own chef exactly as the server will. */
-  predict([, mx, mz]) {
+  predict([, mx, mz, act]) {
     const { me, last } = this, map = mapFor(last), ground = groundOf(map, last.twist, me), from = { x: me.x, z: me.z };
     moveChef(map, me, mx, mz, paceOf(me, this.dragged, last.splats, ground, feetOf(last.gear, last.extras)), DT, ground.belt);
     jostle(map, me, from, this.crowd, DT);
-    me.down = Math.max(0, me.down - DT);
+    if (me.down > 0 || me.daze > 0) { me.down = Math.max(0, me.down - DT); me.daze = Math.max(0, me.daze - DT); return; }
+    if (act & ACT.INTERACT) me.aim = 0;
+    if (aimStep(me, act & ACT.TOSS, act & ACT.AIM, this.full, DT) >= 0) this.full = false;
   }
 
   frame(dt) {

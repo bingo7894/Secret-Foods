@@ -132,7 +132,8 @@ export class Puppet {
 // ------------------------------------------------------------------ chefs
 /**
  * o: phase, go (0..1 walking), T (seconds), held (has something in hand), drag, push (the cart), charge 0..1, work (at the board),
- * act: { k: 'strike' | 'mop' | 'toss' | 'snooze' | 'clang' | 'serve', t: seconds since }, down 0..1, happy, sad
+ * act: { k: 'strike' | 'mop' | 'toss' | 'catch' | 'snooze' | 'clang' | 'serve', t: seconds since }, down 0..1, happy, sad,
+ * aim 0..1 (about to throw), daze (seconds left with stars around the head)
  */
 export function poseChef(p, o) {
   const { T, go } = o, act = o.act && o.act.t < 0.5 ? o.act : null;
@@ -153,6 +154,15 @@ export function poseChef(p, o) {
     p.legs(-0.7, 0.2);
     p.turn('LegL', Math.sin(T * 14) * 0.4);
     p.turn('LegR', -Math.sin(T * 14) * 0.4);
+  } else if (o.daze > 0) { // something hit them on the head: reels on the spot, whatever they carry stays in their hands
+    p.dizzy();
+    if (o.held) p.arms(-1.38, -0.22);
+    else if (o.drag) p.arms(0.95, 0.05);
+    else p.arms(-0.2, 0.7 + Math.sin(T * 8) * 0.25);
+    p.turn('Body', Math.sin(T * 6) * 0.1, 0, Math.cos(T * 6) * 0.17);
+    p.turn('Head', Math.cos(T * 6) * 0.24, 0, Math.sin(T * 6) * 0.3);
+    p.squash = Math.max(0, o.daze - 0.75) * 0.9;
+    rate = 30;
   } else if (o.happy) {
     const hop = Math.abs(Math.sin(T * 6 + p.seed));
     p.move('Body', 0, hop * 0.16, 0);
@@ -180,7 +190,27 @@ export function poseChef(p, o) {
     p.arms(lerp(-2.5, -0.9, ease(k)), 0.1);
     p.turn('Body', lerp(-0.25, 0.4, k));
     rate = 45;
-  } else if (act && act.t < (act.k === 'clang' ? 0.5 : 0.36)) { // the blow: down fast, stay there a moment
+  } else if (act?.k === 'catch') { // hop, got it
+    const k = Math.sin(clamp(act.t / 0.42) * Math.PI);
+    p.arms(-1.38 - k * 0.9, -0.22);
+    p.move('Body', 0, k * 0.13, 0);
+    p.turn('Head', -k * 0.2);
+    p.brows(-k);
+    p.show('Open', k > 0.2 ? 1 : 0);
+    p.squash = -k * 0.05;
+    rate = 40;
+  } else if (o.aim > 0.08) { // leaning back, both hands beside the ear
+    const c = ease(clamp(o.aim * 2.2)), shake = o.aim >= 1 ? Math.sin(T * 50) * 0.03 : 0;
+    p.turn('ArmR', lerp(-1.38, -2.75, c) + shake, 0, 0.35 * c);
+    p.turn('ArmL', lerp(-1.38, -1.9, c), 0, -0.55 * c);
+    p.turn('Body', -0.2 * c + go * 0.1, 0.45 * c + shake * 0.4);
+    p.turn('Head', 0.12 * c, -0.42 * c);
+    p.turn('LegL', -0.35 * c);
+    p.turn('LegR', 0.35 * c);
+    p.brows(0.6 * c);
+    p.squash = o.aim >= 1 ? 0.03 + shake * 0.4 : 0.04 * c;
+    rate = 26;
+  } else if (act && !['toss', 'catch'].includes(act.k) && act.t < (act.k === 'clang' ? 0.5 : 0.36)) { // the blow: down fast, stay there a moment
     const k = ease(clamp(act.t / 0.085)), back = act.k === 'clang' ? Math.sin(clamp((act.t - 0.09) / 0.4) * Math.PI) : 0;
     p.turn('ArmR', lerp(-2.8, -0.72, k) - back * 1.3, 0, lerp(-0.3, 0.3, k));
     p.turn('ArmL', lerp(-0.9, 0.7, k), 0, 0.4);

@@ -16,12 +16,13 @@ const sideOf = (code) => Object.keys(SIDES).find((s) => SIDES[s].acts[code] || [
 // Buttons of the standard layout
 const [A, B, X, Y, LB, RB, , RT, SELECT, START] = Array(10).keys();
 const KNIFE = [X, RT];
+const HELD = { [ACT.BONK]: ACT.HOLD, [ACT.TOSS]: ACT.AIM }; // two buttons also count for as long as they are down
 
 let seats = ['all'];
 let last = []; // per seat: the device used last. It decides which buttons the prompts name.
 let pending = [0]; // per seat: action bits waiting for the next tick
 const down = new Set(); // key codes
-const stick = { x: 0, z: 0, hold: false };
+const stick = { x: 0, z: 0, hold: 0 }; // hold: what is held down, as action bits
 const pads = new Map(); // by gamepad index: { id, x, z, hold, was }
 const missing = new Set(); // gamepads of a seat that went away
 let recent = matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys'; // device that did anything last, whoever holds it
@@ -49,8 +50,8 @@ export const recentDevice = () => recent;
 export function clearInput() {
   down.clear();
   pending = seats.map(() => 0);
-  Object.assign(stick, { x: 0, z: 0, hold: false });
-  for (const p of pads.values()) Object.assign(p, { x: 0, z: 0, hold: false });
+  Object.assign(stick, { x: 0, z: 0, hold: 0 });
+  for (const p of pads.values()) Object.assign(p, { x: 0, z: 0, hold: 0 });
 }
 
 /** How a device is called, and its buttons. */
@@ -82,9 +83,9 @@ const menu = { dir: '', at: 0, pad: -1 };
 /** Look at the gamepads, once per frame. `onMenu` gets 'up', 'down', 'left', 'right', 'ok' and 'back' while no shift is on, 'start' or 'help' at any time, and who pressed. */
 export function pollPads(playing, onMenu) {
   try { found = [...(navigator.getGamepads?.() || [])].filter((p) => p?.connected && (p.mapping === 'standard' || p.buttons.length >= 10)); } catch { found = []; /* not allowed on this page */ }
-  for (const [i, p] of pads) if (!padAt(i)) { Object.assign(p, { x: 0, z: 0, hold: false, was: new Set() }); if (seats.includes(i) && !missing.has(i)) { missing.add(i); lost(seats.indexOf(i)); } }
+  for (const [i, p] of pads) if (!padAt(i)) { Object.assign(p, { x: 0, z: 0, hold: 0, was: new Set() }); if (seats.includes(i) && !missing.has(i)) { missing.add(i); lost(seats.indexOf(i)); } }
   for (const g of found) {
-    const p = pads.get(g.index) || { x: 0, z: 0, hold: false, was: new Set() };
+    const p = pads.get(g.index) || { x: 0, z: 0, hold: 0, was: new Set() };
     pads.set(g.index, p);
     p.id = g.id;
     missing.delete(g.index);
@@ -108,12 +109,13 @@ export function pollPads(playing, onMenu) {
       p.x = x;
       p.z = z;
       if (hit(A)) pending[seat] |= ACT.INTERACT;
-      if (hit(B)) pending[seat] |= ACT.TOSS;
       if (hit(Y)) pending[seat] |= ACT.ITEM;
       if (hit(RB)) pending[seat] |= ACT.NEXT;
       if (hit(LB)) pending[seat] |= ACT.PREV;
-      if (hit(...KNIFE)) { pending[seat] |= ACT.BONK; p.hold = true; }
-      if (!KNIFE.some((i) => now.has(i))) p.hold = false;
+      if (hit(...KNIFE)) { pending[seat] |= ACT.BONK; p.hold |= ACT.HOLD; }
+      if (!KNIFE.some((i) => now.has(i))) p.hold &= ~ACT.HOLD;
+      if (hit(B)) { pending[seat] |= ACT.TOSS; p.hold |= ACT.AIM; }
+      if (!now.has(B)) p.hold &= ~ACT.AIM;
       continue;
     }
     p.x = p.z = 0;
@@ -129,15 +131,15 @@ export function pollPads(playing, onMenu) {
 }
 
 const walk = (s) => [(down.has(s.r) ? 1 : 0) - (down.has(s.l) ? 1 : 0), (down.has(s.d) ? 1 : 0) - (down.has(s.u) ? 1 : 0)];
-const knife = (side) => (side === 'keys' ? down.has('Space') : down.has('ShiftRight'));
+const held = (side) => Object.entries(SIDES[side].acts).reduce((bits, [code, act]) => (down.has(code) ? bits | (HELD[act] || 0) : bits), 0);
 
 /** [mx, mz, action bits] of one seat for one tick. Takes the waiting actions along. */
 export function readSeat(i) {
   const d = seats[i], all = d === 'all';
   let x = 0, z = 0, act = pending[i] || 0;
   pending[i] = 0;
-  const from = (a, b, hold) => { if (!x && !z) [x, z] = [a, b]; if (hold) act |= ACT.HOLD; };
-  for (const s of ['keys', 'arrows']) if (all || d === s) from(...walk(SIDES[s]), knife(s));
+  const from = (a, b, hold) => { if (!x && !z) [x, z] = [a, b]; act |= hold; };
+  for (const s of ['keys', 'arrows']) if (all || d === s) from(...walk(SIDES[s]), held(s));
   if (all || d === 'touch') from(stick.x, stick.z, stick.hold);
   for (const [n, p] of pads) if (all || d === n) from(p.x, p.z, p.hold);
   return [x, z, act];
@@ -210,7 +212,7 @@ function glass(playing) {
   for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) zone.addEventListener(n, end);
 
   for (const b of document.querySelectorAll('#pads [data-act]')) {
-    const act = Number(b.dataset.act), up = () => { if (act === ACT.BONK) stick.hold = false; b.classList.remove('down'); };
+    const act = Number(b.dataset.act), up = () => { stick.hold &= ~(HELD[act] || 0); b.classList.remove('down'); };
     b.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       const i = seatOf('touch');
@@ -219,7 +221,7 @@ function glass(playing) {
       pending[i] |= act;
       b.classList.add('down');
       b.setPointerCapture(e.pointerId);
-      if (act === ACT.BONK) stick.hold = true;
+      stick.hold |= HELD[act] || 0;
       navigator.vibrate?.(8);
     });
     for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(n, up);

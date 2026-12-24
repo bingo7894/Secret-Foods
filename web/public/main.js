@@ -10,7 +10,7 @@ import { shopTarget } from '../shared/market.js';
 import { DARE_PAY, dareState, daresOf, running, startTwist } from '../shared/twists.js';
 import { morningPaper } from './paper.js';
 import { NEWS } from './cards.js';
-import { armFull, goFull, phoneTip, stayAwake } from './phone.js';
+import { askSwipe, goFull, lieDown, phoneTip, stayAwake, swiping, toggleFull } from './phone.js';
 import { qrSvg } from './qr.js';
 import { wordmark } from './neon.js';
 
@@ -44,6 +44,7 @@ const LESSONS = {
   grind: `Drag the body with {use} and feed it to the processor. Out comes fresh meat.`,
   clean: `Mop the goo with {knife} twice, then burn the hat in the incinerator with {use}.`,
   burger: `Boar Burger: chop the meat, grill it, then stack bun, meat and lettuce on one plate. Serve it!`,
+  toss: `Things can fly. Take a vegetable, <b>hold</b> {toss} until the ring lies on a free chop board, and let go.`,
   hide: `Knock your guest out, then drag the body into the restroom stall with {use}. Somebody is coming!`,
   fetch: `Nobody noticed. Take the body out with {use} and feed it to the processor before it wakes up.`,
   soda: `Take a can from the soda machine and serve it to your guest with {use}. They will need the restroom at once.`,
@@ -69,9 +70,10 @@ const HINTS = [
   ['Teamwork', (s) => s.players.length > 1 && s.players.some((p) => p.drag) && s.players.some((p) => !p.drag && !p.held && !p.lift) && s.bodies.some((b) => b.by && !b.help && !b.cart), 'Another chef can take the other end with {use}. Together you drag as fast as you walk.'],
   ['Mind the others', (s) => s.players.length > 1 && s.players.some((p) => p.press > 0.25), 'Nobody walks through anybody here. If you are stuck in a doorway, keep pushing and you squeeze past.'],
   ['One at a time', (s) => s.customers.some((c) => c.urge), 'Only one guest fits into the restroom. The next one waits at the table and goes as soon as it is free.'],
-  ['Witness!', (s) => s.customers.some((c) => c.st === S.PANIC), `Stop them before the door. Throw anything with {toss}, then use the knife.`],
+  ['Witness!', (s) => s.customers.some((c) => c.st === S.PANIC), `Stop them before the door. Hold {toss} to aim anything at them, let go to throw, then use the knife.`],
+  ['Catch!', (s) => s.players.length > 1 && s.players.some((p) => p.aim > 0.3), `Empty hands catch what you throw, and a plate takes what fits on it. A chef with full hands gets a bump on the head.`],
   ['Burn that radio', (s) => s.beep > 0, 'It calls the whole station when the time runs out. Take it to the incinerator!'],
-  ['Helmet', (s) => s.cop?.helmet, `The knife only goes clang. Throw something with {toss} to make them dizzy for two seconds.`],
+  ['Helmet', (s) => s.cop?.helmet, `The knife only goes clang. Hold {toss} to aim something at them: a hit makes them dizzy for two seconds.`],
   ['Police check', (s) => s.cop && !s.cop.helmet, `Get bodies, goo and evidence out of sight. A blow from behind makes the officer dizzy, once.`],
   ['Waking up', (s) => s.hides.some((h) => h && h.max && h.left < 6) || s.bodies.some((b) => b.wake !== null && b.wake < 6), `Red stars: this body wakes up, even in your hands. {knife} beside it adds 15 seconds, once.`],
   ['Meat wanted', (s) => s.customers.some((c) => c.meat >= 0 && !c.served && c.st === S.SEATED && !stocked(s, c.meat)), 'Somebody ordered meat and the kitchen has none. The ticket shows which guest to follow when they leave the table alone.'],
@@ -99,7 +101,7 @@ const say = (text) => { $('msg').textContent = text; };
 const SCREENS = ['pause', 'card', 'over', 'pick', 'crew', 'menu']; // the first one that is open lies on top
 const onTop = () => SCREENS.find((id) => !$(id).hidden);
 const playing = () => !!game && !onTop() && !view.falling;
-const RUMBLE = { bump: [0.35, 60], bonk: [0.9, 140], clang: [0.6, 90], shove: [0.7, 160], thud: [0.3, 70], busted: [0.8, 400] };
+const RUMBLE = { bump: [0.35, 60], bonk: [0.9, 140], clang: [0.6, 90], shove: [0.7, 160], ouch: [0.9, 180], catch: [0.4, 60], thud: [0.3, 70], busted: [0.8, 400] };
 const calm = matchMedia('(prefers-reduced-motion:reduce)');
 function onEvent(e) {
   if (e.t === 's') { sfx(e.n); if (RUMBLE[e.n] && !calm.matches) rumble(...RUMBLE[e.n]); }
@@ -261,7 +263,7 @@ function enterGame(devices = ['all']) {
   setSeats(devices);
   $('menu').hidden = $('crew').hidden = $('pick').hidden = true;
   document.activeElement?.blur();
-  if (touch) goFull();
+  if (touch) { lieDown(); askSwipe(true); }
   stayAwake(true);
   showKeys();
   keysOn = false;
@@ -281,7 +283,7 @@ function showKeys() {
     $('keys').innerHTML = `<table><tr><th></th><th>move</th><th>use</th><th>knife, mop</th><th>toss</th><th>item</th><th>switch</th></tr>${[...rows.values()].map(line).join('')}</table>`;
   } else {
     const [d] = seats, [use, knife, toss, item, swap] = d.names, more = d.kind === 'pad' ? [['Start', 'pause']] : [['Esc', 'pause'], ['H', 'help']];
-    $('keys').innerHTML = `<div>${[[d.move, 'move'], [use, 'use'], [knife, 'hold: knife, tap: mop'], [toss, 'toss'], [item, 'item'], [swap, 'switch item'], ...more].map(([key, what]) => `<span>${k(key)} ${what}</span>`).join('')}</div>`;
+    $('keys').innerHTML = `<div>${[[d.move, 'move'], [use, 'use'], [knife, 'hold: knife, tap: mop'], [toss, 'hold: aim a throw'], [item, 'item'], [swap, 'switch item'], ...more].map(([key, what]) => `<span>${k(key)} ${what}</span>`).join('')}</div>`;
   }
   view.keyNames = seats.map((d) => d.names);
   glassSeat = seats.findIndex((d) => d.kind === 'touch');
@@ -419,6 +421,7 @@ function startLocal(devices, level) {
 let retries = 0, lan = ''; // lan: how other devices reach this computer when the page was opened on localhost
 const onThisComputer = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 const inviteLink = () => `${onThisComputer && lan ? lan : location.origin}${location.pathname}?room=${game.code}`;
+const chatLink = () => `${inviteLink()}&openExternalBrowser=1`; // LINE opens it in the real browser, which can go full screen
 const joinRoom = (code) => goOnline({ t: 'join', code, gear: gearInUse(), kit: kitInBag() });
 function goOnline(hello) {
   initAudio();
@@ -480,7 +483,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && gam
 if (touch && navigator.share) $('copy').textContent = 'Send invite';
 $('copy').onclick = async () => {
   const url = inviteLink();
-  if (touch && navigator.share) { try { await navigator.share({ title: 'Bite & Hide', text: `Come and cook with me! Room ${game.code}`, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  if (touch && navigator.share) { try { await navigator.share({ title: 'Bite & Hide', text: `Come and cook with me! Room ${game.code}`, url: chatLink() }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   try {
     await navigator.clipboard.writeText(url);
     say(!onThisComputer ? 'Link copied!' : lan ? 'Copied. It opens on every device in this network.' : 'Copied, but a localhost link only opens on this computer.');
@@ -488,11 +491,7 @@ $('copy').onclick = async () => {
 };
 $('music').onclick = () => { $('music').classList.toggle('off', toggleMusic()); $('music').blur(); };
 $('full').hidden = !document.fullscreenEnabled;
-$('full').onclick = () => {
-  if (document.fullscreenElement) document.exitFullscreen();
-  else { armFull(); goFull(); }
-  $('full').blur();
-};
+$('full').onclick = () => { toggleFull(); $('full').blur(); };
 $('open').onclick = begin;
 $('skip').onclick = () => { game?.skip(); $('skip').blur(); };
 const next = (retry, shop = false) => { if (performance.now() - overAt > 600) game?.next(retry, shop); };
@@ -530,6 +529,7 @@ addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'touch' && !touch) { touch = true; touchUi(); showKeys(); }
 });
 for (const n of ['pointerup', 'keydown']) addEventListener(n, wakeAudio);
+for (const n of ['pointerup', 'click']) addEventListener(n, (e) => { if (touch && (e.pointerType || 'touch') === 'touch' && !e.target.closest?.('#full')) goFull(); }, true); // no address bar, from the first tap on
 const goBack = () => ({ pause: closePause, pick: () => $('pickBack').onclick(), crew: () => toMenu() })[onTop()]?.();
 const STEP = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 
@@ -810,7 +810,7 @@ async function boot() {
     pollPads(playing, onPad);
     const alone = touch && !padsHere().length && !JOIN[recentDevice()]; // several chefs on one phone need gamepads
     if ($('local').hidden !== alone) $('local').hidden = alone;
-    const held = game instanceof LocalGame && (view.freeze > 0 || !$('pause').hidden);
+    const held = game instanceof LocalGame && (view.freeze > 0 || swiping() || !$('pause').hidden);
     const f = game && $('menu').hidden ? game.frame(held ? 0 : dt) : null;
     if (!f) { const s = attract(dt); return view.render(s, s, 1, dt, null, true); }
     view.render(f.a, f.b, f.t, dt, f.own);

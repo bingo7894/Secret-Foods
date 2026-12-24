@@ -2,6 +2,7 @@
 // the star goals:  node tests/bot.js [runs per level] [level]
 import { Sim, S, K, P, ACT, DT, BURN_TIME, PLATE, RECIPES, SPECIES, accepts, dishOf, fits, isChoppable, isCutMeat, isEvidence, isGrilled, isPlate, partOf, partsOf, reachFor } from '../shared/sim.js';
 import { copSees } from '../shared/police.js';
+import { tossSpot } from '../shared/toss.js';
 import { Nav, inside } from '../shared/world.js';
 import { LEVELS } from '../shared/levels.js';
 import { pathToFileURL } from 'node:url';
@@ -29,6 +30,7 @@ export class Bot {
     this.held = p.drag && !p.mv ? this.held + DT : 0;
     if (this.held > 3) this.sure = 5; // waiting does not get any better, risk it
     if (this.foe) return this.attack();
+    if (sim.lesson === 'toss' && p.held && isChoppable(p.held.k)) return this.throwIt();
     if (p.work >= 0) return sim.command(this.id, 0, 0, 0); // chopping
     if (!this.job || this.age > 0.35 || !(this.job.ok?.() ?? true)) { this.job = this.choose(); this.age = 0; }
     let mx = 0, mz = 0, act = 0;
@@ -66,6 +68,17 @@ export class Bot {
     const w = d > 1.1 ? navOf(sim.map).path(p, foe)?.[0] || foe : p, l = dist(p, w) || 1, go = w === p ? [0, 0] : [(w.x - p.x) / l, (w.z - p.z) / l];
     if (p.charge >= 1 && d < 1.6) { this.foe = null; this.wait = this.think * 0.5; return sim.command(this.id, 0, 0, 0); }
     sim.command(this.id, ...go, ACT.HOLD | (first || !p.charge ? ACT.BONK : 0));
+  }
+
+  /** Throw what it holds onto a free board: step back, turn towards it, hold the key until the ring lies there. */
+  throwIt() {
+    const { sim, p } = this, board = sim.stations.findIndex((s) => s.kind === 'chop' && !s.item), s = sim.stations[board];
+    if (!s) return sim.command(this.id, 0, 0, 0); // it is on its way there
+    const d = dist(p, s) || 1, to = [(s.x - p.x) / d, (s.z - p.z) / d];
+    const at = tossSpot(p, p.held.k, p.aim, { map: sim.map, chefs: sim.players.values(), stations: sim.stations, menu: sim.cfg.menu });
+    if (p.aim > 0) return sim.command(this.id, 0, 0, at.station >= 0 || p.aim >= 1 ? 0 : ACT.AIM);
+    if (d < 1.9) { const q = navOf(sim.map).path(p, { x: s.x, z: s.z + 2.6 })?.[0] || p, l = dist(p, q) || 1; return sim.command(this.id, (q.x - p.x) / l, (q.z - p.z) / l, 0); }
+    sim.command(this.id, ...to, p.fx * to[0] + p.fz * to[1] > 0.99 ? ACT.TOSS | ACT.AIM : 0);
   }
 
   /** A free place to stand beside something. */
@@ -127,6 +140,7 @@ export class Bot {
       if (body) return map.onBelt(body) ? null : { at: () => body, near: 1.1, act: ACT.INTERACT };
       return star && (star.st === S.IN_RESTROOM || star.st === S.IN_SMOKING) ? { at: () => star, near: 1.2, foe: star } : null;
     }
+    if (lesson === 'toss') return p.held ? drop : this.use(sim.stations[map.station('lettuce')]);
     if (lesson === 'open') return p.held ? undefined : this.use(map.openSign);
     if (lesson === 'soda') {
       if (p.held?.k === K.SODA) return star?.st === S.SEATED ? { at: () => sim.approach(star), near: 0.35, act: ACT.INTERACT } : null;

@@ -65,7 +65,7 @@
 <div id="touch" hidden>
   <div id="stick"><i></i></div>
   <div id="pads">
-    <button data-act="4" type="button">Toss</button>
+    <button data-act="4" type="button">Toss<small>hold to aim</small></button>
     <div id="itemBox"><button id="item" data-act="16" type="button" aria-label="Use the item" hidden><img alt=""><b></b></button><button id="swap" data-act="32" type="button" aria-label="Switch the item" hidden><svg viewBox="0 0 24 24"><path d="M4 9h13l-4-4M20 15H7l4 4"/></svg></button></div>
     <button data-act="2" type="button">Knife<small>hold, or mop</small></button>
     <button data-act="1" type="button">Use<small>grab, serve</small></button>
@@ -161,6 +161,16 @@
     <div class="row pair"><button id="again" class="btn teal center">Start over</button><button id="leave" class="btn plain center"></button></div>
   </div>
 </div>
+
+<div id="swipe" hidden>
+  <div class="panel">
+    <svg viewBox="0 0 80 96" aria-hidden="true"><path d="M40 44V8M24 22 40 6l16 16"/><path d="M33 62V42a7 7 0 0 1 14 0v14l13 4a8 8 0 0 1 6 9l-3 21H34L20 72a6 6 0 0 1 9-8z"/></svg>
+    <h2>Swipe up</h2>
+    <p>This puts the bars of the browser away.</p>
+    <button id="swipeSkip" type="button">Play with the bars</button>
+  </div>
+</div>
+<div id="swipeProbe" aria-hidden="true"></div>
 
 <script type="module" src="main.js"></script>
 </body>
