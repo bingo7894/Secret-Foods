@@ -3,12 +3,15 @@ import * as THREE from 'three';
 import { TWISTS } from '../shared/twists.js';
 import { Puppet, carve, poseCupid, poseRaccoon } from './puppet.js';
 import { BUBBLE, GLOW, STAR } from './fx.js';
+import { disguise } from './wares.js';
 
 const clamp = (v, a = 0, b = 1) => Math.min(Math.max(v, a), b);
 const lerp = (a, b, t) => a + (b - a) * t;
 const ease = (t) => t * t * (3 - 2 * t);
 /** Where a hat sits on each species, seen from the pivot of its head bone, and where the neck is, seen from the body. */
 const CROWN = [[0, 0.52, 0.0], [0, 0.505, -0.01], [0, 0.70, -0.05]], NECK = [[0, 0.44, 0], [0, 0.44, 0], [0, 0.35, 0]];
+/** Where glasses sit: height and distance in front of the head bone, and how wide the face is. */
+const FACE = [[0.27, 0.36, 1.05], [0.29, 0.33, 0.95], [0.34, 0.37, 1.2], [0.27, 0.32, 1]];
 const PARTY = ['#ff4f9a', '#4fd6ff', '#ffd23f', '#8a6bff', '#5ce66e'];
 
 const FLOOR_VERT = 'varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }';
@@ -73,6 +76,7 @@ export class Party {
 
   /** Fit the sheets to the rooms of a new map. */
   setMap(map) {
+    if (map.stands) return;
     const { dining: d, alley } = map.rooms, x1 = alley ? Math.max(d.x1, alley.x1) : d.x1;
     this.sea.scale.set(x1 - d.x0, 1, d.z1 - d.z0 + 0.7);
     this.sea.position.x = (x1 + d.x0) / 2;
@@ -84,14 +88,15 @@ export class Party {
     this.dance.material.uniforms.uMid.value.set(this.mid.x, this.mid.z);
   }
 
-  /** Something to wear, fixed to a bone. */
+  /** Something to wear, fixed to a bone: the name of a model, or a geometry. */
   wear(pup, name, bone, at) {
-    const m = new THREE.Mesh(this.view.larder.thing(name), this.view.itemMat);
+    const m = new THREE.Mesh(name.isBufferGeometry ? name : this.view.larder.thing(name), this.view.itemMat);
     m.position.fromArray(at);
     m.castShadow = true;
     pup.bones[pup.index[bone] / 7].add(m);
     return m;
   }
+  dressBody(u, sp) { const [y, z, w] = FACE[sp]; u.mask = this.wear(u.pup, this.glasses ??= disguise(), 'Head', [0, y, z]); u.mask.scale.setScalar(w); }
   dressCritic(u, sp) { u.hat = this.wear(u.pup, 'critic_hat', 'Head', CROWN[sp]); }
   dressWolf(u, sp) {
     u.fur = this.wear(u.pup, 'wolf_head', 'Head', CROWN[sp]);
@@ -141,6 +146,8 @@ export class Party {
       fx.emit({ x: t.x, y: 1.9, z: t.z, spread: 0.7, vel: 0.2, up: -0.2, g: 0.6, life: 1.3, size: 0.17, kind: STAR, color: ['#ffd23f', '#fff1a8'] });
     }
 
+    this.sea.visible = this.duck.visible = false;
+    if (map.stands) return;
     // The sea licks at the door first, then rolls in, and is gone a second before the end.
     const { z0, z1 } = map.rooms.dining, wave = id === 'tide' ? Math.min(clamp((tw.max - tw.left) / 1.6), clamp(tw.left / 1.4)) : 0;
     this.sea.visible = id === 'tide' || soon === 'tide';
@@ -152,7 +159,7 @@ export class Party {
     }
 
     const { duck } = s;
-    this.duck.visible = !!duck && !this.view.quiet;
+    this.duck.visible = !!duck && !this.view.quiet && !this.view.falling;
     if (this.duck.visible) {
       const beat = still ? 0 : Math.max(0, Math.sin(T * 1.3)) ** 8;
       this.duck.position.set(duck.x, this.lift(3, T), duck.z);

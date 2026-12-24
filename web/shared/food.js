@@ -9,6 +9,7 @@ export const K = {
   LETTUCE: 12, TOMATO: 13, CARROT: 14, BUN: 15,
   CUT_LETTUCE: 16, CUT_TOMATO: 17, CUT_CARROT: 18,
   BURNT: 19, SODA: 20, CAP: 21, ANTLER: 22, RADIO: 23,
+  CAKE: 24, TOY: 25, DONUT: 26, SMOKE: 27, SPARKLE: 28, DISGUISE: 29, // from the supply shelf, see gadgets.js
 };
 /** What can lie on a plate, one bit each. A plate is the item kind PLATE + those bits. */
 export const P = { LETTUCE: 1, TOMATO: 2, CARROT: 4, BUN: 8, BOAR: 16, DEER: 32, OCTO: 64, COP: 128 };
@@ -19,6 +20,7 @@ export const isCutMeat = (k) => k >= 4 && k <= 7;
 export const isGrilled = (k) => k >= 8 && k <= 11;
 export const isRawVeg = (k) => k >= K.LETTUCE && k <= K.CARROT;
 export const isPlate = (k) => k >= PLATE;
+export const isGadget = (k) => k >= K.CAKE && k <= K.DISGUISE;
 export const isEvidence = (k) => k === K.CAP || k === K.ANTLER || k === K.RADIO;
 /** Goes on the chop board. */
 export const isChoppable = (k) => isRawMeat(k) || isRawVeg(k);
@@ -31,6 +33,7 @@ const ITEM = [
   'raw boar', 'raw venison', 'raw octo', 'raw officer', 'chopped boar', 'chopped venison', 'chopped octo', 'chopped officer',
   'grilled boar', 'grilled venison', 'takoyaki balls', 'grilled officer', 'lettuce', 'tomato', 'carrot', 'bun',
   'chopped lettuce', 'sliced tomato', 'sliced carrot', 'burnt meat', 'chili soda', 'cap', 'antler', 'police radio',
+  'cake', 'squeaky toy', 'police donut', 'smoke bomb', 'sparkle bomb', 'party disguise',
 ];
 
 /** `meat` is the species somebody has to give up for it, or -1. */

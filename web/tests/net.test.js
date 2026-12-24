@@ -91,6 +91,51 @@ test('online lessons: taught to a new chef, skipped for both, and bad levels are
   assert.equal((await a.next((m) => m.t === 'snap')).s.state, 'prep');
 });
 
+test('the night shop online: each page pays for its own chef, everybody shares, and the door opens when both are ready', async (t) => {
+  const srv = await startServer(0);
+  t.after(() => srv.close());
+  const a = client(srv.port), b = client(srv.port);
+  await Promise.all([a.open, b.open]);
+  let w = a.next((m) => m.t === 'joined');
+  a.send({ t: 'create', level: 1, learned: ['chop', 'salad', 'open', 'serve', 'knife', 'grind', 'clean', 'burger'], kit: { cake: 2, coffee: 1, junk: 4 } });
+  const { code, id } = await w, { sim } = srv.rooms.get(code);
+  w = b.next((m) => m.t === 'joined');
+  b.send({ t: 'join', code, kit: { cake: 9, smoke: 1 } });
+  const other = (await w).id;
+  w = b.next((m) => m.t === 'snap');
+  a.send({ t: 'start' });
+  assert.deepEqual((await w).s.shelf, { cake: 5, smoke: 1 }); // more than three do not fit into a bag
+
+  // Treats are used up when the shift begins, and only the page of their owner has to count.
+  w = b.next((m) => m.t === 'snap' && m.e.some((e) => e.t === 'u'));
+  b.send({ t: 'go' });
+  const used = await w;
+  assert.deepEqual([used.e.filter((e) => e.t === 'u'), used.s.extras], [[{ t: 'u', who: id, id: 'coffee' }], ['coffee']]);
+
+  sim.cash = 300;
+  sim.finish(false);
+  w = a.next((m) => m.t === 'snap' && m.s.state === 'shop');
+  b.send({ t: 'next', shop: true });
+  assert.equal((await w).s.goTo, 2);
+  const stand = sim.map.stands.find((s) => s.id === 'mop'), press = (c, n) => c.send({ t: 'in', c: [[n, 0, 0, 1]] });
+  Object.assign(sim.players.get(id), { x: stand.x, z: stand.z + 0.8, r: Math.PI });
+  w = b.next((m) => m.t === 'snap' && m.e.some((e) => e.t === 'b'));
+  press(a, 1);
+  assert.deepEqual((await w).e.find((e) => e.t === 'b'), { t: 'b', who: id, id: 'mop' });
+  w = b.next((m) => m.t === 'snap' && m.e.some((e) => e.text === 'TURBO MOP!')); // both see what was bought
+  a.send({ t: 'gear', gear: ['mop'], kit: { cake: 2 } });
+  await w;
+
+  for (const who of [id, other]) Object.assign(sim.players.get(who), { x: sim.map.exit.x - 0.4, z: sim.map.exit.z, r: Math.PI / 2 });
+  w = a.next((m) => m.t === 'snap' && m.s.players.some((p) => p.ready));
+  press(b, 1);
+  assert.equal((await w).s.state, 'shop');
+  w = b.next((m) => m.t === 'snap' && m.s.state === 'ready');
+  press(a, 2);
+  const { s } = await w;
+  assert.deepEqual([s.level, s.gear, s.shelf], [2, ['mop'], { cake: 5, smoke: 1 }]);
+});
+
 test('static files are served and paths cannot escape', async (t) => {
   const srv = await startServer(0);
   t.after(() => srv.close());

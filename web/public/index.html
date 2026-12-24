@@ -39,11 +39,19 @@
     <button id="music" class="panel" title="Music on or off" aria-label="Music on or off"><svg viewBox="0 0 24 24"><path d="M9 18V5l11-2v13"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="17.500" cy="16" r="2.500"/></svg></button>
     <button id="stop" class="panel" title="Pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
   </div>
+  <div id="extras"></div>
   <div id="foot">
     <div id="keys"></div>
     <div id="tut" class="panel" hidden><b id="tutStep"></b><span id="tutText"></span><button id="skip" type="button">Skip lessons</button></div>
   </div>
 </div>
+
+<div id="market" hidden>
+  <div id="purse" class="panel"><div class="row"><span>Savings</span><b id="savings"></b></div><div id="bag" hidden></div></div>
+  <div id="offers" role="status"></div>
+</div>
+
+<div id="fall" hidden><small id="fallSmall"></small><b id="fallName"></b><span id="fallSkip"></span></div>
 
 <div id="touch" hidden>
   <div id="stick"><i></i></div>
@@ -87,7 +95,7 @@
     <div id="worlds"></div>
     <div class="row">
       <label class="tick"><input type="checkbox" id="replay"> Show lessons again</label>
-      <button id="pickShop" class="btn teal"><span>Shop</span><small></small></button>
+      <button id="pickShop" class="btn teal"><span>Night shop</span><small></small></button>
       <button id="pickBack" class="btn plain">Back</button>
     </div>
   </div>
@@ -120,7 +128,7 @@
     <ul id="overDares" class="dares"></ul>
     <p id="overNote"></p>
     <button id="next" class="btn go center"></button>
-    <button id="overShop" class="btn"><span>Shop</span><small></small></button>
+    <button id="overShop" class="btn"><span></span><small></small></button>
     <div class="row pair"><button id="retry" class="btn teal center">Retry</button><button id="levels" class="btn plain center">Levels</button></div>
   </div>
 </div>
@@ -135,13 +143,6 @@
   </div>
 </div>
 
-<div id="shop" class="screen" hidden>
-  <div class="panel board">
-    <div class="row"><h2>Shop</h2><b id="savings"></b></div>
-    <div id="wares"></div>
-    <div class="row"><p id="shopNote"></p><button id="shopBack" class="btn plain center">Back</button></div>
-  </div>
-</div>
 <script type="module" src="main.js"></script>
 </body>
 </html>

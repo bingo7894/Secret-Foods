@@ -2,7 +2,8 @@
 //   cfg.police 1 (C1)  a blow from outside their view stuns the officer for 4 s and ends the radio call, once per raid
 //   cfg.police 2 (C2)  the first officer of a shift can be knocked out and cooked. Later ones wear a helmet: the knife
 //                      only goes CLANG, but something tossed at them stuns them for 2 s and interrupts the radio.
-import { COP, isEvidence } from './food.js';
+import { COP, K, isEvidence } from './food.js';
+import { DONUT_TIME, hazy } from './gadgets.js';
 import { VISION_HALF_ANGLE, dist, lerpAngle, r2, r3 } from './util.js';
 import { running } from './twists.js';
 
@@ -19,26 +20,29 @@ const [RED, GOLD, SKY, ORANGE] = ['#FF3B30', '#FFD23F', '#7AE0FF', '#FF9B3D'];
 /** Ask for a raid. Only one at a time, never during a lesson. */
 export function callPolice(sim, reason) {
   if (!sim.cfg.police || sim.raid || sim.lesson || sim.state !== 'active') return false;
-  sim.raid = { siren: SIREN_TIME, cop: null };
+  sim.raid = { siren: SIREN_TIME * (sim.gear.includes('scanner') ? 2 : 1), cop: null };
   sim.raids++;
   sim.sfx('siren');
   sim.popup(sim.map.entrance, 1.7, reason, RED);
   return true;
 }
 
-const evidence = (sim) => [...sim.bodies.filter((b) => !b.hidden && !b.cart), ...sim.goos, ...sim.items.filter((i) => isEvidence(i.k))];
+const evidence = (sim) => [...sim.bodies.filter((b) => !b.hidden && !b.cart && !(b.fancy > 0)), ...sim.goos, ...sim.items.filter((i) => isEvidence(i.k))];
 export function copSees(sim, o, q, anywhere = false) {
   const dx = q.x - o.x, dz = q.z - o.z, d = Math.hypot(dx, dz);
   if (d > COP_VISION || (!anywhere && d > 0.3 && (dx * o.fx + dz * o.fz) / d < Math.cos(VISION_HALF_ANGLE))) return false;
-  return !sim.map.wallBetween(o.x, o.z, q.x, q.z);
+  return !hazy(sim, o, q) && !sim.map.wallBetween(o.x, o.z, q.x, q.z);
 }
+const DONUT_SMELL = 9;
+/** Where an officer can stand to pick something up from the floor, or null. */
+const nearby = (sim, q) => { const at = sim.map.guests.near(q); return at && dist(at, q) < 1.2 ? at : null; };
 const face = (o, r) => Object.assign(o, { r, fx: Math.sin(r), fz: Math.cos(r) });
 const goTo = (sim, o, q) => { o.way = sim.map.guests.path(o, q) || [{ x: q.x, z: q.z }]; };
 
 function arrive(sim) {
   const helmet = sim.cfg.police > 1 && sim.copCooked, o = {
     id: sim.nextId++, ...sim.map.entrance, r: Math.PI, fx: 0, fz: -1, mv: false, way: [], leg: 0, wait: 0, st: 'patrol',
-    left: PATROL_TIME, call: 0, stun: 0, used: false, helmet, scan: 0, sees: null,
+    left: PATROL_TIME, call: 0, stun: 0, used: false, helmet, scan: 0, sees: null, eat: 0, want: null,
   };
   sim.raid.cop = o;
   goTo(sim, o, sim.map.patrol[0]);
@@ -74,6 +78,12 @@ export function updatePolice(sim, dt) {
     return;
   }
 
+  if (o.eat > 0) { // munching, eyes closed
+    o.eat = Math.max(0, o.eat - dt);
+    if (!o.eat) sim.popup(o, 1.9, 'BACK TO WORK!', SKY);
+    return;
+  }
+
   o.left -= dt;
   o.scan -= dt;
   if (o.scan <= 0) {
@@ -91,6 +101,18 @@ export function updatePolice(sim, dt) {
     o.call += dt;
     if (o.call >= CALL_TIME) { sim.why = 'police'; sim.finish(true); }
     return;
+  }
+  if (o.want && !sim.items.includes(o.want)) { o.want = null; o.way = []; } // somebody else was faster
+  o.want ??= sim.items.filter((i) => i.k === K.DONUT && !i.fly && dist(i, o) < DONUT_SMELL && nearby(sim, i)).sort((a, b) => dist(a, o) - dist(b, o))[0] || null;
+  if (o.want) {
+    if (dist(o, o.want) < 0.75 || (!o.way.length && o.going === o.want)) {
+      sim.items = sim.items.filter((i) => i !== o.want);
+      Object.assign(o, { want: null, going: null, way: [], eat: DONUT_TIME });
+      sim.sfx('serve');
+      return sim.popup(o, 1.9, 'OOH, A DONUT!', GOLD);
+    }
+    if (o.going !== o.want) { o.going = o.want; goTo(sim, o, nearby(sim, o.want)); }
+    return walk(o, dt);
   }
   if (o.left <= 0) { o.st = 'leave'; goTo(sim, o, sim.map.entrance); return; }
   if (o.way.length) { walk(o, dt); if (!o.way.length) o.wait = 1.5; return; }
@@ -158,5 +180,5 @@ export function hitCop(sim, o) {
 export const policeSnapshot = ({ raid, beeper }) => ({
   siren: raid && !raid.cop ? r2(raid.siren) : 0,
   beep: beeper ? r2(beeper.left) : 0,
-  cop: raid?.cop ? (({ id, x, z, r, mv, helmet, call, stun, st, used }) => ({ id, x: r3(x), z: r3(z), r: r3(r), mv, helmet, call: r2(call), stun: r2(stun), st, used }))(raid.cop) : null,
+  cop: raid?.cop ? (({ id, x, z, r, mv, helmet, call, stun, st, used, eat }) => ({ id, x: r3(x), z: r3(z), r: r3(r), mv, helmet, call: r2(call), stun: r2(stun), st, used, eat: r2(eat) }))(raid.cop) : null,
 });

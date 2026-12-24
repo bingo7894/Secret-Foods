@@ -3,8 +3,9 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { worldUV, bakeFloorLight, bakeModel, part, merge, uber } from './surfaces.js';
+import { DROP, FALL_TIME, bakeFloorLight, bakeModel, fallShadow, fallen, falls, merge, part, uber, worldUV } from './surfaces.js';
 import { neonLetters } from './neon.js';
+import { GEAR } from '../shared/gear.js';
 
 const at = (g, x, y, z, rx = 0, ry = 0, rz = 0) => g.applyMatrix4(new THREE.Matrix4().compose(
   new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1)));
@@ -33,7 +34,18 @@ const THEME = {
     sky: { low: [0.17, 0.11, 0.32], high: [0.02, 0.02, 0.08], glow: [0.42, 0.28, 0.72], stars: 2 }, fog: ['#2a1f4c', 26, 90],
     hemi: ['#dcd8ff', '#978dcc', 1], key: ['#eef0ff', 1], rim: '#b58cff', base: [0.88, 0.87, 1.0],
   },
+  market: { // the night shop
+    floor: { market: 'market' }, wall: 'wallMarket', walk: 'walk',
+    trim: { skirt: '#2f4d78', stripe: '#ffc933', cap: '#ffe2a8' },
+    sky: { low: [0.36, 0.2, 0.5], high: [0.04, 0.05, 0.2], glow: [0.95, 0.5, 0.42], stars: 1.6 }, fog: ['#5b3a78', 24, 70],
+    hemi: ['#d5d0ff', '#8a6a98', 0.9], key: ['#ffdcae', 0.86], rim: '#ff9ad0', base: [0.74, 0.7, 0.92],
+  },
 };
+/** When each kind of piece starts to fall at the start of a level: from the west to the east within these seconds. */
+const BEATS = { stay: [-9, -9], base: [0.1, 0.1], around: [0, 0.9], floor: [0.25, 0.75], wall: [0.8, 1.7], prop: [1.55, 2.45], small: [2.4, 2.95] };
+const SIGN_AT = 3;
+/** The set stands after that many seconds; the chefs come last. */
+export const BUILT = 4.1, CHEFS_AT = 3.15;
 
 /** Small studio used only for reflections: warm lamps, a cool window and two neon strips. */
 export function makeEnvironment(renderer) {
@@ -62,8 +74,8 @@ export class Diner {
     this.models = models;
     this.surf = surfaces;
     this.baked = new Map();
-    this.mat = uber(); // everything that never moves
-    this.liveMat = uber();
+    this.mat = uber({ set: true }); // everything that never moves
+    this.liveMat = uber({ set: true });
     this.tone = { hemi: 1, key: 1 };
     this.group = new THREE.Group();
     scene.add(this.group);
@@ -80,15 +92,31 @@ export class Diner {
     this.group.clear();
     this.map = map;
     this.theme = THEME[map.theme];
+    const { x0, x1, z1 } = map.rim, east = Math.max(x1, 6.45);
+    this.edge = { x0, x1: east, z1 };
+    this.off = { w: x0 + 6.55, e: east - 6.45, s: z1 - 4.25 }; // the surroundings were laid out for a smaller diner
     this.parts = []; // merged into one static mesh below
+    this.landings = [];
+    this.anchor = null;
+    this.wares = {};
+    this.processor = this.chute = this.cart = null;
     this.floors();
     this.walls();
-    this.props();
-    this.decor();
+    if (!map.stands) {
+      this.beat = 'prop';
+      this.props();
+      this.belt();
+      this.beat = 'small';
+      this.decor();
+    }
+    this.beat = 'around';
     this[map.theme]();
-    this.belt();
+    this.landings.sort((a, b) => a.at - b.at);
+    this.signGroup.visible = !map.stands;
+    this.signX = map.boarded ? 2.35 : 4.55; // always in the picture
+    this.signGroup.position.set(this.signX, 0, z1 + 1);
     // Things outside the shadow map's area skip the shadow pass.
-    const far = (g) => { g.computeBoundingSphere(); const c = g.boundingSphere.center; return Math.abs(c.x) > 7.4 || c.z < -5.2; };
+    const far = (g) => { g.computeBoundingSphere(); const c = g.boundingSphere.center; return c.x < x0 - 0.9 || c.x > east + 0.95 || c.z < -5.2; };
     for (const outside of [false, true]) {
       const list = this.parts.filter((g) => far(g) === outside);
       if (!list.length) continue;
@@ -97,14 +125,39 @@ export class Diner {
       m.receiveShadow = true;
       this.group.add(m);
     }
+    this.group.traverse((o) => { if (o.isMesh) o.customDepthMaterial = fallShadow; });
     this.parts = null;
     this.mood();
   }
 
-  add(geo, color, rough, metal, glow, type) { this.parts.push(part(geo, color, rough, metal, glow, type)); }
+  /**
+   * Give a piece its turn in the fall from the sky, see DROP in surfaces.js. What belongs together shares an anchor. The surroundings
+   * are pushed outwards here to make room for the diner.
+   */
+  stamp(g) {
+    if (g.attributes.aDrop) return g;
+    g.computeBoundingBox();
+    const { min, max } = g.boundingBox, c = { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2, z: (min.z + max.z) / 2 }, { x0, x1 } = this.edge;
+    let beat = this.beat;
+    if (beat === 'around') {
+      const dx = c.x < -6.8 ? this.off.w : c.x > 6.7 ? this.off.e : 0, dz = c.z > 4.85 ? this.off.s : 0;
+      if (dx || dz) g.translate(dx, 0, dz);
+      if (max.x - min.x > 30 || Math.abs(c.x) > 15 || c.z < -20) beat = 'stay'; // the ground and the horizon were always there
+    }
+    const a = this.anchor || c, [t0, t1] = BEATS[beat], k = Math.min(Math.max((a.x - x0 + (a.z + 4.5) * 0.35) / (x1 - x0 + 3.5), 0), 1);
+    const t = t0 + (t1 - t0) * (0.8 * k + 0.2 * rnd(Math.round(a.x * 40), Math.round(a.z * 40))) + (beat === 'around' ? c.y * 0.09 : 0);
+    g.setAttribute('aDrop', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(t), 1));
+    if (this.anchor && (beat === 'prop' || beat === 'wall') && !this.landings.some((l) => l.x === a.x && l.z === a.z)) this.landings.push({ at: t + FALL_TIME, x: a.x, z: a.z, size: beat === 'wall' ? 1.3 : 0.9 });
+    g.boundingBox = g.boundingSphere = null;
+    return g;
+  }
+  /** Everything that `make` builds falls together. */
+  together(x, z, make) { this.anchor = { x, z }; make(); this.anchor = null; }
+
+  add(geo, color, rough, metal, glow, type) { this.parts.push(this.stamp(part(geo, color, rough, metal, glow, type))); }
   /** Textured geometry, UV-mapped in metres. */
   tex(geo, mat, cast = false) {
-    const m = new THREE.Mesh(worldUV(geo), mat);
+    const m = new THREE.Mesh(worldUV(this.stamp(geo)), mat);
     m.castShadow = cast;
     m.receiveShadow = true;
     this.group.add(m);
@@ -115,40 +168,45 @@ export class Diner {
   }
 
   floors() {
-    const { rooms, span: [x0, x1] } = this.map, s = this.surf;
+    const { rooms, span: [x0, x1], rim: { z1 } } = this.map, s = this.surf, z0 = Math.min(...Object.values(rooms).map((r) => r.z0)) - 0.3;
+    this.beat = 'floor';
     for (const [name, r] of Object.entries(rooms)) this.floor(r.x0, r.x1, r.z0, r.z1, this.theme.floor[r.floor || name]);
-    this.tex(at(box(x1 - x0, 0.12, 9.5), (x0 + x1) / 2, -0.065, -0.15), s.walk); // foundation
-    this.tex(at(box(120, 0.12, 1.75), 0, -0.06, 5.68), s[this.theme.walk]); // the path in front
+    this.beat = 'base';
+    this.tex(at(box(x1 - x0, 0.12, z1 + 0.35 - z0), (x0 + x1) / 2, -0.065, (z0 + z1 + 0.35) / 2), s.walk); // foundation
+    this.beat = 'stay';
+    this.tex(at(box(120, 0.12, 1.75), 0, -0.06, z1 + 1.43), s[this.theme.walk]); // the path in front
   }
 
   walls() {
     const plain = [], brick = [], { skirt, stripe, cap } = this.theme.trim;
-    for (const w of this.map.walls) {
+    this.beat = 'wall';
+    for (const w of this.map.walls) this.together(w.x, w.z, () => {
       const bricks = w.mat === 'brick';
-      (bricks ? brick : plain).push(at(box(w.w, w.h, w.d), w.x, w.h / 2, w.z));
+      (bricks ? brick : plain).push(this.stamp(at(box(w.w, w.h, w.d), w.x, w.h / 2, w.z)));
       this.add(at(new RoundedBoxGeometry(w.w + 0.1, 0.13, w.d + 0.1, 3, 0.055), w.x, w.h + 0.03, w.z), bricks ? '#ffd9a8' : cap, 0.5);
-      if (bricks) continue;
+      if (bricks) return;
       this.add(at(box(w.w + 0.03, w.h * 0.34, w.d + 0.03), w.x, w.h * 0.17, w.z), skirt, 0.5);
       this.add(at(slab(w.w + 0.06, 0.05, w.d + 0.06), w.x, w.h * 0.34, w.z), '#fff6e4', 0.45);
       this.add(at(box(w.w + 0.05, 0.07, w.d + 0.05), w.x, w.h - 0.07, w.z), stripe, 0.45);
-    }
+    });
     this.tex(merge(plain), this.surf[this.theme.wall], true);
     if (brick.length) this.tex(merge(brick), this.surf.brick, true);
   }
 
   model(name, skip) {
     const key = skip ? `${name} without lid` : name;
-    if (!this.baked.has(key)) this.baked.set(key, this.models[name] ? bakeModel(this.models[name], { skip }) : this.larder.thing(name));
+    if (!this.baked.has(key)) this.baked.set(key, name === 'shelf' ? this.shelfUnit() : this.models[name] ? bakeModel(this.models[name], { skip }) : this.larder.thing(name));
     return this.baked.get(key).clone();
   }
   /** Put a baked model into the static mesh. */
   put(name, x, z, scale, skip) {
     const g = this.model(name, skip);
     if (scale) g.scale(...scale);
-    this.parts.push(g.translate(x, 0, z));
+    this.together(x, z, () => this.parts.push(this.stamp(g.translate(x, 0, z))));
   }
   /** Something that moves keeps its own mesh. */
   live(geo, x, z) {
+    this.together(x, z, () => this.stamp(geo));
     const m = new THREE.Mesh(geo, this.liveMat);
     m.position.set(x, 0, z);
     m.castShadow = m.receiveShadow = true;
@@ -167,7 +225,7 @@ export class Diner {
     }
     { // the sign at the door: closed on one side, open on the other
       const { things } = this.models, sign = things.children.find((o) => o.name === 'open_sign'), board = sign.children.find((o) => o.name === 'Board'), { x, z } = map.openSign;
-      this.parts.push(bakeModel(things, { only: sign, skip: board }).translate(x, 0, z));
+      this.together(x, z, () => this.parts.push(this.stamp(bakeModel(things, { only: sign, skip: board }).translate(x, 0, z))));
       this.board = this.live(bakeModel(things, { only: board }), x, z);
       this.board.position.add(board.position);
       this.board.rotation.x = this.flip ?? 0;
@@ -198,6 +256,22 @@ export class Diner {
     }
   }
 
+  /** The supply shelf in the kitchen: whatever comes from the night shop waits here. */
+  shelfUnit() {
+    const p = [], add = (g, ...a) => p.push(part(g, ...a));
+    for (const x of [-0.29, 0.29]) for (const z of [-0.27, 0.27]) add(at(cyl(0.028, 0.032, 1.0, 10), x, 0.5, z), '#dfe6ec', 0.25, 0.8);
+    for (const [y, c] of [[0.16, '#d9a066'], [0.58, '#d9a066'], [0.99, '#e6b27a']]) add(at(slab(0.68, 0.055, 0.64), 0, y, 0), c, 0.6, 0, 0, 'wood');
+    add(at(slab(0.7, 0.07, 0.03), 0, 0.99, 0.325), '#1fb5a8', 0.45);
+    for (const x of [-0.2, 0, 0.2]) add(at(ball(0.022, 8, 6), x, 0.99, 0.345), '#ffc933', 0.4, 0, 0.8);
+    add(at(slab(0.3, 0.24, 0.34, 0.03), -0.13, 0.31, 0.06), '#e0a05c', 0.8); // cartons
+    add(at(slab(0.31, 0.03, 0.08, 0.01), -0.13, 0.43, 0.06), '#fff6e0', 0.7);
+    add(at(slab(0.2, 0.17, 0.26, 0.03), 0.17, 0.27, 0.1), '#ff8a66', 0.8);
+    add(at(cyl(0.085, 0.085, 0.2), -0.16, 0.71, 0.1), '#8fc3ff', 0.4);
+    add(at(cyl(0.075, 0.075, 0.24), 0.05, 0.73, 0.06), '#ffd1e0', 0.4);
+    add(at(cyl(0.08, 0.08, 0.16), 0.21, 0.69, 0.12), '#8ddc7c', 0.4);
+    return merge(p);
+  }
+
   /** A laundry chute: steel box with a wide round mouth that leans towards the room. */
   chuteBox() {
     const p = [], add = (g, ...a) => p.push(part(g, ...a));
@@ -213,7 +287,7 @@ export class Diner {
   decor() {
     const { map } = this;
     // Condiments on every table
-    for (const t of map.tables) {
+    for (const t of map.tables) this.together(t.x, t.z, () => {
       const y = 0.655;
       const bottle = (x, z, c) => {
         this.add(at(cyl(0.032, 0.036, 0.13), t.x + x, y + 0.065, t.z + z), c, 0.25);
@@ -223,7 +297,7 @@ export class Diner {
       bottle(0.01, -0.25, '#e8b021');
       this.add(at(slab(0.1, 0.11, 0.08, 0.015), t.x + 0.12, y + 0.055, t.z - 0.24), '#dfe6ec', 0.12, 1);
       this.add(at(box(0.07, 0.03, 0.05), t.x + 0.12, y + 0.12, t.z - 0.24), '#fffaf0', 0.9);
-    }
+    });
     // Back wall: menu board, poster, clock, knife rail with hanging pans
     const { board, clock, pans, poster } = map.onWall;
     const frame = (x, y, w, h, c) => {
@@ -247,7 +321,7 @@ export class Diner {
     this.add(at(slab(1.45, 0.03, 0.62, 0.012), mx, 0.004, mz, 0, turn), '#8f2a22', 0.95, 0, 0, 'cloth');
     this.add(at(box(1.25, 0.03, 0.42), mx, 0.008, mz, 0, turn), '#a8382c', 0.95, 0, 0, 'cloth');
     for (const s of [-0.8, 0.8]) {
-      const [x, z] = turn ? [-6.57, mz + s] : [mx + s, 4.27];
+      const [x, z] = turn ? [map.rim.x0, mz + s] : [mx + s, map.rim.z1];
       this.add(at(cyl(0.05, 0.06, 0.62), x, 0.31, z), '#dfe6ec', 0.12, 1);
       this.add(at(ball(0.11), x, 0.7, z), '#ffd9a0', 0.4, 0, 2.2);
     }
@@ -263,21 +337,25 @@ export class Diner {
       this.add(at(slab(0.34, 0.5, 0.34), ashtray.x, 0.25, ashtray.z), '#7a4929', 0.7, 0, 0, 'wood');
       this.add(at(cyl(0.09, 0.07, 0.04), ashtray.x, 0.52, ashtray.z), '#3a3e46', 0.3, 0.8);
     }
-    if (lights) { // festoon along the outer wall
-      const [[ax, az], [bx, bz]] = lights, wire = [];
-      for (let i = 0; i <= 28; i++) {
-        const t = i / 28, x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = 1.18 - Math.abs(Math.sin(t * Math.PI * 4)) * 0.2;
-        wire.push(new THREE.Vector3(x, y, z));
-        if (i % 2) this.add(at(ball(0.042, 10, 8), x, y - 0.05, z), ['#ff8a5c', '#ffd27a', '#7fe6dc'][((i - 1) / 2) % 3], 0.4, 0, 2.4);
-      }
-      this.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(wire), 60, 0.012, 5), '#15161a', 0.8);
-    }
+    if (lights) this.festoon(lights);
     if (junk) { // manhole, bin bags beside the dumpster
       const [hx, hz] = junk.hole, [bx, bz] = junk.bags;
       this.add(at(cyl(0.34, 0.34, 0.012, 28), hx, 0.006, hz), '#2c2f36', 0.42, 0.8);
       this.add(at(cyl(0.25, 0.25, 0.014, 28), hx, 0.008, hz), '#3d414a', 0.5, 0.8, 0, 'metal');
       for (const [x, z, r] of [[bx, bz, 0.24], [bx + 0.17, bz + 0.3, 0.19]]) this.add(at(ball(r, 14, 10).scale(1, 0.85, 1), x, r * 0.8, z), '#3a3b52', 0.4);
     }
+  }
+  /** A string of coloured bulbs along an outer wall. */
+  festoon([[ax, az], [bx, bz]], top = 1.18) {
+    this.together((ax + bx) / 2, (az + bz) / 2, () => {
+      const wire = [];
+      for (let i = 0; i <= 28; i++) {
+        const t = i / 28, x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = top - Math.abs(Math.sin(t * Math.PI * 4)) * 0.2;
+        wire.push(new THREE.Vector3(x, y, z));
+        if (i % 2) this.add(at(ball(0.042, 10, 8), x, y - 0.05, z), ['#ff8a5c', '#ffd27a', '#7fe6dc'][((i - 1) / 2) % 3], 0.4, 0, 2.4);
+      }
+      this.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(wire), 60, 0.012, 5), '#15161a', 0.8);
+    });
   }
 
   // ---------------------------------------------------------------- surroundings
@@ -318,12 +396,12 @@ export class Diner {
   }
 
   road() {
-    this.floor(-60, 60, -50, 5.0, 'grass', -0.1);
+    this.floor(-60, 60, -50, this.map.rim.z1 + 0.75, 'grass', -0.1);
     this.floor(-60, 60, 6.55, 12, 'street', -0.12);
     this.floor(-60, 60, 12, 40, 'grass', -0.1);
     for (let i = -8; i < 9; i++) this.add(at(box(1.5, 0.01, 0.18), i * 3, -0.112, 9.2), '#ffd98a', 0.7); // centre line
     const leaf = ['#3f9d46', '#57b34e', '#358a45'], closed = !!this.map.boarded;
-    this.bushes([[-5.9, 5.15, 0.5], [-3.9, 5.15, 0.42], [0.7, 5.15, 0.45], [-7.7, -2.8, 0.75], [-7.8, 1.4, 0.8], [7.7, -2.6, 0.72], [7.9, 1.7, 0.8], [-8.8, -0.6, 0.7], [8.8, -5, 1], [-8.6, -5.4, 1]], leaf);
+    this.bushes([[-6.7, 5.15, 0.45], [-5.3, 5.15, 0.5], [-3.9, 5.15, 0.42], [0.7, 5.15, 0.45], [-7.7, -2.8, 0.75], [-7.8, 1.4, 0.8], [7.7, -2.6, 0.72], [7.9, 1.7, 0.8], [-8.8, -0.6, 0.7], [8.8, -5, 1], [-8.6, -5.4, 1]], leaf);
     // Lollipop trees behind the diner, grass tufts and daisies on the lawn
     let n = 0;
     for (const [x, z, h] of [[-5.6, -6.6, 1.5], [-2.6, -7.4, 1.8], [0.9, -6.7, 1.4], [4.6, -7.2, 1.7], [-9.6, -3.2, 1.5], [9.7, -1.2, 1.6], [-10, 3.2, 1.6], [10.2, 3.6, 1.4]]) {
@@ -338,7 +416,7 @@ export class Diner {
         this.add(at(ball(0.035, 6, 5), x, 0.06, z), '#ffbe2e', 0.8);
       }
     }
-    this.planters([[-4.75, 3.5], [0.75, 3.2]], 'brick');
+    this.planters([[-5.5, 4.4], [0.75, 3.2]], 'brick');
     this.add(at(cyl(0.11, 0.13, 0.42), 7.2, 0.21, 5.7), '#c8352b', 0.35); // hydrant
     this.add(at(ball(0.115), 7.2, 0.43, 5.7), '#c8352b', 0.35);
     this.add(at(cyl(0.05, 0.05, 0.34), 7.2, 0.29, 5.7, 0, 0, Math.PI / 2), '#dfe6ec', 0.2, 1);
@@ -350,7 +428,7 @@ export class Diner {
 
   /** Levels 1 to 3: the alley is still being built and its doors are boarded up. */
   site() {
-    this.floor(2.75, 6.6, -4.7, 4.5, 'dirt', -0.06);
+    this.floor(2.75, 6.6, -4.7, this.map.rim.z1 + 0.25, 'dirt', -0.06);
     for (const [x, z] of this.map.boarded) {
       this.add(at(box(0.05, 0.86, 1.3), x - 0.17, 0.43, z), '#6b4630', 0.8);
       for (const [y, r] of [[0.28, 0.16], [0.52, -0.13], [0.76, 0.08]]) this.add(at(slab(0.07, 0.15, 1.72), x - 0.21, y, z, r), '#d9a066', 0.75, 0, 0, 'wood');
@@ -425,8 +503,8 @@ export class Diner {
     for (const [x, z, r] of [[-7.4, 1.9, 0.3], [8.0, 1.9, 1.1], [9.0, -5.2, 2], [-8.5, -5.6, 0.7], [7.3, 4.2, 0.2]]) for (let i = 0; i < 5; i++) this.add(at(at(ball(1, 8, 6).scale(0.14, 0.04, 0.05), 0.12, 0, 0), x, -0.05, z, 0, r + i * 1.2566), '#ff8f5a', 0.8); // starfish
     const castle = [[0, 0, 0.3, 0.3], [-0.3, 0.12, 0.16, 0.42], [0.3, 0.1, 0.16, 0.42], [0, -0.26, 0.17, 0.58]];
     for (const [dx, dz, r, h] of castle) { this.add(at(cyl(r * 0.85, r, h, 14), -8.9 + dx, h / 2 - 0.1, 3.4 + dz), '#e3bd78', 1); this.add(at(cyl(0, r * 0.95, 0.2, 14), -8.9 + dx, h, 3.4 + dz), '#d6aa62', 1); }
-    this.bushes([[-5.6, 5.12, 0.42], [-3.4, 5.12, 0.4], [-0.9, 5.12, 0.42]], ['#46b85f', '#ff8fa6', '#2fa45a', '#57c46a', '#ffd23f']);
-    this.planters([[-3.3, 6.2]], 'deck');
+    this.bushes([[-6.7, 5.12, 0.42], [-4.9, 5.12, 0.44], [-2.9, 5.12, 0.4], [-0.6, 5.12, 0.42]], ['#46b85f', '#ff8fa6', '#2fa45a', '#57c46a', '#ffd23f']);
+    this.planters([[-3.6, 7.8]], 'deck');
     this.saucer(0.5, 0.62, 8.8);
     for (const [x, z, r, h] of [[-26, -52, 9, 2.6], [20, -56, 12, 3.4], [44, -48, 9, 2.4]]) this.add(at(ball(1, 18, 10).scale(r, h, r * 0.6), x, -0.4, z), '#6fbf8a', 1); // islands
   }
@@ -438,8 +516,8 @@ export class Diner {
       this.add(at(cyl(r * 0.9, r * 0.9, 0.02, 32), x, -0.09, z), '#6b6587', 1);
     };
     for (const c of [[-8.6, -3.2, 0.95], [-9.6, 2.4, 0.6], [-7.7, 3.9, 0.35], [8.4, 3.2, 0.8], [9.6, -0.6, 0.5], [7.7, -5.7, 0.55], [-3.6, -6.4, 0.8], [2.2, -6.9, 1.1], [-7.4, -6.3, 0.4], [6.4, 7.4, 0.9], [-5, 8, 1.2]]) crater(...c);
-    crater(3.6, 3.75, 0.26); // inside the "crater" room, flat enough to walk over
-    crater(5.9, 3.85, 0.18);
+    crater(4.3, 4.8, 0.26); // inside the "crater" room, flat enough to walk over
+    crater(5.85, 3.9, 0.18);
     for (let i = 0; i < 26; i++) {
       const side = i % 3, x = side === 0 ? -7.3 - rnd(i, 1) * 4 : side === 1 ? 7.2 + rnd(i, 1) * 4 : -9 + rnd(i, 1) * 18, z = side === 2 ? -5.4 - rnd(i, 2) * 4 : -5 + rnd(i, 2) * 9.6;
       this.add(at(this.lump(0.1 + rnd(i, 3) * 0.2, x, i), x, -0.03, z), i % 2 ? '#77718f' : '#a59fbd', 1);
@@ -471,6 +549,105 @@ export class Diner {
     for (const [x, z, r, h] of [[-32, -44, 13, 3.4], [-8, -52, 16, 2.4], [26, -50, 14, 3], [44, -40, 12, 4], [-48, -30, 11, 4]]) this.add(at(ball(1, 20, 10).scale(r, h, r * 0.6), x, -0.5, z), '#5d5680', 1);
   }
 
+  // ---------------------------------------------------------------- the night shop
+  market() {
+    const { map } = this, { x0, x1, z1 } = map.rim, wood = ['#b9793f', '#c98a4e', '#a86a35'];
+    this.floor(-60, 60, -50, 40, 'street', -0.1);
+    this.beat = 'prop';
+    const crate = (x, y, z, s, turn = 0) => {
+      this.add(at(slab(s, s, s, 0.03), x, y + s / 2, z, 0, turn), wood[Math.round(Math.abs(x + z) * 3) % 3], 0.75, 0, 0, 'wood');
+      for (const k of [0.12, 0.88]) this.add(at(slab(s + 0.03, s * 0.12, s + 0.03, 0.015), x, y + s * k, z, 0, turn), '#7a4a2b', 0.7, 0, 0, 'wood');
+    };
+    const barrel = (x, z, c) => {
+      this.add(at(new THREE.LatheGeometry([[0, 0], [0.22, 0], [0.28, 0.3], [0.22, 0.62], [0, 0.62]].map(([a, b]) => new THREE.Vector2(a, b)), 22), x, 0, z), c, 0.65, 0, 0, 'wood');
+      for (const y of [0.13, 0.49]) this.add(at(new THREE.TorusGeometry(0.255, 0.018, 8, 28), x, y, z, Math.PI / 2), '#3a3654', 0.3, 0.8);
+    };
+    // One look for each kind of thing: cabinets for tools, set tables for treats, crates for gadgets.
+    map.stands.forEach((s, i) => {
+      const { kind } = GEAR[s.id], top = kind === 'tool' ? 0.72 : kind === 'treat' ? 0.66 : 0.6;
+      this.together(s.x, s.z, () => {
+        if (kind === 'tool') {
+          this.add(at(slab(0.86, 0.66, 0.62, 0.04), s.x, 0.33, s.z), i % 2 ? '#1fb5a8' : '#e0684f', 0.5);
+          this.add(at(slab(0.92, 0.07, 0.7, 0.03), s.x, 0.68, s.z), '#ffe2a8', 0.5, 0, 0, 'wood');
+          this.add(at(slab(0.62, 0.34, 0.03, 0.02), s.x, 0.34, s.z + 0.31), '#fff6e0', 0.6);
+          this.add(at(ball(0.035, 10, 8), s.x, 0.34, s.z + 0.34), '#ffc933', 0.25, 0.9);
+        } else if (kind === 'treat') {
+          this.add(at(cyl(0.44, 0.38, 0.6, 30), s.x, 0.32, s.z), '#f7efe6', 0.9, 0, 0, 'cloth');
+          this.add(at(cyl(0.45, 0.45, 0.06, 30), s.x, 0.63, s.z), '#ff8fb8', 0.7, 0, 0, 'cloth');
+          for (let k = 0; k < 9; k++) this.add(at(ball(0.075, 8, 6).scale(1, 0.7, 1), s.x + Math.cos(k * 0.698) * 0.42, 0.585, s.z + Math.sin(k * 0.698) * 0.42), '#ff8fb8', 0.7, 0, 0, 'cloth');
+        } else {
+          crate(s.x, 0, s.z, 0.56, 0);
+          this.add(at(slab(0.66, 0.04, 0.62, 0.015), s.x, 0.585, s.z), '#7ae0ff', 0.6, 0, 0, 'cloth');
+        }
+      });
+      const m = this.wares[s.id] = this.live(this.larder.ware(s.id).clone().scale(0.6, 0.6, 0.6), s.x, s.z);
+      m.position.y = m.userData.top = top + 0.03;
+    });
+    { // the counter with the till
+      const { x, z } = map.till;
+      this.together(x, z, () => {
+        this.add(at(slab(1.36, 0.8, 0.56, 0.05), x, 0.4, z), '#7b4aa0', 0.5);
+        this.add(at(slab(1.46, 0.08, 0.68, 0.03), x, 0.83, z), '#ffe2a8', 0.5, 0, 0, 'wood');
+        for (let i = 0; i < 5; i++) this.add(at(slab(0.18, 0.5, 0.03, 0.02), x - 0.5 + i * 0.25, 0.4, z + 0.285), i % 2 ? '#ffc933' : '#fff6e0', 0.6);
+        this.add(at(slab(0.44, 0.2, 0.36, 0.04), x - 0.36, 0.97, z), '#f0483e', 0.35);
+        this.add(at(slab(0.4, 0.2, 0.09, 0.03), x - 0.36, 1.15, z - 0.12, -0.25), '#f0483e', 0.35);
+        this.add(at(slab(0.28, 0.1, 0.03, 0.01), x - 0.36, 1.18, z - 0.065, -0.25), '#8effc0', 0.3, 0, 1);
+        for (let i = 0; i < 8; i++) this.add(at(slab(0.06, 0.03, 0.05, 0.01), x - 0.5 + (i % 4) * 0.092, 1.085, z + 0.02 + Math.floor(i / 4) * 0.08), '#fff6e0', 0.4);
+        this.add(at(cyl(0.09, 0.11, 0.03), x + 0.4, 0.885, z + 0.05), '#ffc933', 0.25, 0.9); // bell
+        this.add(at(ball(0.09, 16, 10).scale(1, 0.75, 1), x + 0.4, 0.91, z + 0.05), '#ffc933', 0.2, 0.9);
+        this.add(at(cyl(0.012, 0.012, 0.05), x + 0.4, 0.99, z + 0.05), '#3a3654', 0.4);
+      });
+    }
+    this.together(map.till.x, map.till.z, () => crate(map.keeper.x, 0, map.keeper.z, 0.42)); // the keeper stands on this
+    // Rugs under both rows
+    for (const [id0, c, d] of [['coffee', '#c44f86', '#ff9cc4'], ['cake', '#2f7fa8', '#7ae0ff']]) {
+      const row = map.stands.filter((s) => GEAR[s.id].kind === GEAR[id0].kind), a = row[0], b = row[row.length - 1], x = (a.x + b.x) / 2, w = b.x - a.x + 1.5;
+      this.add(at(slab(w, 0.02, 1.35, 0.008), x, 0.008, a.z + 0.12), c, 0.95, 0, 0, 'cloth');
+      this.add(at(slab(w - 0.16, 0.02, 1.19, 0.008), x, 0.012, a.z + 0.12), d, 0.95, 0, 0, 'cloth');
+      this.add(at(slab(w - 0.24, 0.02, 1.11, 0.008), x, 0.016, a.z + 0.12), c, 0.95, 0, 0, 'cloth');
+    }
+    // The way out: a mat with arrows between two lamps
+    const e = map.exit;
+    this.together(e.x, e.z, () => {
+      this.add(at(slab(1.3, 0.03, 1.3, 0.012), e.x + 0.1, 0.008, e.z), '#2f8f55', 0.95, 0, 0, 'cloth');
+      for (const x of [-0.3, 0.05, 0.4]) for (const s of [-1, 1]) this.add(at(slab(0.38, 0.035, 0.12, 0.012), e.x + x, 0.014, e.z + s * 0.12, 0, s * 0.75), '#d8ffb0', 0.8, 0, 0.5);
+      for (const s of [-0.95, 0.95]) {
+        this.add(at(cyl(0.05, 0.06, 1.5), x1, 0.75, e.z + s), '#dfe6ec', 0.12, 1);
+        this.add(at(ball(0.13), x1, 1.58, e.z + s), '#b8ff8a', 0.4, 0, 2);
+      }
+    });
+    this.beat = 'small';
+    // A striped awning over the back wall, lanterns, barrels and boxes in the corners
+    for (let i = 0; i < 26; i++) this.together(x0 + 0.25 + Math.floor(i / 5) * 2.5, -4, () => {
+      const c = i % 2 ? '#fff6e0' : '#f0483e', x = x0 + 0.25 + i * 0.5;
+      this.add(at(slab(0.5, 0.04, 0.6, 0.012), x, 1.44, -3.86, 0.32), c, 0.75, 0, 0, 'cloth');
+      this.add(at(cyl(0.25, 0.25, 0.035, 20), x, 1.33, -3.57, Math.PI / 2), c, 0.75, 0, 0, 'cloth');
+    });
+    this.festoon([[x0, z1], [x1, z1]], 0.72);
+    for (const [x, z, c] of [[-6.05, 2.95, '#b9793f'], [-5.5, 3.25, '#c96a4e'], [4.9, 3.2, '#4f78a8']]) this.together(x, z, () => barrel(x, z, c));
+    for (const [x, y, z, s, r] of [[5.95, 0, 3.05, 0.6, 0.2], [5.9, 0.6, 3.1, 0.42, -0.3], [-6.1, 0, -2.5, 0.5, 0.15], [5.98, 0, -0.7, 0.5, 0.1]]) this.together(x, z, () => crate(x, y, z, s, r));
+    this.beat = 'around';
+    // Other stalls of the market, closed for tonight
+    const tent = (x, z, a, b, s = 1) => {
+      for (let i = 0; i < 8; i++) this.add(at(new THREE.ConeGeometry(1.5 * s, 0.9 * s, 4, 1, false, i * Math.PI / 4, Math.PI / 4), x, 1.75 * s, z), i % 2 ? a : b, 0.8, 0, 0, 'cloth');
+      this.add(at(cyl(1.18 * s, 1.25 * s, 1.35 * s, 24), x, 0.62 * s, z), a, 0.85, 0, 0, 'cloth');
+      this.add(at(slab(0.6 * s, 0.95 * s, 0.1, 0.03), x, 0.42 * s, z + 1.2 * s), '#2a1f3c', 0.9);
+      this.add(at(ball(0.12 * s), x, 2.25 * s, z), '#ffc933', 0.3, 0.6);
+    };
+    tent(-9.4, -2.4, '#3d8bea', '#fff6e0');
+    tent(-9.0, 2.6, '#1fb5a8', '#ffe27a', 0.85);
+    tent(9.6, -3.2, '#ff8a4e', '#fff6e0', 1.05);
+    tent(-4.6, -7.6, '#c44f86', '#fff6e0', 1.1);
+    tent(0.8, -8.2, '#8a6bff', '#ffd1e0', 1.2);
+    tent(5.4, -7.4, '#3dc25e', '#fff6e0', 1.0);
+    for (const [x, z] of [[-7.6, 0.4], [7.6, -1.6], [7.7, 3.4], [-7.5, -4.9], [3.1, -5.6], [-1.9, -5.6]]) {
+      this.add(at(cyl(0.035, 0.05, 1.9, 10), x, 0.85, z), '#3a3654', 0.4, 0.6);
+      this.add(at(ball(0.17, 16, 12).scale(1, 1.2, 1), x, 1.9, z), '#ffb35c', 0.5, 0, 1.8);
+    }
+    this.saucer(-3.4, 0.62, 8.2);
+    for (const [x, z, r, h] of [[-30, -44, 12, 3.4], [-8, -52, 16, 2.6], [24, -50, 13, 3.4], [44, -40, 12, 4]]) this.add(at(ball(1, 20, 10).scale(r, h, r * 0.6), x, -0.5, z), '#43336b', 1);
+  }
+
   belt() {
     this.tread = null;
     const b = this.map.belt;
@@ -494,16 +671,18 @@ export class Diner {
       t.colorSpace = THREE.SRGBColorSpace;
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.anisotropy = 8;
-      this.treadMat = new THREE.MeshLambertMaterial({ map: t });
+      this.treadMat = falls(new THREE.MeshLambertMaterial({ map: t }));
     }
     const w = b.x1 - b.x0, d = b.z1 - b.z0, x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2;
     this.treadTex.repeat.set(Math.round(w / d), 1);
-    this.tread = new THREE.Mesh(at(new THREE.PlaneGeometry(w, d), x, 0.05, z, -Math.PI / 2), this.treadMat);
+    this.anchor = { x, z };
+    this.tread = new THREE.Mesh(this.stamp(at(new THREE.PlaneGeometry(w, d), x, 0.05, z, -Math.PI / 2)), this.treadMat);
     this.tread.receiveShadow = true;
     this.group.add(this.tread);
     this.add(at(box(w, 0.045, d), x, 0.022, z), '#3a3654', 0.7);
     for (const s of [b.z0, b.z1]) this.add(at(slab(w + 0.1, 0.09, 0.07), x, 0.045, s), '#31d3c6', 0.4);
     for (const s of [b.x0, b.x1]) this.add(at(cyl(0.06, 0.06, d + 0.05, 14), s, 0.045, z, Math.PI / 2), '#c9c3e2', 0.3, 0.7);
+    this.anchor = null;
   }
 
   // ---------------------------------------------------------------- kept between maps
@@ -532,8 +711,7 @@ export class Diner {
       this.bulbs.setColorAt(i, new THREE.Color('#ffd27a'));
     }
     g.add(this.bulbs);
-    g.position.set(4.55, 0, 5.25);
-    g.rotation.x = -0.3;
+    g.rotation.x = -0.3; // placed by build()
     this.scene.add(g);
   }
 
@@ -565,7 +743,7 @@ export class Diner {
     const key = this.key = new THREE.DirectionalLight('#ffe6bf', 2.3);
     key.position.set(4.6, 11.5, 7.2);
     key.castShadow = true;
-    Object.assign(key.shadow.camera, { left: -9.5, right: 9.5, top: 8.5, bottom: -7.5, near: 1, far: 28 });
+    Object.assign(key.shadow.camera, { left: -10, right: 10, top: 9, bottom: -8.2, near: 1, far: 28 });
     key.shadow.bias = -0.0005;
     key.shadow.normalBias = 0.025;
     key.shadow.radius = 5;
@@ -592,6 +770,26 @@ export class Diner {
     this.key.color.set(t.key[0]);
     this.rim.color.set(t.rim);
     this.tone = { hemi: t.hemi[2], key: t.key[1] };
+    { // the shadows cover the diner, wherever its middle is
+      const x = (this.edge.x0 + this.edge.x1) / 2, z = (this.edge.z1 - 4.5) / 2;
+      this.key.position.set(4.6 + x, 11.5, 7.2 + z);
+      this.key.target.position.set(x, 0, z);
+      this.key.target.updateMatrixWorld();
+    }
+    const { x0, x1, z1 } = this.edge, rect = { x: x0 - 2.45, z: -6.5, w: x1 - x0 + 5, d: z1 + 8.75 };
+    if (map.stands) {
+      const { till, exit, stands } = map, L = [
+        ...stands.map((s) => ({ x: s.x, z: s.z + 0.5, r: 1.1, c: [0.2, 0.15, 0.07] })),
+        { x: till.x, z: till.z + 0.7, r: 1.7, c: [0.5, 0.32, 0.12] }, { x: exit.x, z: exit.z, r: 1.5, c: [0.12, 0.42, 0.1], open: 1 },
+        { x: -5.2, z: 0.4, r: 2, c: [0.22, 0.16, 0.2] },
+      ];
+      this.fire.position.set(till.x - 0.4, 1.6, till.z + 0.6);
+      this.lamp.intensity = 5;
+      this.lamp.position.set(0, 2.4, 0.6);
+      this.floorLight = bakeFloorLight(rect, [...map.walls, ...map.props], L, (...a) => map.clearFraction(...a), t.base);
+      this.group.add(this.floorLight);
+      return;
+    }
     const grills = map.stations.filter((s) => s.kind === 'grill'), gx = grills.reduce((a, g) => a + g.x, 0) / grills.length, gz = grills[0].z;
     this.fire.position.set(gx, 1.3, gz + 0.55);
     this.lamp.intensity = map.lamp ? 5 : 0; // stays in the scene: the number of lights must not change
@@ -602,14 +800,24 @@ export class Diner {
       ...map.tables.map((q) => ({ x: q.x, z: q.z + 0.5, r: 1.55, c: [0.26, 0.19, 0.08] })),
       pool(restroom, 2.2, [0.14, 0.18, 0.2]), pool(kitchen, 2.6, [0.24, 0.17, 0.08]), ...(prep ? [pool(prep, 2.3, [0.24, 0.17, 0.08])] : []),
       { x: gx, z: gz + 0.45, r: 1.1, c: [0.3, 0.12, 0.0] },
-      { x: mx, z: side ? mz : 4.5, r: 1.2, c: [0.4, 0.26, 0.08], open: 1 },
-      { x: 3.4, z: 5.9, r: 1.3, c: [0.7, 0.1, 0.06], open: 1 }, { x: 5.7, z: 5.9, r: 1.3, c: [0.0, 0.45, 0.46], open: 1 }, // under the sign
+      { x: mx, z: side ? mz : z1 + 0.25, r: 1.2, c: [0.4, 0.26, 0.08], open: 1 },
+      { x: this.signX - 1.15, z: z1 + 1.65, r: 1.3, c: [0.7, 0.1, 0.06], open: 1 }, { x: this.signX + 1.15, z: z1 + 1.65, r: 1.3, c: [0.0, 0.45, 0.46], open: 1 }, // under the sign
     ];
     if (map.lamp) L.push({ x: map.lamp.x - 0.65, z: map.lamp.z, r: 2.1, c: [0.55, 0.36, 0.08] });
     if (map.theme === 'road' && map.lamp) L.push({ x: 5.9, z: 2.6, r: 1.5, c: [0.25, 0.14, 0.06] });
-    this.floorLight = bakeFloorLight({ x: -9, z: -6.5, w: 18, d: 13 }, [...map.walls, ...map.props], L, (...a) => map.clearFraction(...a), t.base);
+    this.floorLight = bakeFloorLight(rect, [...map.walls, ...map.props], L, (...a) => map.clearFraction(...a), t.base);
     this.group.add(this.floorLight);
   }
+
+  /** The set `t` seconds into its fall from the sky; Infinity when it stands. */
+  raise(t) {
+    DROP.value = Math.min(t, 1e3);
+    const show = Math.min(Math.max((t - 2) / 1.3, 0), 1);
+    this.floorLight.material.userData.show.value = show * show * (3 - 2 * show);
+    this.signGroup.position.y = fallen(t - SIGN_AT);
+  }
+  /** Moment and place at which the big sign comes down. */
+  get slam() { return { at: SIGN_AT + FALL_TIME, x: this.signX, z: this.map.rim.z1 + 1.1 }; }
 
   /** busy: the processor runs. turbo: it is overclocked. chute: seconds until something drops out. open: which side the door sign shows. */
   update(t, dt, { busy, turbo, chute, motion, open, siren }) {
@@ -622,6 +830,7 @@ export class Diner {
       for (let i = 0; i < n * 2; i++) this.bulbs.setColorAt(i, c.set('#ffcf7a').multiplyScalar((i + this.chase) % 3 ? 0.35 : 2.6));
       this.bulbs.instanceColor.needsUpdate = true;
     }
+    if (this.map.stands) return;
     this.fire.intensity = 2.2 + (motion ? Math.sin(t * 13) * 0.6 + Math.sin(t * 29) * 0.4 : 0);
     this.flip = (this.flip ?? 0) + ((open ? Math.PI : 0) - (this.flip ?? 0)) * (motion ? 1 - Math.exp(-dt * 7) : 1);
     this.board.rotation.x = this.flip + (motion ? Math.sin(t * 1.7) * 0.05 : 0);

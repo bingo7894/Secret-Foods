@@ -1,8 +1,9 @@
 // The two ways to play. Both expose the same interface to main.js:
-//   frame(dt) -> { a, b, t, own } for the view, `last` snapshot for the HUD, begin(), skip(), next(retry), stop().
-import { Sim, DT, moveChef, paceOf, towed } from '../shared/sim.js';
+//   frame(dt) -> { a, b, t, own } for the view, `last` snapshot for the HUD, begin(), skip(), next(retry, shop), stop().
+import { Sim, DT, feetOf, moveChef, paceOf, towed } from '../shared/sim.js';
 import { groundOf } from '../shared/twists.js';
-import { mapOf } from '../shared/levels.js';
+import { mapFor } from '../shared/levels.js';
+import { enterShop } from '../shared/market.js';
 import { readSeat } from './input.js';
 
 /* global __COOP_SERVER__ -- set by build.mjs; empty means the host this page came from */
@@ -12,17 +13,19 @@ export async function onlineAvailable() {
   try { return (await (await fetch(`${SERVER}/online`, { signal: AbortSignal.timeout(5000) })).json()).rooms === true; } catch { return false; }
 }
 
-/** Chefs can walk while preparing and during the shift. */
-const moving = (s) => s.state === 'active' || s.state === 'prep';
+/** Chefs can walk while preparing, during the shift and in the night shop. */
+const moving = (s) => s.state === 'active' || s.state === 'prep' || s.state === 'shop';
 const clampDt = (v) => Math.min(v, 0.25);
 
 /** Solo, or two players on one keyboard. Everything runs in this tab. */
 export class LocalGame {
-  constructor({ seats, level, learned, gear, onEvent }) {
+  /** `shop`: a walk through the night shop that leads back to the level board. */
+  constructor({ seats, level, learned, gear, kit, onEvent, shop = false }) {
     this.seats = seats;
     this.onEvent = onEvent;
-    this.sim = new Sim({ level, learned, gear });
+    this.sim = new Sim({ level, learned, gear, kit });
     for (let i = 0; i < seats; i++) this.sim.addPlayer(`p${i + 1}`);
+    if (shop) enterShop(this.sim, 0);
     this.prev = this.last = this.sim.snapshot();
     this.acc = 0;
   }
@@ -40,9 +43,11 @@ export class LocalGame {
   }
   begin() { this.sim.begin(); }
   skip() { this.sim.skipLessons(); }
-  next(retry) { this.sim.advance(retry); }
-  /** Something was bought or put away; it counts from the next shift on. */
-  setGear(gear) { this.sim.setGear(gear); }
+  next(retry, shop) { this.sim.advance(retry, shop); }
+  /** Something was bought or put away. */
+  setGear(gear, kit) { this.sim.setGear(gear, kit); }
+  /** Does this player use the bag of this page? */
+  mine() { return true; }
   status() { return this.seats === 2 ? 'Two chefs' : 'Solo'; }
   stop() {}
 }
@@ -121,8 +126,8 @@ export class OnlineGame {
 
   /** Move our own chef exactly as the server will. */
   predict([, mx, mz]) {
-    const { me, last } = this, map = mapOf(last.level, last.gear), ground = groundOf(map, last.twist, me);
-    moveChef(map, me, mx, mz, paceOf(me, this.dragged, last.splats, ground), DT, ground.belt);
+    const { me, last } = this, map = mapFor(last), ground = groundOf(map, last.twist, me);
+    moveChef(map, me, mx, mz, paceOf(me, this.dragged, last.splats, ground, feetOf(last.gear, last.extras)), DT, ground.belt);
     me.down = Math.max(0, me.down - DT);
   }
 
@@ -157,8 +162,9 @@ export class OnlineGame {
   start() { this.send({ t: 'start' }); }
   begin() { this.send({ t: 'go' }); }
   skip() { this.send({ t: 'skip' }); }
-  next(retry) { this.send({ t: 'next', retry: !!retry }); }
-  setGear(gear) { this.send({ t: 'gear', gear }); }
+  next(retry, shop) { this.send({ t: 'next', retry: !!retry, shop: !!shop }); }
+  setGear(gear, kit) { this.send({ t: 'gear', gear, kit }); }
+  mine(who) { return who === this.id; }
   status() {
     const n = this.slots?.length || 1;
     return `Room ${this.code}, ${n === 2 ? `${Math.round(this.rtt)} ms` : 'waiting for P2'}`;

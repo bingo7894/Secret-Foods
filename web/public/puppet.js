@@ -262,6 +262,12 @@ export function poseGuest(p, o) {
       p.turn('ArmR', -1.05 - tap * 0.3, 0, 0.12); // drums on the table when it takes too long
       p.turn('Head', 0.02 - tap * 0.03, Math.sin(t * 0.8) * 0.2, Math.sin(t * 1.1) * 0.05);
       p.brows(o.hurry > 0.55 ? (o.hurry - 0.4) * 1.5 : -0.2);
+      if (o.no) { // not what they ordered
+        p.turn('Head', 0, Math.sin(T * 19) * 0.55);
+        p.turn('ArmR', -0.9, 0, 0.2);
+        p.brows(0.9);
+        return 28;
+      }
       break;
     }
     case 'eat': {
@@ -389,6 +395,17 @@ export function poseCop(p, o) {
   p.rest();
   p.walk(o.phase, go, 0.75, 0.1);
   if (o.dance) { groove(p, T, false); return 24; }
+  if (o.eat) { // a donut, eyes closed
+    const w = Math.max(0, Math.sin(T * 8));
+    p.turn('ArmR', -1.5 - w * 0.75, 0, 0.42);
+    p.turn('ArmL', -0.5, 0, -0.35); // rubs the belly
+    p.turn('Head', 0.05 + w * 0.12, 0, Math.sin(T * 2) * 0.08);
+    p.show('Open', w > 0.5 ? 1 : 0);
+    p.show('Eyes', 0.25);
+    p.brows(-0.7);
+    p.squash = w * 0.03;
+    return 18;
+  }
   p.brows(0.55);
   if (o.stun) {
     p.dizzy();

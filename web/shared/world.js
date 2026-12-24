@@ -1,8 +1,10 @@
 // The diners. Each layout is plain data; makeMap() turns one into collision, sight lines and walking routes.
 // Shared by server, browser and tests. `if: 'x'` marks things that only exist once a level has feature x.
 //
-// 'alley' is the map from the master brief (scripts/diner_world.gd) with the tables 0.8 m further south: guests look
-// west, so a chef who hugs the kitchen wall can now slip a body past them. West is -x, north (the back wall) is -z.
+// 'alley' grew out of the map in the master brief (scripts/diner_world.gd). Guests look along their table, so whoever hugs
+// the kitchen wall can slip a body past them. West is -x, north (the back wall) is -z.
+
+import { kindOfGear } from './gear.js';
 
 export const SEAT_Y = 0.2;
 export const ALIEN_R = 0.28;
@@ -24,6 +26,7 @@ const KINDS = {
   grill: { title: 'Grill', itemY: 0.88, model: 'prop_grill_station' },
   incinerator: { title: 'Incinerator', itemY: 0.88, model: 'prop_incinerator' },
   soda: { title: 'Chili soda', itemY: 0.88, model: 'prop_soda_machine', if: 'soda' },
+  shelf: { title: 'Supply shelf', itemY: 1.02, model: 'shelf', w: 0.6, d: 0.66 },
 };
 const HIDES = {
   stall: { name: 'Stall', model: 'prop_restroom_stall', lid: 'Stall_Door', w: 0.96, d: 1.06, if: 'stall' },
@@ -35,136 +38,152 @@ const [N, SOUTH, E] = [[0, -1], [0, 1], [1, 0]];
 const post = (x, z, [fx, fz]) => ({ x, z, fx, fz });
 
 const ROAD_WALLS = [
-  wall(-2.0, -4.55, 9.4, 0.28, 1.3), wall(-6.55, -0.15, 0.28, 9.0, 0.92),
-  wall(-4.6, 4.25, 3.95, 0.24, 0.44), wall(0.85, 4.25, 3.75, 0.24, 0.44),
-  wall(-3.3, -2.7, 0.26, 3.7, 1.12), wall(-5.98, -0.8, 1.08, 0.26, 0.72), wall(-3.61, -0.8, 0.89, 0.26, 0.72),
-  wall(-1.045, -0.8, 4.24, 0.28, 0.56, 'trim'),
+  ...alongX(-4.55, -7.89, 2.7, 1.3), ...alongZ(-7.75, -4.65, 5.37, 0.92),
+  ...alongX(5.25, -7.8, 2.72, 0.44, [[-3.2, -1.6]], 'wall', 0.24),
+  ...alongZ(-3.9, -4.55, -0.85, 1.12), ...alongX(-0.8, -7.7, -3.77, 0.72, [[-5.44, -4.06]], 'wall', 0.26),
+  ...alongX(-0.8, -3.77, 1.08, 0.56, [], 'trim'),
 ];
 const ROAD = {
-  theme: 'road',
-  entrance: { x: -1.8, z: 3.85 }, mat: { x: -1.8, z: 3.96 }, openSign: { x: -0.5, z: 3.74 },
-  tables: [table(-4.5, 2.2), table(-1.8, 2.2), table(0.85, 2.2)],
-  restroom: { door: { x: -4.75, z: -0.8 }, spots: [{ x: -4.75, z: -2.75 }, { x: -4.1, z: -2.2 }], fx: 0, fz: 1 },
-  sink: { x: -4.2, z: -4.05 },
-  cart: { if: 'cart', x: -5.88, z: -1.42, w: 0.92, d: 0.76 },
+  theme: 'road', rim: { x0: -7.75, x1: 2.6, z1: 5.25 },
+  entrance: { x: -2.4, z: 4.85 }, mat: { x: -2.4, z: 4.96 }, openSign: { x: -4.0, z: 4.72 },
+  tables: [table(-3.8, 2.2), table(-1.0, 3.5), table(1.45, 2.2), table(-6.35, 3.5)],
+  restroom: { door: { x: -4.75, z: -0.8 }, spots: [{ x: -5.3, z: -2.75 }, { x: -4.6, z: -2.2 }], fx: 0, fz: 1 },
+  sink: { x: -4.7, z: -4.05 },
+  cart: { if: 'cart', x: -7.05, z: -1.42, w: 0.92, d: 0.76 },
   sign: { if: 'sign', dock: { x: -3.7, z: -0.38 }, deploy: { x: -4.75, z: -0.76 } },
-  patrol: [post(-1.8, 0.7, N), post(-4.75, -1.7, N), post(1.75, -0.25, N)],
-  radio: { if: 'radio', x: 2.05, z: 2.35 },
+  patrol: [post(-2.4, 0.8, N), post(-4.75, -1.7, N), post(1.75, -0.25, N)],
+  radio: { if: 'radio', x: 2.1, z: 4.75 },
   spawns: [{ x: -0.5, z: -2.6 }, { x: 0.4, z: -2.6 }],
   stations: [
     st('lettuce', -2.8, -1.5), st('tomato', -2.14, -1.5), st('carrot', -1.48, -1.5), st('bun', -0.82, -1.5), st('plate', -0.04, -1.55), st('plate', 0.82, -1.55, { if: 'plate2' }),
-    st('chop', -2.7, -3.65), st('chop', -1.84, -3.65, { if: 'chop2' }), st('grill', -0.98, -3.65), st('grill', -0.12, -3.65, { if: 'grill2' }),
-    st('processor', 0.88, -3.65), st('incinerator', 1.95, -3.65), st('soda', -5.75, 0.25),
+    st('shelf', -3.44, -3.65), st('chop', -2.7, -3.65), st('chop', -1.84, -3.65, { if: 'chop2' }), st('grill', -0.98, -3.65), st('grill', -0.12, -3.65, { if: 'grill2' }),
+    st('processor', 0.88, -3.65), st('incinerator', 1.95, -3.65), st('soda', -6.6, -0.32),
   ],
   rooms: {
-    restroom: { name: 'Restroom', x0: -6.5, x1: -3.3, z0: -4.6, z1: -0.8, at: [-4.7, -2.5] },
-    kitchen: { name: 'Kitchen', x0: -3.3, x1: 2.6, z0: -4.6, z1: -0.8, at: [1.7, -2.2] },
-    dining: { name: 'Dining room', x0: -6.5, x1: 2.6, z0: -0.8, z1: 4.3, at: [-1.8, 3] },
+    restroom: { name: 'Restroom', x0: -7.7, x1: -3.9, z0: -4.6, z1: -0.8, at: [-5.3, -2.5] },
+    kitchen: { name: 'Kitchen', x0: -3.9, x1: 2.6, z0: -4.6, z1: -0.8, at: [1.7, -2.2] },
+    dining: { name: 'Dining room', x0: -7.7, x1: 2.6, z0: -0.8, z1: 5.3, at: [-2.4, 3.9] },
   },
-  staff: [{ x: -0.35, z: -2.7, w: 5.9, d: 3.8 }], // guests never walk here
-  onWall: { board: -2.0, clock: 1.95, pans: 0.9, poster: -4.95 },
+  staff: [{ x: -0.65, z: -2.7, w: 6.5, d: 3.8 }], // guests never walk here
+  onWall: { board: -2.0, clock: 1.95, pans: 0.9, poster: -5.7 },
 };
 
 const LAYOUTS = {
   /** Levels 1 to 3: the diner before the alley is opened. */
   small: {
     ...ROAD,
-    walls: [...ROAD_WALLS, wall(2.6, -0.1, 0.3, 8.95, 1.05, 'brick')],
-    ducks: [{ x: 2.15, z: 3.72 }, { x: -3.72, z: -3.1 }, { x: -6.1, z: 3.72 }],
-    hides: [st('stall', -5.85, -3.45, { out: { x: -5.0, z: -2.6 } })],
-    edges: [{ x: -1.8, z: 4.6, w: 2.4, d: 0.3 }],
-    bounds: [-5.8, 2.1, -3.9, 3.6], span: [-6.7, 2.75], boarded: [[2.6, -2.75], [2.6, 0.85]],
+    walls: [...ROAD_WALLS, ...alongZ(2.6, -4.6, 5.37, 1.05, [], 'brick', 0.3)],
+    ducks: [{ x: 2.12, z: 4.75 }, { x: -4.35, z: -3.2 }, { x: -7.3, z: 4.75 }],
+    hides: [st('stall', -7.0, -3.45, { out: { x: -6.15, z: -2.6 } })],
+    edges: [{ x: -2.4, z: 5.6, w: 2.4, d: 0.3 }],
+    bounds: [-7.0, 2.1, -3.9, 4.6], span: [-7.9, 2.75], boarded: [[2.6, -2.75], [2.6, 0.85]],
   },
   /** Levels 4 and 5: the full map of the brief. */
   alley: {
-    ...ROAD,
-    walls: [...ROAD_WALLS, ...alongZ(2.6, -4.55, 4.32, 1.05, [[-3.4, -2.1], [0.14, 1.57]], 'brick', 0.3), wall(6.45, -0.15, 0.26, 9.0, 0.62, 'brick')],
-    ducks: [{ x: 6.0, z: 3.85 }, { x: 3.1, z: -4.05 }], den: [3.7, 2.6],
-    rooms: { ...ROAD.rooms, alley: { name: 'Smoking alley', x0: 2.6, x1: 6.5, z0: -4.7, z1: 4.6, at: [4.3, 0.9] } },
+    ...ROAD, rim: { x0: -7.75, x1: 6.45, z1: 5.25 },
+    walls: [...ROAD_WALLS, ...alongZ(2.6, -4.55, 5.32, 1.05, [[-3.4, -2.1], [0.14, 1.57]], 'brick', 0.3), ...alongZ(6.45, -4.65, 5.37, 0.62, [], 'brick')],
+    ducks: [{ x: 6.0, z: 4.85 }, { x: 3.1, z: -4.05 }], den: [3.8, 3.4],
+    rooms: { ...ROAD.rooms, alley: { name: 'Smoking alley', x0: 2.6, x1: 6.5, z0: -4.7, z1: 5.5, at: [4.3, 0.9] } },
     smoke: { door: { x: 2.6, z: 0.85 }, spots: [{ x: 4.85, z: -1.05 }, { x: 4.6, z: 0.3 }], fx: -1, fz: 0 },
-    patrol: [post(-1.8, 0.7, N), post(-4.75, -1.7, N), post(1.75, -0.25, N), post(4.0, 0.4, N)],
-    hides: [st('stall', -5.85, -3.45, { out: { x: -5.0, z: -2.6 } }), st('dumpster', 5.6, -3.65, { out: { x: 5.1, z: -2.8 } })],
-    lamp: { x: 5.85, z: -1.05 }, ashtray: { x: 5.45, z: -0.35 }, lights: [[6.5, -4.3], [6.5, 4.1]], junk: { bags: [6.05, -4.3], hole: [3.7, 2.6] },
-    edges: [{ x: 4.5, z: -4.75, w: 4.2, d: 0.3 }, { x: 4.5, z: 4.5, w: 4.2, d: 0.3 }, { x: -1.8, z: 4.6, w: 2.4, d: 0.3 }],
-    bounds: [-5.8, 5.8, -3.9, 3.6], span: [-6.7, 6.7],
+    patrol: [post(-2.4, 0.8, N), post(-4.75, -1.7, N), post(1.75, -0.25, N), post(4.0, 0.4, N)],
+    hides: [st('stall', -7.0, -3.45, { out: { x: -6.15, z: -2.6 } }), st('dumpster', 5.6, -3.65, { out: { x: 5.1, z: -2.8 } })],
+    lamp: { x: 5.85, z: -1.05 }, ashtray: { x: 5.45, z: -0.35 }, lights: [[6.5, -4.3], [6.5, 5.1]], junk: { bags: [6.05, -4.3], hole: [3.8, 3.4] },
+    edges: [{ x: 4.5, z: -4.75, w: 4.2, d: 0.3 }, { x: 4.5, z: 5.5, w: 4.2, d: 0.3 }, { x: -2.4, z: 5.6, w: 2.4, d: 0.3 }],
+    bounds: [-7.0, 5.8, -3.9, 4.6], span: [-7.9, 6.7],
   },
   /** Levels 6 to 8: prep and grill sit at opposite ends, with the restroom between them. */
   beach: {
-    theme: 'beach',
-    ducks: [{ x: -6.1, z: 3.8 }, { x: 0.2, z: -3.1 }, { x: 3.5, z: 3.85 }],
-    entrance: { x: 2.0, z: 3.85 }, mat: { x: 2.0, z: 3.96 }, openSign: { x: 0.65, z: 3.74 },
-    patrol: [post(-2.2, 0.6, N), post(-4.55, -0.25, N), post(-0.85, -1.7, N), post(1.95, -0.25, N), post(4.4, 1.4, E)],
+    theme: 'beach', rim: { x0: -7.75, x1: 6.45, z1: 5.25 },
+    ducks: [{ x: -7.3, z: 4.8 }, { x: 0.2, z: -3.1 }, { x: 3.55, z: 4.85 }],
+    entrance: { x: 2.0, z: 4.85 }, mat: { x: 2.0, z: 4.96 }, openSign: { x: -0.6, z: 4.72 },
+    patrol: [post(-2.8, 0.7, N), post(-5.55, -0.25, N), post(-0.85, -1.7, N), post(1.95, -0.25, N), post(4.4, 1.9, E)],
     walls: [
-      ...alongX(-4.55, -6.69, 6.58, 1.3), ...alongZ(-6.55, -4.65, 4.37, 0.92), ...alongZ(6.45, -4.65, -0.8, 0.92), ...alongZ(6.45, -0.8, 4.37, 0.44),
-      ...alongX(4.25, -6.6, 6.5, 0.44, [[1.2, 2.8]]),
-      ...alongX(-0.8, -6.5, 6.4, 0.6, [[-5.2, -3.9], [-1.5, -0.2], [1.3, 2.6], [3.6, 4.9]], 'trim'),
-      ...alongZ(-2.7, -4.5, -0.8, 1.12), ...alongZ(0.55, -4.5, -0.8, 1.12), ...alongZ(3.1, -0.8, 4.25, 0.6, [[1.3, 2.7]]),
+      ...alongX(-4.55, -7.89, 6.58, 1.3), ...alongZ(-7.75, -4.65, 5.37, 0.92), ...alongZ(6.45, -4.65, -0.8, 0.92), ...alongZ(6.45, -0.8, 5.37, 0.44),
+      ...alongX(5.25, -7.8, 6.5, 0.44, [[1.2, 2.8]]),
+      ...alongX(-0.8, -7.7, 6.4, 0.6, [[-6.2, -4.9], [-1.5, -0.2], [1.3, 2.6], [3.6, 4.9]], 'trim'),
+      ...alongZ(-3.3, -4.5, -0.8, 1.12), ...alongZ(0.55, -4.5, -0.8, 1.12), ...alongZ(3.1, -0.8, 5.25, 0.6, [[1.8, 3.2]]),
     ],
-    tables: [table(-5.0, 2.25), table(-2.2, 2.25), table(0.6, 2.25)],
-    restroom: { door: { x: -0.85, z: -0.8 }, spots: [{ x: -0.5, z: -2.75 }, { x: -0.6, z: -1.75 }], fx: 0, fz: 1 },
+    tables: [table(-1.5, 2.2), table(-3.9, 3.5), table(0.9, 3.5), table(-6.3, 2.2)],
+    restroom: { door: { x: -0.85, z: -0.8 }, spots: [{ x: -0.7, z: -2.75 }, { x: -0.8, z: -1.75 }], fx: 0, fz: 1 },
     sink: { x: -0.05, z: -4.05 },
-    cart: { if: 'cart', x: -2.06, z: -1.42, w: 0.92, d: 0.76 },
-    smoke: { door: { x: 3.1, z: 2.0 }, spots: [{ x: 5.1, z: 2.3 }, { x: 4.6, z: 3.4 }], fx: -1, fz: 0 },
+    cart: { if: 'cart', x: -2.66, z: -1.42, w: 0.92, d: 0.76 },
+    smoke: { door: { x: 3.1, z: 2.5 }, spots: [{ x: 5.1, z: 2.7 }, { x: 4.6, z: 4.0 }], fx: -1, fz: 0 },
     sign: { if: 'sign', dock: { x: 0.35, z: -0.4 }, deploy: { x: -0.85, z: -0.76 } },
-    radio: { if: 'radio', x: -6.05, z: 0.2 },
-    chute: { if: 'chute', x: -2.1, z: -3.6, w: 0.8, d: 0.72, out: { x: -3.5, z: -2.2 } }, // replaces the stall
-    spawns: [{ x: -4.6, z: -2.4 }, { x: 2.3, z: -2.4 }],
+    radio: { if: 'radio', x: -7.25, z: 0.2 },
+    chute: { if: 'chute', x: -2.7, z: -3.6, w: 0.8, d: 0.72, out: { x: -4.1, z: -2.2 } }, // replaces the stall
+    spawns: [{ x: -5.5, z: -2.4 }, { x: 2.3, z: -2.4 }],
     stations: [
-      st('lettuce', -6.08, -2.72), st('tomato', -6.08, -2.06), st('carrot', -6.08, -1.4), st('chop', -5.95, -3.65), st('chop', -5.09, -3.65, { if: 'chop2' }), st('plate', -4.23, -3.65), st('processor', -3.3, -3.65),
+      st('lettuce', -7.28, -2.72), st('tomato', -7.28, -2.06), st('carrot', -7.28, -1.4), st('chop', -7.15, -3.65), st('chop', -6.29, -3.65, { if: 'chop2' }), st('plate', -5.43, -3.65), st('shelf', -4.68, -3.65), st('processor', -3.9, -3.65),
       st('bun', 1.05, -3.65), st('plate', 1.83, -3.65, { if: 'plate2' }), st('grill', 2.72, -3.65), st('grill', 3.58, -3.65, { if: 'grill2' }), st('incinerator', 4.6, -3.65), st('soda', 5.75, -3.65),
     ],
     hides: [st('dumpster', 5.65, 0.05, { out: { x: 5.2, z: 1.1 } })],
-    lamp: { x: 6.0, z: 3.7 }, ashtray: { x: 5.75, z: 2.9 }, lights: [[6.45, -0.5], [6.45, 4.2]],
+    lamp: { x: 6.0, z: 4.6 }, ashtray: { x: 5.75, z: 3.4 }, lights: [[6.45, -0.5], [6.45, 5.2]],
     rooms: {
-      prep: { name: 'Prep', floor: 'kitchen', x0: -6.5, x1: -2.7, z0: -4.6, z1: -0.8, at: [-4.6, -1.7] },
-      restroom: { name: 'Restroom', x0: -2.7, x1: 0.55, z0: -4.6, z1: -0.8, at: [-0.9, -2.2] },
+      prep: { name: 'Prep', floor: 'kitchen', x0: -7.7, x1: -3.3, z0: -4.6, z1: -0.8, at: [-5.6, -1.7] },
+      restroom: { name: 'Restroom', x0: -3.3, x1: 0.55, z0: -4.6, z1: -0.8, at: [-1.2, -2.2] },
       kitchen: { name: 'Grill', x0: 0.55, x1: 6.5, z0: -4.6, z1: -0.8, at: [3.6, -1.9] },
-      dining: { name: 'Dining room', x0: -6.5, x1: 3.1, z0: -0.8, z1: 4.3, at: [-2.6, 3.2] },
-      alley: { name: 'Sun deck', x0: 3.1, x1: 6.5, z0: -0.8, z1: 4.3, at: [4.5, 1.5] },
+      dining: { name: 'Dining room', x0: -7.7, x1: 3.1, z0: -0.8, z1: 5.3, at: [-2.6, 1.0] },
+      alley: { name: 'Sun deck', x0: 3.1, x1: 6.5, z0: -0.8, z1: 5.3, at: [4.5, 1.7] },
     },
-    staff: [{ x: -4.6, z: -2.7, w: 3.7, d: 3.9 }, { x: 3.5, z: -2.7, w: 5.8, d: 3.9 }],
-    edges: [{ x: 2.0, z: 4.6, w: 2.4, d: 0.3 }],
-    bounds: [-5.8, 5.8, -3.9, 3.6], span: [-6.7, 6.7],
-    onWall: { board: -5.2, clock: 4.6, pans: 1.4, poster: -1.0 },
+    staff: [{ x: -5.5, z: -2.7, w: 4.4, d: 3.9 }, { x: 3.5, z: -2.7, w: 5.8, d: 3.9 }],
+    edges: [{ x: 2.0, z: 5.6, w: 2.4, d: 0.3 }],
+    bounds: [-7.0, 5.8, -3.9, 4.6], span: [-7.9, 6.7],
+    onWall: { board: -6.4, clock: 4.6, pans: 1.4, poster: -1.0 },
   },
   /** Levels 9 and 10: guests in the north, staff rooms in the south, joined by a one-way belt. */
   moon: {
-    theme: 'moon',
-    ducks: [{ x: -3.0, z: 3.85 }, { x: 3.95, z: 3.85 }],
-    entrance: { x: -6.05, z: -2.4 }, mat: { x: -6.2, z: -2.4, side: 'w' }, openSign: { x: -5.7, z: -3.8 },
-    patrol: [post(-1.6, -1.8, E), post(0, -1.45, SOUTH), post(4.25, 0.6, SOUTH), post(-4.65, 0.6, SOUTH)],
+    theme: 'moon', rim: { x0: -7.75, x1: 6.45, z1: 5.25 },
+    ducks: [{ x: -3.65, z: 4.85 }, { x: 3.95, z: 4.85 }],
+    entrance: { x: -7.25, z: -2.4 }, mat: { x: -7.4, z: -2.4, side: 'w' }, openSign: { x: -6.7, z: -3.9 },
+    patrol: [post(-3.0, -1.0, E), post(0, -0.45, SOUTH), post(4.25, 1.6, SOUTH), post(-5.55, 1.6, SOUTH)],
     walls: [
-      ...alongX(-4.55, -6.69, 6.58, 1.3), ...alongZ(-6.55, -4.65, 4.37, 0.8, [[-3.2, -1.6]]), ...alongZ(6.45, -4.65, 4.37, 0.8),
-      ...alongX(4.25, -6.6, 6.5, 0.44),
-      ...alongX(-0.9, -6.5, 6.4, 0.6, [[-5.3, -4.0], [-0.7, 0.7], [3.6, 4.9]], 'trim'),
-      ...alongZ(-2.6, -0.9, 4.25, 0.6, [[2.4, 3.7]]), ...alongZ(3.5, -0.9, 4.25, 0.6, [[2.4, 3.7]]),
+      ...alongX(-4.55, -7.89, 6.58, 1.3), ...alongZ(-7.75, -4.65, 5.37, 0.8, [[-3.2, -1.6]]), ...alongZ(6.45, -4.65, 5.37, 0.8),
+      ...alongX(5.25, -7.8, 6.5, 0.44),
+      ...alongX(0.1, -7.7, 6.4, 0.6, [[-6.2, -4.9], [-0.7, 0.7], [3.6, 4.9]], 'trim'),
+      ...alongZ(-3.2, 0.1, 5.25, 0.6, [[3.4, 4.7]]), ...alongZ(3.5, 0.1, 5.25, 0.6, [[3.4, 4.7]]),
     ],
-    tables: [table(-3.3, -3.45), table(0.2, -3.45), table(3.7, -3.45)],
-    restroom: { door: { x: -4.65, z: -0.9 }, spots: [{ x: -4.7, z: 1.5 }, { x: -3.5, z: 1.7 }], fx: 0, fz: 1 },
-    sink: { x: -5.95, z: -0.42 },
-    cart: { if: 'cart', x: -5.88, z: 1.15, w: 0.92, d: 0.76 },
-    smoke: { door: { x: 4.25, z: -0.9 }, spots: [{ x: 5.0, z: 1.6 }, { x: 4.2, z: 1.0 }], fx: -1, fz: 0 },
-    sign: { if: 'sign', dock: { x: -3.65, z: -1.28 }, deploy: { x: -4.65, z: -0.96 } },
-    radio: { if: 'radio', x: 6.0, z: -1.6 },
-    belt: { if: 'belt', x0: -5.4, x1: 5.2, z0: 2.6, z1: 3.5, vx: 1.7 },
-    spawns: [{ x: -0.5, z: 0.5 }, { x: 0.5, z: 0.5 }],
+    tables: [table(-1.6, -2.5), table(1.2, -3.45), table(4.0, -2.5), table(-4.4, -3.45)],
+    restroom: { door: { x: -5.55, z: 0.1 }, spots: [{ x: -5.6, z: 2.5 }, { x: -4.4, z: 2.7 }], fx: 0, fz: 1 },
+    sink: { x: -7.1, z: 0.58 },
+    cart: { if: 'cart', x: -7.05, z: 2.15, w: 0.92, d: 0.76 },
+    smoke: { door: { x: 4.25, z: 0.1 }, spots: [{ x: 5.0, z: 2.6 }, { x: 4.2, z: 2.0 }], fx: -1, fz: 0 },
+    sign: { if: 'sign', dock: { x: -4.3, z: -0.28 }, deploy: { x: -5.55, z: 0.04 } },
+    radio: { if: 'radio', x: 6.0, z: -0.6 },
+    belt: { if: 'belt', x0: -6.4, x1: 5.2, z0: 3.6, z1: 4.5, vx: 1.7 },
+    spawns: [{ x: -0.5, z: 1.5 }, { x: 0.5, z: 1.5 }],
     stations: [
-      st('chop', -2.05, -0.4), st('chop', -1.18, -0.4, { if: 'chop2' }), st('grill', 1.18, -0.4), st('grill', 2.04, -0.4, { if: 'grill2' }), st('incinerator', 2.95, -0.4),
-      st('lettuce', -1.3, 1.45), st('tomato', -0.64, 1.45), st('carrot', 0.02, 1.45), st('bun', 0.68, 1.45), st('plate', 1.46, 1.45), st('plate', 2.32, 1.45, { if: 'plate2' }),
-      st('processor', 1.6, 3.82, { d: 0.6 }), st('soda', 5.85, -3.7),
+      st('shelf', -2.72, 0.6), st('chop', -1.98, 0.6), st('chop', -1.16, 0.6, { if: 'chop2' }), st('grill', 1.18, 0.6), st('grill', 2.04, 0.6, { if: 'grill2' }), st('incinerator', 2.95, 0.6),
+      st('lettuce', -1.3, 2.45), st('tomato', -0.64, 2.45), st('carrot', 0.02, 2.45), st('bun', 0.68, 2.45), st('plate', 1.46, 2.45), st('plate', 2.32, 2.45, { if: 'plate2' }),
+      st('processor', 1.6, 4.82, { d: 0.6 }), st('soda', 5.85, -3.7),
     ],
-    hides: [st('stall', -3.25, -0.15, { out: { x: -3.6, z: 1.0 } }), st('dumpster', 5.65, -0.3, { out: { x: 5.2, z: 0.7 } })],
-    lamp: { x: 6.0, z: 2.0 }, ashtray: { x: 5.95, z: 1.2 }, lights: [[6.45, -0.6], [6.45, 4.1]],
+    hides: [st('stall', -3.87, 0.85, { out: { x: -4.3, z: 2.0 } }), st('dumpster', 5.65, 0.7, { out: { x: 5.2, z: 1.7 } })],
+    lamp: { x: 6.0, z: 3.0 }, ashtray: { x: 5.95, z: 2.2 }, lights: [[6.45, 0.4], [6.45, 5.1]],
     rooms: {
-      dining: { name: 'Dining room', x0: -6.5, x1: 6.5, z0: -4.6, z1: -0.9, at: [3.9, -1.9] },
-      restroom: { name: 'Restroom', x0: -6.5, x1: -2.6, z0: -0.9, z1: 4.3, at: [-5.3, 2.1] },
-      kitchen: { name: 'Kitchen', x0: -2.6, x1: 3.5, z0: -0.9, z1: 4.3, at: [0.1, 2.3] },
-      alley: { name: 'Crater', x0: 3.5, x1: 6.5, z0: -0.9, z1: 4.3, at: [4.2, 2.2] },
+      dining: { name: 'Dining room', x0: -7.7, x1: 6.5, z0: -4.6, z1: 0.1, at: [-0.2, -1.2] },
+      restroom: { name: 'Restroom', x0: -7.7, x1: -3.2, z0: 0.1, z1: 5.3, at: [-5.4, 3.0] },
+      kitchen: { name: 'Kitchen', x0: -3.2, x1: 3.5, z0: 0.1, z1: 5.3, at: [0.1, 3.3] },
+      alley: { name: 'Crater', x0: 3.5, x1: 6.5, z0: 0.1, z1: 5.3, at: [4.2, 3.2] },
     },
-    staff: [{ x: 0.45, z: 1.7, w: 6.1, d: 5.0 }],
-    edges: [{ x: -6.9, z: -2.4, w: 0.3, d: 2.4 }],
-    bounds: [-5.8, 5.8, -3.9, 3.8], span: [-6.7, 6.7], toss: 3.6, // things fly further up here
-    onWall: { board: 2.1, clock: 0.2, pans: 0, poster: -1.9 },
+    staff: [{ x: 0.15, z: 2.7, w: 6.7, d: 5.0 }],
+    edges: [{ x: -8.1, z: -2.4, w: 0.3, d: 2.4 }],
+    bounds: [-7.0, 5.8, -3.9, 4.8], span: [-7.9, 6.7], toss: 3.6, // things fly further up here
+    onWall: { board: 2.6, clock: -0.2, pans: 0, poster: -2.9 },
+  },
+  /** Between two shifts: the night shop, see market.js. Tools along the back wall, things for one shift in the middle, the way out in the east. */
+  shop: {
+    theme: 'market', rim: { x0: -6.5, x1: 6.5, z1: 3.7 },
+    walls: [...alongX(-4.1, -6.64, 6.64, 1.3), ...alongZ(-6.5, -4.2, 3.8, 0.62), ...alongZ(6.5, -4.2, 3.8, 0.62, [[0.1, 1.7]]), ...alongX(3.7, -6.6, 6.6, 0.36)],
+    tables: [], stations: [], hides: [], ducks: [], staff: [],
+    stands: [
+      ...kindOfGear('tool').map((id, i) => ({ id, x: -5.7 + i * 0.97, z: -3.4, w: 0.88, d: 0.66 })),
+      ...kindOfGear('treat').map((id, i) => ({ id, x: -4.1 + i * 1.5, z: -0.75, w: 0.8, d: 0.7 })),
+      ...kindOfGear('gadget').map((id, i) => ({ id, x: -4.1 + i * 1.5, z: 1.75, w: 0.8, d: 0.7 })),
+    ],
+    till: { x: 5.45, z: -2.35, w: 1.3, d: 0.6 }, keeper: { x: 5.45, z: -3.15 }, exit: { x: 6.1, z: 0.9 },
+    entrance: { x: 6.1, z: 0.9 }, spawns: [{ x: -5.6, z: 0.1 }, { x: -5.6, z: 0.9 }],
+    rooms: { hall: { name: 'Night shop', floor: 'market', x0: -6.5, x1: 6.5, z0: -4.1, z1: 3.7, at: [0, 0.5] } },
+    edges: [{ x: 6.85, z: 0.9, w: 0.3, d: 2.4 }],
+    bounds: [-5.8, 5.8, -3.4, 3.1], span: [-6.7, 6.7],
   },
 };
 
@@ -179,10 +198,11 @@ class DinerMap {
     this.hides = def.hides.map((h) => ({ ...HIDES[h.kind], ...h })).filter(on);
     for (const k of ['sign', 'radio', 'chute', 'belt', 'cart']) this[k] = on(def[k]) ? def[k] : null;
     this.toss ??= 2.5;
+    this.stands ??= null; // only in the shop
     const size = (o, w, d) => o && { x: o.x, z: o.z, w, d };
     this.props = [ // block movement, not sight
       ...this.tables.map((t) => size(t, 1.34, 0.82)), ...this.stations.map((s) => size(s, s.w, s.d)), ...this.hides, size(this.openSign, 0.84, 0.26), size(this.sink, 0.74, 0.48),
-      size(this.lamp, 0.22, 0.22), size(this.ashtray, 0.34, 0.34), size(this.radio, 0.5, 0.36), this.chute, this.cart,
+      size(this.lamp, 0.22, 0.22), size(this.ashtray, 0.34, 0.34), size(this.radio, 0.5, 0.36), this.chute, this.cart, ...(this.stands || []), this.till,
     ].filter(Boolean);
     this.sight = this.walls.map(box);
     this.barrier = [...this.sight, ...this.edges.map(box)];
@@ -246,7 +266,7 @@ class DinerMap {
 }
 
 // ------------------------------------------------------------------ walking routes
-const CELL = 0.2, X0 = -6.6, Z0 = -4.8, NX = 67, NZ = 48;
+const CELL = 0.2, X0 = -7.8, Z0 = -4.8, NX = 74, NZ = 53; // covers the largest map
 
 /** Shortest walks on a coarse grid, straightened afterwards. One distance field per destination, kept for reuse. */
 export class Nav {
@@ -274,6 +294,8 @@ export class Nav {
     }
     return best;
   }
+  /** The closest place to `p` where somebody can stand, or null. */
+  near(p) { const i = this.cell(p); return i < 0 ? null : { x: X0 + (i % NX) * CELL, z: Z0 + Math.floor(i / NX) * CELL }; }
   field(to) {
     const goal = this.cell(to);
     let f = this.fields.get(goal);
@@ -336,6 +358,7 @@ export class Nav {
 }
 
 const made = new Map();
+export const shopMap = () => makeMap('shop', 0);
 /** @returns {DinerMap} the same object for the same arguments */
 export function makeMap(layout, tables = 3, has = []) {
   const key = [layout, tables, ...[...has].sort()].join();

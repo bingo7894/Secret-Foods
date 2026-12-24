@@ -1,11 +1,12 @@
 import { Sim, DT, S, P, PART_NAMES, RECIPES, SPECIES, isPlate, partsOf, PLATE, K } from '../shared/sim.js';
-import { LEVELS, WORLDS, levelConfig } from '../shared/levels.js';
+import { LEVELS, WORLDS, levelConfig, mapFor } from '../shared/levels.js';
 import { View } from './view.js';
 import { LocalGame, OnlineGame, onlineAvailable } from './game.js';
 import { initInput, setTwoSeats, clearInput, padNames, pollPads, rumble } from './input.js';
 import { initAudio, sfx, toggleMusic, audioMood } from './audio.js';
-import { bestOf, buy, dared, earn, freeShop, furthest, gearInUse, isOpen, learn, learned, meetDare, owns, record, savings, starsOf, toggleGear } from './progress.js';
+import { bestOf, buy, dared, earn, freeShop, furthest, gearInUse, hurdle, isOpen, kitInBag, learn, learned, meetDare, owns, record, savings, starsOf, toggleGear, useUp } from './progress.js';
 import { GEAR } from '../shared/gear.js';
+import { shopTarget } from '../shared/market.js';
 import { DARE_PAY, dareState, daresOf, running, startTwist } from '../shared/twists.js';
 import { morningPaper } from './paper.js';
 import { NEWS } from './cards.js';
@@ -15,6 +16,7 @@ const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const touch = matchMedia('(pointer: coarse)').matches;
 document.body.classList.toggle('touch', touch);
+$('fallSkip').textContent = touch ? 'Tap to skip' : 'Any key to skip';
 
 let game = null;
 let view;
@@ -64,6 +66,9 @@ const HINTS = [
   ['Police check', (s) => s.cop && !s.cop.helmet, `Get bodies, goo and evidence out of sight. A blow from behind makes the officer dizzy, once.`],
   ['Waking up', (s) => s.hides.some((h) => h && h.max && h.left < 6) || s.bodies.some((b) => b.wake !== null && b.wake < 6), `Red stars: this body wakes up, even in your hands. {knife} beside it adds 15 seconds, once.`],
   ['Meat wanted', (s) => s.customers.some((c) => c.meat >= 0 && !c.served && c.st === S.SEATED && !stocked(s, c.meat)), 'Somebody ordered meat and the kitchen has none. The ticket shows which guest to follow when they leave the table alone.'],
+  ['Not what they ordered', (s) => s.customers.some((c) => c.no), 'Guests only take exactly what is on their ticket. Carry a finished plate and the order of the right guest lights up.'],
+  ['Supply shelf', (s) => Object.keys(s.shelf).length > 0 && s.players.some((p) => !p.held && !p.drag), 'Your things from the night shop wait on the supply shelf in the kitchen. Take one with {use}. Most are tossed with {toss}, cake and disguises are used with {use}.'],
+  ['Curious guest', (s) => s.customers.some((c) => c.st === S.CHECKING), 'Somebody saw something odd and gets up to look. Take it out of sight before they are sure!'],
   ['Wrong plate?', (s) => s.players.some((p) => p.held && isPlate(p.held[1]) && !s.customers.some((c) => !c.served && c.dish && (RECIPES[c.dish].parts & (p.held[1] - PLATE)) === p.held[1] - PLATE)) && s.stations.filter((q) => q.item && isPlate(q.item[1])).length > 0, 'You can throw a plate that nobody wants into the incinerator.'],
   ['Room service', (s) => s.cart === 0 && s.players.some((p) => p.drag), `Bring the body to the cart in the restroom and press {use}. Under the cloth you can walk past everybody. Keep away from the tables!`],
   ['Small talk', (s) => s.level > 1 && s.customers.some((c) => c.st === S.SEATED && !c.served && !c.talked) && s.bodies.length > 0, 'Press {use} beside a guest at a table. They look at you for five seconds, and away from everything else. Works once per guest.'],
@@ -82,14 +87,17 @@ let hint = null, hintUntil = 0;
 for (const el of document.querySelectorAll('.mark')) el.innerHTML = wordmark(['#ff5a48', '#ffc933', '#1fc7b8']);
 
 const say = (text) => { $('msg').textContent = text; };
-const SCREENS = ['shop', 'pause', 'card', 'over', 'pick', 'menu']; // the first one that is open lies on top
+const SCREENS = ['pause', 'card', 'over', 'pick', 'menu']; // the first one that is open lies on top
 const onTop = () => SCREENS.find((id) => !$(id).hidden);
-const playing = () => !!game && !onTop();
+const playing = () => !!game && !onTop() && !view.falling;
 const RUMBLE = { bonk: [0.9, 140], clang: [0.6, 90], shove: [0.7, 160], thud: [0.3, 70], busted: [0.8, 400] };
 const calm = matchMedia('(prefers-reduced-motion:reduce)');
 function onEvent(e) {
   if (e.t === 's') { sfx(e.n); if (RUMBLE[e.n] && !calm.matches) rumble(...RUMBLE[e.n]); }
   else if (e.t === 'l') { learn(e.id); pulse($('tut'), 'done'); }
+  else if (e.t === 'b') { if (game.mine(e.who)) atStand(e.id, e.who); }
+  else if (e.t === 'u') { if (game.mine(e.who)) useUp(e.id); }
+  else if (e.t === 'x') setTimeout(() => (game?.back || toLevels)()); // not in the middle of a frame
   else view.event(e);
 }
 
@@ -116,10 +124,11 @@ function daresNow(s) {
 
 // ------------------------------------------------------------------ choosing a level
 const stars = (n) => `<span class="stars">${[0, 1, 2].map((i) => `<i${i < n ? ' class="got"' : ''}></i>`).join('')}</span>`;
-let onPick = null;
-/** Show the level board; `then(level)` runs with the chosen one. */
-function pickLevel(then) {
+let onPick = null, pickSeats = 1;
+/** Show the level board; `then(level)` runs with the chosen one. `seats`: how many chefs of this screen would walk through the shop. */
+function pickLevel(then, seats = 1) {
   onPick = then;
+  pickSeats = seats;
   $('menu').hidden = true;
   $('pick').hidden = false;
   const last = furthest();
@@ -141,43 +150,68 @@ function pickLevel(then) {
     });
     return box;
   }));
-  shopButtons();
+  $('pickShop').querySelector('small').textContent = money();
 }
 
-// ------------------------------------------------------------------ the shop
+// ------------------------------------------------------------------ the night shop. The chefs walk through it, see shared/market.js
 const money = () => (freeShop ? 'Free' : `$${savings()}`);
-/** Both ways into the shop show the savings, and light up when there is something to buy. */
-function shopButtons() {
-  for (const id of ['pickShop', 'overShop']) {
-    $(id).querySelector('small').textContent = money();
-    $(id).classList.toggle('afford', Object.entries(GEAR).some(([g, { price }]) => !owns(g) && (freeShop || savings() >= price)));
+const KIND = { tool: 'Yours for good', treat: 'For the whole next shift', gadget: 'One use each' };
+/** Is this not on sale yet? */
+const locked = (id) => !freeShop && GEAR[id].from > Math.max(furthest(), game?.last?.goTo || 0);
+/** The use key at a stand: pay, or put a tool on and off. */
+function atStand(id, who) {
+  const p = game.last.players.find((q) => q.id === who), why = hurdle(id);
+  const tell = (text, c) => p && view.event({ t: 'p', x: p.x, y: 1.9, z: p.z, text, c });
+  if (owns(id)) {
+    toggleGear(id);
+    sfx('pick');
+    if (!gearInUse().includes(id)) tell('PUT AWAY!', '#B0A8A0');
+  } else if (locked(id) || why) {
+    sfx('nope');
+    return tell(locked(id) ? `NOT BEFORE LEVEL ${GEAR[id].from}!` : why === 'full' ? 'NO MORE FIT IN THE BAG!' : `$${GEAR[id].price - savings()} SHORT!`, '#FF9B3D');
+  } else if (buy(id)) sfx('buy');
+  game.setGear(gearInUse(), kitInBag());
+}
+/** The tag on a stand: text and style. */
+function priceTag(id) {
+  const { price, max } = GEAR[id], n = kitInBag()[id] || 0;
+  if (owns(id)) return gearInUse().includes(id) ? ['In use', 'tag got'] : ['Off', 'tag off'];
+  if (locked(id)) return [`Lv. ${GEAR[id].from}`, 'tag off'];
+  if (n >= max) return [max > 1 ? `x${n}` : 'Got it', 'tag got'];
+  return [`${freeShop ? 'Free' : `$${price}`}${n ? `  x${n}` : ''}`, `tag${freeShop || savings() >= price ? '' : ' poor'}`];
+}
+/** What a chef is looking at, in words. */
+function offerHtml(p, seat, two) {
+  const t = shopTarget(p, mapFor(game.last)), use = k(keysOf(seat)[0]), who = two ? `<em class="p${p.slot}">P${p.slot + 1}</em>` : '';
+  if (t?.kind === 'exit') return `${who}<div><h3>${p.ready ? 'Ready!' : 'The way out'}</h3><p>${p.ready ? 'Waiting for the other chef.' : game.last.goTo ? `On to level ${game.last.goTo}: ${levelConfig(game.last.goTo).name}.` : 'Back to the level board.'}</p></div><b>${use} ${p.ready ? 'Not yet' : 'Leave'}</b>`;
+  if (t?.kind !== 'stand') return `${who}<div><h3>Night shop</h3><p>Walk up to something to see what it does. The way out is on the right.</p></div>`;
+  const { id } = t.o, g = GEAR[id], why = hurdle(id), n = kitInBag()[id] || 0;
+  const act = owns(id) ? `${use} ${gearInUse().includes(id) ? 'Put it away' : 'Use it'}` : locked(id) ? `From level ${g.from}` : why === 'full' ? 'In the bag' : why === 'poor' ? `$${g.price - savings()} short` : `${use} ${freeShop ? 'Take it' : `Buy, $${g.price}`}`;
+  return `${who}${view.pictures.img(`ware:${id}`)}<div><h3>${g.name}</h3><small>${KIND[g.kind]}${g.max > 1 ? `, ${n} of ${g.max} in the bag` : ''}</small><p>${g.text}</p></div><b class="${!owns(id) && (locked(id) || why) ? 'no' : ''}">${act}</b>`;
+}
+/** The purse, the bag and one offer for each chef at this screen. */
+function market(s) {
+  const mine = s.players.filter((p) => game.mine(p.id)), two = mine.length > 1, bag = Object.entries(kitInBag()), now = bag.map(([id, n]) => `${id}${n}`).join();
+  put('savings', money());
+  if (cache.bag !== now) {
+    cache.bag = now;
+    $('bag').innerHTML = bag.map(([id, n]) => `<span title="${GEAR[id].name}">${view.pictures.img(`ware:${id}`, GEAR[id].name)}${GEAR[id].max > 1 ? `<b>${n}</b>` : ''}</span>`).join('');
+    $('bag').hidden = !bag.length;
   }
+  const html = mine.map((p, i) => offerHtml(p, i, two));
+  if (cache.offers === html.join()) return;
+  cache.offers = html.join();
+  $('offers').innerHTML = html.map((h) => `<div class="panel">${h}</div>`).join('');
 }
-function openShop() {
-  $('savings').textContent = money();
-  $('shopNote').textContent = freeShop ? 'Test mode: everything is free, nothing is kept.' : 'You keep what you buy. It counts from the next shift on.';
-  $('wares').replaceChildren(...Object.entries(GEAR).map(([id, { name, price, text }]) => {
-    const el = document.createElement('div'), b = document.createElement('button'), mine = owns(id), used = gearInUse().includes(id), short = !freeShop && savings() < price;
-    el.className = mine ? 'mine' : '';
-    el.innerHTML = `<img alt="" src="${view.pictures.get(id)}"><h3>${name}</h3><p>${text}</p>`;
-    b.className = `btn center ${mine ? (used ? 'teal' : 'plain') : 'go'}`;
-    b.textContent = mine ? (used ? 'In use' : 'Put away') : freeShop ? 'Take it' : `$${price}`;
-    b.disabled = !mine && short;
-    if (short && !mine) b.title = `$${price - savings()} to go`;
-    b.setAttribute('aria-label', mine ? `${name}: ${used ? 'in use, press to put it away' : 'put away, press to use it'}` : `Buy ${name} for $${price}`);
-    b.onclick = () => {
-      if (mine) { toggleGear(id); sfx('pick'); } else if (buy(id)) sfx('buy');
-      game?.setGear(gearInUse());
-      openShop();
-      $('wares').children[Object.keys(GEAR).indexOf(id)].querySelector('button').focus({ focusVisible: false });
-    };
-    el.append(b);
-    return el;
-  }));
-  shopButtons();
-  if ($('shop').hidden) { $('shop').hidden = false; $('shopBack').focus({ focusVisible: false }); }
+/** Into the shop from the level board, and back to it. */
+function visitShop() {
+  const then = onPick, seats = pickSeats;
+  initAudio();
+  view.clear();
+  game = new LocalGame({ seats, level: furthest(), learned: learned(), gear: gearInUse(), kit: kitInBag(), onEvent, shop: true });
+  game.back = () => { toMenu(); pickLevel(then, seats); };
+  enterGame(seats === 2);
 }
-const closeShop = () => { $('shop').hidden = true; };
 const lessonsFor = () => ($('replay').checked ? [] : learned());
 
 /** The opening card: what is new tonight and how much each star costs. The shift waits until it is closed. */
@@ -235,9 +269,11 @@ function openPause() {
   const s = game.last, online = game instanceof OnlineGame;
   if (!s) return;
   $('pauseTitle').textContent = online ? `Room ${game.code}` : 'Paused';
-  $('pauseNote').textContent = online ? 'The shift goes on while this is open!' : `Level ${s.level}: ${levelConfig(s.level).name}`;
+  const shop = s.state === 'shop';
+  $('pauseNote').textContent = shop ? 'In the night shop' : online ? 'The shift goes on while this is open!' : `Level ${s.level}: ${levelConfig(s.level).name}`;
+  $('pauseDares').hidden = shop;
   $('pauseDares').innerHTML = daresHtml(s.level, (d, i) => dareState(d, s.dares[i], false), (d) => (dared(s.level, d.key) ? 'Paid' : `$${DARE_PAY}`));
-  $('again').hidden = online;
+  $('again').hidden = online || shop;
   $('leave').textContent = online ? 'Leave room' : 'Levels';
   $('pause').hidden = false;
   clearInput();
@@ -255,7 +291,8 @@ function toMenu(msg = '') {
   tickets.clear();
   clearInput();
   $('menu').hidden = $('main').hidden = false;
-  for (const id of ['pick', 'card', 'lobby', 'hud', 'over', 'shop', 'pause', 'touch']) $(id).hidden = true;
+  for (const id of ['pick', 'card', 'lobby', 'hud', 'over', 'market', 'fall', 'pause', 'touch']) $(id).hidden = true;
+  document.body.classList.remove('shopping');
   busy(false);
   say(msg);
 }
@@ -266,7 +303,7 @@ function startLocal(seats, level) {
   initAudio();
   say('');
   view.clear();
-  game = new LocalGame({ seats, level, learned: lessonsFor(), gear: gearInUse(), onEvent });
+  game = new LocalGame({ seats, level, learned: lessonsFor(), gear: gearInUse(), kit: kitInBag(), onEvent });
   enterGame(seats === 2);
 }
 
@@ -300,21 +337,21 @@ function goOnline(hello) {
 }
 
 $('solo').onclick = () => pickLevel((n) => startLocal(1, n));
-$('local').onclick = () => pickLevel((n) => startLocal(2, n));
+$('local').onclick = () => pickLevel((n) => startLocal(2, n), 2);
 $('local').hidden = touch;
-$('create').onclick = () => pickLevel((n) => goOnline({ t: 'create', level: n, learned: lessonsFor(), gear: gearInUse() }));
+$('create').onclick = () => pickLevel((n) => goOnline({ t: 'create', level: n, learned: lessonsFor(), gear: gearInUse(), kit: kitInBag() }));
 $('joinForm').onsubmit = (e) => {
   e.preventDefault();
   const code = $('code').value.trim().toUpperCase();
   if (code.length !== 4) return say('Enter the 4-character room code.');
-  goOnline({ t: 'join', code, gear: gearInUse() });
+  goOnline({ t: 'join', code, gear: gearInUse(), kit: kitInBag() });
 };
 $('start').onclick = () => game.start();
 $('back').onclick = $('pickBack').onclick = () => toMenu();
 $('stop').onclick = openPause;
 $('resume').onclick = closePause;
 $('again').onclick = () => { const { seats, last } = game; $('pause').hidden = true; startLocal(seats, last.level); };
-$('leave').onclick = () => (game instanceof OnlineGame ? toMenu() : toLevels());
+$('leave').onclick = () => (game instanceof OnlineGame ? toMenu() : (game.back || toLevels)());
 document.addEventListener('visibilitychange', () => { if (document.hidden && game instanceof LocalGame) openPause(); });
 $('copy').onclick = async () => {
   const link = `${location.origin}${location.pathname}?room=${game.code}`;
@@ -333,18 +370,18 @@ $('full').onclick = () => {
 };
 $('open').onclick = begin;
 $('skip').onclick = () => { game?.skip(); $('skip').blur(); };
-const next = (retry) => { if (performance.now() - overAt > 600) game?.next(retry); };
+const next = (retry, shop = false) => { if (performance.now() - overAt > 600) game?.next(retry, shop); };
 const toLevels = () => {
   const seats = game?.seats;
   toMenu();
-  if (seats) pickLevel((n) => startLocal(seats, n));
+  if (seats) pickLevel((n) => startLocal(seats, n), seats);
 };
-let mainAction = () => next(false);
+let mainAction = () => next(false), otherAction = mainAction;
 $('next').onclick = () => mainAction();
+$('overShop').onclick = () => otherAction();
 $('retry').onclick = () => next(true);
 $('levels').onclick = toLevels;
-$('pickShop').onclick = $('overShop').onclick = () => { initAudio(); openShop(); };
-$('shopBack').onclick = closeShop;
+$('pickShop').onclick = visitShop;
 
 /** Step to the closest button in a direction, on whatever screen is open. */
 function moveFocus(dx, dy) {
@@ -362,13 +399,14 @@ function moveFocus(dx, dy) {
   best?.focus();
   best?.scrollIntoView({ block: 'nearest' });
 }
-addEventListener('pointerdown', () => document.body.classList.remove('nav'));
-const goBack = () => ({ shop: closeShop, pause: closePause, pick: () => toMenu() })[onTop()]?.();
+addEventListener('pointerdown', () => { document.body.classList.remove('nav'); view?.land(); });
+const goBack = () => ({ pause: closePause, pick: () => toMenu() })[onTop()]?.();
 const STEP = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 
 initInput(playing, (e) => {
   if (e.code === 'KeyM') $('music').onclick();
   if (e.code === 'KeyH') keysOn = !keysOn;
+  if (view?.falling) { if (!['KeyM', 'KeyH'].includes(e.code)) { e.preventDefault(); view.land(); } return; } // any key: let it stand at once
   if (playing()) { if (e.code === 'Escape' || e.code === 'KeyP') openPause(); return; }
   const enter = e.code === 'Enter' || e.code === 'NumpadEnter', button = e.target.tagName === 'BUTTON', top = onTop();
   if (e.code === 'Escape') goBack();
@@ -380,6 +418,7 @@ initInput(playing, (e) => {
 /** Gamepad buttons outside of a shift, see input.js. */
 function onPad(what) {
   if (what === 'help') keysOn = !keysOn;
+  else if (view?.falling) { if (['ok', 'back', 'start'].includes(what)) view.land(); }
   else if (what === 'start' && playing()) openPause();
   else if (what === 'back') goBack();
   else if (STEP[what]) moveFocus(...STEP[what]);
@@ -444,7 +483,6 @@ function results(s) {
   const news = s.won && !last && !isOpen(s.level + 1), best = record(s.level, s.stars, s.cash);
   const paid = daresOf(cfg).map((d, i) => (!busted && dareState(d, s.dares[i], true, s.won) === 1 ? meetDare(s.level, d.key) : 0));
   if (!busted) earn(s.cash);
-  shopButtons();
   overAt = performance.now();
   hint = null;
   const paper = morningPaper(s);
@@ -463,8 +501,13 @@ function results(s) {
   $('overStats').replaceChildren(stat('Meals served', s.served), stat('Guests knocked out', s.bonks), stat('Best streak', s.tally.best), stat(best ? 'Total, new best!' : 'Total', `$${s.cash}`));
   $('overNote').textContent = busted ? bust[1] : !s.won ? `You needed $${cfg.stars[0]}. Serve faster for a bigger tip, and never let an order run out.` : news ? `Level ${s.level + 1} is open: ${levelConfig(s.level + 1).name}.` : goal ? `$${goal - s.cash} more earns the next star.` : 'A perfect shift. Nobody suspects a thing.';
   $('overDares').innerHTML = daresHtml(s.level, (d, i) => (busted ? -1 : dareState(d, s.dares[i], true, s.won)), (d, i) => (paid[i] ? `+$${paid[i]}` : dared(s.level, d.key) ? 'Paid' : ''));
-  mainAction = !s.won ? () => next(true) : last && !online ? toLevels : () => next(false);
-  $('next').textContent = !s.won ? 'Try again' : last ? (online ? 'Play again' : 'Back to the levels') : 'Next level';
+  // After a good shift the way leads through the night shop, but nobody has to go in.
+  mainAction = !s.won ? () => next(true) : !last ? () => next(false, true) : online ? () => next(false) : toLevels;
+  otherAction = s.won ? () => next(false) : () => next(true, true);
+  $('next').textContent = !s.won ? 'Try again' : last ? (online ? 'Play again' : 'Back to the levels') : 'To the night shop';
+  $('overShop').hidden = s.won && last;
+  $('overShop').firstElementChild.textContent = s.won ? 'Skip the shop' : 'Night shop';
+  $('overShop').lastElementChild.textContent = s.won ? `Level ${s.level + 1}` : money();
   $('retry').hidden = !s.won;
   $('levels').hidden = online || (s.won && last);
   clearInput();
@@ -491,8 +534,30 @@ function hud(s) {
   if (ready || prep) openedAt = null;
   else openedAt ??= s.time;
   const since = openedAt === null ? 0 : openedAt - s.time;
-  if (ready === $('card').hidden) { if (ready) openCard(s); else $('card').hidden = true; }
-  $('hud').hidden = ready;
+  // Online the picture is a moment behind the news, so cards and prices wait until the view has arrived there too.
+  const falling = !!view.falling, shop = s.state === 'shop', card = ready && !falling && view.stage === `level ${s.level}`;
+  if (card === $('card').hidden) { if (card) openCard(s); else $('card').hidden = true; }
+  if (falling === $('fall').hidden) {
+    $('fall').hidden = !falling;
+    $('touch').hidden = !touch || falling;
+    put('fallSmall', shop ? 'After work' : `Level ${s.level}`);
+    put('fallName', shop ? 'The Night Shop' : cfg.name);
+  }
+  $('hud').hidden = ready || falling || s.state === 'left';
+  $('market').hidden = !shop || falling || view.stage !== 'shop';
+  document.body.classList.toggle('shopping', shop);
+  if (shop || s.state === 'left') {
+    $('over').hidden = true;
+    hint = null;
+    lastCash = 0;
+    audioMood(0, false);
+    if (shop) market(s);
+    return;
+  }
+  if (cache.extras !== s.extras.join()) {
+    cache.extras = s.extras.join();
+    $('extras').innerHTML = s.extras.map((id) => view.pictures.img(`ware:${id}`, `${GEAR[id].name}: ${GEAR[id].text}`)).join('');
+  }
   put('night', prep ? 'Opens in' : `Level ${s.level}`);
   put('clock', `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`);
   $('clock').classList.toggle('late', !prep && sec <= 20);
@@ -544,7 +609,6 @@ function hud(s) {
 
   const over = s.state === 'win' || s.state === 'busted';
   if (over && $('over').hidden) results(s);
-  if (!over && !$('over').hidden) closeShop(); // the other chef went on
   if (over) $('pause').hidden = true;
   $('over').hidden = !over;
 }
@@ -574,6 +638,8 @@ async function boot() {
     const q = Number(params.get('q') ?? NaN);
     view = new View($('view'), $('labels'), [0, 1, 2].includes(q) ? q : touch ? 1 : 2);
     view.lockQuality = [0, 1, 2].includes(q);
+    view.sound = sfx;
+    view.tag = priceTag;
     await view.load((f) => say(`Loading ${Math.round(f * 100)}%`), demoLevel());
   } catch (err) {
     console.error(err);

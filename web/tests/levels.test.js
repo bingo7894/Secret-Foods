@@ -18,6 +18,7 @@ test('level table: sane numbers, and nothing is used before it exists', () => {
     assert.ok(WORLDS[l.world], l.name);
     assert.ok(l.stars[0] < l.stars[1] && l.stars[1] < l.stars[2], l.name);
     assert.ok(l.max > 1 && l.time > 60 && l.prep >= 20 && l.spawn > 4 && l.news.length, l.name);
+    assert.ok(l.crowd[0] >= 1 && l.crowd[1] > l.crowd[0] && l.crowd[1] <= l.max && l.max <= l.tables * 2 && [1, 2, 3].includes(l.brains), `${l.name}: guests`);
     for (const h of l.has) assert.ok(known.has(h), `${l.name}: ${h}`);
     const kinds = new Set(mapOf(i + 1).stations.map((s) => s.kind)), meats = l.menu.map((id) => RECIPES[id].meat);
     for (const id of l.menu) for (const part of partsOf(RECIPES[id].parts)) if (crate[part]) assert.ok(kinds.has(crate[part]), `${l.name}: no ${crate[part]} for ${id}`);
@@ -133,7 +134,7 @@ test('soak: random two-player input on every level keeps a valid state', () => {
       }
       sim.step();
       if (!sim.active) { sim.startLevel(n); sim.begin(); }
-      for (const o of [...sim.players.values(), ...sim.items, ...sim.bodies.filter((b) => !b.by)]) assert.ok(o.x > -7 && o.x < 6.8 && o.z > -4.8 && o.z < 4.7, `level ${n}: out of the map at ${o.x},${o.z}`);
+      for (const o of [...sim.players.values(), ...sim.items, ...sim.bodies.filter((b) => !b.by)]) assert.ok(o.x > -7.8 && o.x < 6.8 && o.z > -4.8 && o.z < 5.6, `level ${n}: out of the map at ${o.x},${o.z}`);
       assert.ok(Number.isFinite(sim.suspicion) && Number.isFinite(sim.time));
     }
     assert.ok(JSON.stringify(sim.snapshot()).length < 9000);

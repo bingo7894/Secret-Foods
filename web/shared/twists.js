@@ -15,6 +15,8 @@ import { BOAR, DEER, OCTO, RECIPES, K, isEvidence } from './food.js';
 import { inside } from './world.js';
 import { S, dist, lerpAngle } from './util.js';
 import { raccoonDraws, updateRaccoon } from './raccoon.js';
+import { CANDLE_SIGHT, JAR_TIP } from './gear.js';
+import { curious } from './minds.js';
 
 const [GOLD, RED, GREEN, SKY, PINK, ORANGE] = ['#FFD23F', '#FF3B30', '#5CE66E', '#7AE0FF', '#FF74B8', '#FF9B3D'];
 
@@ -57,7 +59,7 @@ export function groundOf(map, tw, q) {
 /** How far a guest sees right now, as a share of what their species can. */
 export function sightOf(sim, c) {
   const id = running(sim.twist);
-  return id === 'disco' ? 0 : (id === 'blackout' ? DARK_SIGHT : 1) * (c.vip ? CRITIC_SIGHT : 1);
+  return id === 'disco' ? 0 : (id === 'blackout' ? DARK_SIGHT : 1) * (c.vip ? CRITIC_SIGHT : 1) * (sim.extras.includes('candles') ? CANDLE_SIGHT : 1);
 }
 export const guestPace = (sim) => ({ zero: 0.7, tide: 0.85, happy: 1.15 })[running(sim.twist)] || 1;
 export const arrivalPace = (sim) => (running(sim.twist) === 'happy' ? HAPPY_PACE : 1);
@@ -102,7 +104,7 @@ function go(sim) {
   tw.soon = 0;
   sim.sfx(T.sound);
   sim.popup(c || middle(sim), 2.1, T.go, tw.id === 'cupid' ? PINK : GOLD);
-  if (tw.id === 'happy') sim.soda = 3;
+  if (tw.id === 'happy') sim.soda = sim.gear.includes('tank') ? 5 : 3;
   if (tw.id === 'cupid') { c.love = T.last; sim.say(c, 'In love!', PINK); }
   if (tw.id === 'howler') { transform(sim, c); sim.twist = null; }
 }
@@ -164,7 +166,7 @@ function attention(sim, c) {
   const chefs = [...sim.players.values()];
   if (c.love > 0) return chefs.reduce((a, p) => (!a || dist(p, c) < dist(a, c) ? p : a), null);
   if (c.chat > 0) return sim.players.get(c.chatBy) || null;
-  return sim.loud(c) || raccoonDraws(sim, c);
+  return curious(sim, c) || sim.loud(c) || raccoonDraws(sim, c);
 }
 /** Turn towards whatever draws attention, and back to the table afterwards. The vision cone turns with the head. */
 export function attend(sim, c, dt) {
@@ -212,7 +214,7 @@ export function payFor(sim, c, base) {
     sim.sfx('pass');
     sim.popup(c, 2.3, `FIVE STARS! +$${CRITIC_PAY}`, GOLD);
   }
-  return pay + streak(sim, c);
+  return pay + streak(sim, c) + (sim.gear.includes('tips') ? JAR_TIP : 0);
 }
 function streak(sim, c) {
   sim.streak++;
@@ -226,7 +228,7 @@ function streak(sim, c) {
   }
   return more;
 }
-/** Somebody went home hungry, got the wrong dish or ran away screaming. */
+/** Somebody went home hungry or ran away screaming. */
 export function breakStreak(sim, c) {
   if (sim.streak >= 3) sim.popup(c, 2.15, 'STREAK LOST!', RED);
   sim.streak = 0;
@@ -238,7 +240,7 @@ export function breakStreak(sim, c) {
 
 // ------------------------------------------------------------------ the food critic
 function critic(sim) {
-  const { cfg } = sim, seat = sim.inside().length < cfg.max && sim.freeSeat();
+  const { cfg } = sim, seat = sim.inside().length < sim.room && sim.freeSeat();
   if (!seat) return false;
   const c = sim.spawnCustomer([DEER, OCTO, BOAR].find((sp) => cfg.mix.includes(sp)), seat[0], { seat: seat[1], dish: 'rainbow' });
   c.vip = true;

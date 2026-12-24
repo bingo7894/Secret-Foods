@@ -10,7 +10,7 @@ import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { WebSocketServer } from 'ws';
 import { Sim, DT, MAX_PLAYERS } from './shared/sim.js';
 import { clampLevel } from './shared/levels.js';
-import { validGear } from './shared/gear.js';
+import { validGear, validKit } from './shared/gear.js';
 
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), 'dist');
 const TYPES = {
@@ -75,19 +75,19 @@ class Room {
   constructor(level, learned) {
     this.code = newCode();
     this.sim = new Sim({ level, learned });
-    this.clients = new Map(); // ws -> { id, queue, ack }
+    this.clients = new Map(); // ws -> { id, bag, queue, ack }
     this.started = false;
     this.nextPid = 1;
     this.emptySince = 0;
     this.last = performance.now();
     this.acc = 0;
   }
-  join(ws, gear) {
+  join(ws, gear, kit) {
     const id = `p${this.nextPid++}`;
     const p = this.sim.addPlayer(id);
     if (!p) return false;
-    this.clients.set(ws, { id, slot: p.slot, gear: validGear(gear), queue: [], ack: 0 });
-    this.shareGear();
+    this.clients.set(ws, { id, slot: p.slot, bag: { who: id, gear: validGear(gear), kit: validKit(kit) }, queue: [], ack: 0 });
+    this.shareBags();
     this.emptySince = 0;
     send(ws, { t: 'joined', code: this.code, id, slot: p.slot });
     this.lobby();
@@ -98,12 +98,12 @@ class Room {
     if (!c) return;
     this.sim.removePlayer(c.id);
     this.clients.delete(ws);
-    this.shareGear();
+    this.shareBags();
     if (!this.clients.size) this.emptySince = performance.now();
     this.lobby();
   }
-  /** Both chefs use what either of them owns. */
-  shareGear() { this.sim.setGear([...this.clients.values()].flatMap((c) => c.gear)); }
+  /** Both chefs use what either of them owns. The sim takes from these bags whatever is used up, and tells the page of the owner. */
+  shareBags() { this.sim.setBags([...this.clients.values()].map((c) => c.bag)); }
   lobby() {
     const m = { t: 'lobby', slots: [...this.clients.values()].map((c) => c.slot), started: this.started, level: this.sim.level };
     for (const ws of this.clients.keys()) send(ws, m);
@@ -149,11 +149,11 @@ function onMessage(ws, raw) {
     const r = new Room(clampLevel(m.level), learned);
     rooms.set(r.code, r);
     ws.room = r;
-    r.join(ws, m.gear);
+    r.join(ws, m.gear, m.kit);
   } else if (m.t === 'join' && !room) {
     const r = rooms.get(String(m.code || '').toUpperCase());
     if (!r) return send(ws, { t: 'error', msg: 'Room not found. Check the code.' });
-    if (!r.join(ws, m.gear)) return send(ws, { t: 'error', msg: `Room is full (${MAX_PLAYERS} players).` });
+    if (!r.join(ws, m.gear, m.kit)) return send(ws, { t: 'error', msg: `Room is full (${MAX_PLAYERS} players).` });
     ws.room = r;
   } else if (m.t === 'start' && room && !room.started) {
     room.started = true;
@@ -161,7 +161,7 @@ function onMessage(ws, raw) {
   } else if (m.t === 'go' && room?.started) room.sim.begin();
   else if (m.t === 'skip' && room?.started) room.sim.skipLessons();
   else if (m.t === 'next' && room) {
-    room.sim.advance(m.retry === true);
+    room.sim.advance(m.retry === true, m.shop === true);
   } else if (m.t === 'in' && room && room.started && Array.isArray(m.c)) {
     const c = room.clients.get(ws);
     for (const cmd of m.c.slice(0, 30)) {
@@ -169,8 +169,9 @@ function onMessage(ws, raw) {
       c.queue.push([cmd[0], num(cmd[1]), num(cmd[2]), cmd[3] & 15]);
     }
   } else if (m.t === 'gear' && room) {
-    room.clients.get(ws).gear = validGear(m.gear);
-    room.shareGear();
+    const c = room.clients.get(ws);
+    c.bag = { who: c.id, gear: validGear(m.gear), kit: validKit(m.kit) };
+    room.shareBags();
   } else if (m.t === 'ping') send(ws, { t: 'pong', at: Number(m.at) || 0 });
 }
 
@@ -203,7 +204,7 @@ export async function startServer(port = 8080) {
   return new Promise((ok, fail) => {
     server.once('error', fail);
     server.listen(port, () => ok({
-      port: server.address().port,
+      port: server.address().port, rooms,
       close: () => { for (const ws of wss.clients) ws.terminate(); wss.close(); server.close(); },
     }));
   });

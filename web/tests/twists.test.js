@@ -92,12 +92,12 @@ test('raccoon: takes the closest thing, evidence or dinner, and drops it when sh
 
   // Nothing to steal: it begs, and the guests look at it.
   sim.items = [];
-  const c = seat(sim, BOAR, 1, { dish: 'garden' }), home = c.r;
+  const c = seat(sim, BOAR, 2, { dish: 'garden' }), home = c.r;
   c.left = 999;
   visit();
   for (let i = 0; i < 20 / DT && R.o.st !== 'beg' || R.o.way.length; i++) sim.step();
   run(sim, 1);
-  assert.ok(Math.abs(c.r - home) > 0.4 && (R.o.x - c.x) * c.fx + (R.o.z - c.z) * c.fz > 0);
+  assert.ok(Math.abs(c.r - home) > 0.3 && (R.o.x - c.x) * c.fx + (R.o.z - c.z) * c.fz > 0);
   run(sim, 12);
   assert.deepEqual([R.o, c.r], [null, home]);
   assert.ok(map.den);
@@ -124,19 +124,19 @@ test('disco: nobody looks, nobody loses patience, and four happy guests in a row
   assert.ok(p);
 });
 
-test('streak: a wrong dish, a hungry guest or a witness ends it', () => {
-  for (const spoil of [
-    (sim, p, c) => serve(sim, p, c, 'crunch'),
-    (sim, p, c) => { c.left = 0.01; run(sim, 0.1); },
-    (sim, p, c) => sim.panic(c, 'TEST'),
+test('streak: a hungry guest or a witness ends it, a refused plate does not', () => {
+  for (const [spoil, fine] of [
+    [(sim, p, c) => serve(sim, p, c, 'crunch'), true],
+    [(sim, p, c) => { c.left = 0.01; run(sim, 0.1); }],
+    [(sim, p, c) => sim.panic(c, 'TEST')],
   ]) {
     const { sim, p } = setup({ level: 3 });
     for (let i = 0; i < 3; i++) { serve(sim, p, seat(sim, BOAR, 0, { dish: 'garden' })); sim.customers = []; }
     assert.equal(sim.snapshot().streak, 3);
     popups(sim);
     spoil(sim, p, seat(sim, BOAR, 0, { dish: 'garden' }));
-    assert.deepEqual([sim.streak, sim.tally.best], [0, 3]);
-    assert.ok(popups(sim).includes('STREAK LOST!'));
+    assert.deepEqual([sim.streak, sim.tally.best], [fine ? 3 : 0, 3]);
+    assert.equal(popups(sim).includes('STREAK LOST!'), !fine);
   }
 });
 

@@ -21,6 +21,8 @@ const STORIES = [
     [(t) => t.bumped > 0, 'Haunted trolley scares diners', 'A cloth fell, somebody shrieked. The chef blames the wind. The windows were closed.', 'cart'],
   ],
   [
+    [(t) => t.lawyer > 0, 'Space lawyer talks for three hours', 'In the end the police apologised to the chef and paid for lunch. Nobody can say how it happened.', 'ware:lawyer'],
+    [(t) => t.dressed > 0, 'Guest with moustache sleeps through dinner', 'Everybody agrees it was a lovely party. Nobody remembers who invited the gentleman with the big nose.', 'ware:disguise'],
     [(t) => t.loot > 0, 'Raccoon spotted in fancy hat', 'It refused to say where it got it. Neighbours call it the best dressed animal in the street.', 'raccoon'],
     [(t) => t.washed > 0, 'Sea returns lost hats, wants no questions', 'Three caps and an antler came ashore this morning. The tide left the diner spotless.', 'tide'],
     [(t) => t.loved > 0, 'Guest proposes to chef over dinner', 'The chef said: "Next, please." The heart is broken, but the bill was paid twice.', 'cupid'],
@@ -36,12 +38,13 @@ const STORIES = [
   [
     [(t, s) => !s.served, 'New diner forgets to serve food', 'Guests report nice chairs and nothing else. One of them ate the menu.', 'job'],
     [(t) => t.slow > 1, 'Guests grow old waiting for dinner', 'Several left hungry. One claims to have seen the seasons change through the window.', 'job'],
-    [(t) => t.wrong > 1, 'Chef serves whatever the chef likes', 'Half the price and twice the surprise. Critics call it modern.', 'rainbow'],
+    [(t) => t.wrong > 2, 'Chef offers everything except the order', '"No, the other one," said the guests, again and again. The chef now writes things down.', 'rainbow'],
     [(t, s) => !s.won, 'Diner opens, wallets stay closed', 'The food is fine, there was just not much of it. Better luck tonight.', 'job'],
   ],
   [
     [(t) => t.best >= 8, 'Record: nobody complained all evening', 'Guest after guest went home smiling. Reporters are still looking for the catch.', 'streak'],
     [(t) => t.happy >= 4, 'Happy hour lasts eighteen seconds', 'Guests ate faster than they could read the menu. The soda machine needs a holiday.', 'happy'],
+    [(t) => t.cakes > 1, 'Free cake makes town forget everything', '"There was something I wanted to report," says a guest with cream on the nose, "but it was very good cake."', 'ware:cake'],
     [(t) => t.chats >= 4, 'Chef praised for charming small talk', '"We talked about hats. I never saw what happened behind me," says a delighted guest.', 'boar'],
     [(t) => !t.gone.some(Boolean), 'Local diner suspiciously normal', 'Nothing but salads all evening. Two reporters who hid in the bushes went home disappointed.', 'rainbow'],
     [(t) => t.gone[0] > 1, 'Boars keep missing the last bus', 'The driver waited, the seats stayed empty. The diner next door had a wonderful night.', 'boar'],

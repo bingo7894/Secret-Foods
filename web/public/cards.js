@@ -12,6 +12,8 @@ export const NEWS = {
   soda: ['Chili soda', 'Three cans per shift. Serve one to a guest and they run to the restroom right away.'],
   rainbow: ['Rainbow Salad', 'Lettuce, tomato and carrot on one plate. Worth more than any other salad.'],
   alley: ['The alley is open', 'Guests now take breaks outside too, and the dumpster is a second place to hide a body.'],
+  nosy: ['They get curious', 'Guests now get up to check what they saw for a moment, and they hate a raised knife. Work out of sight.'],
+  warn: ['Word gets around', 'Guests go and look for a missing neighbour, and a witness shows everybody else where to look.'],
   throw: ['Good throw!', 'Hit a fleeing witness with anything you carry. They stop for two seconds, long enough for the knife.'],
   radio: ['Radio', 'No boar can resist it. Turn it on and every boar at a table heads outside.'],
   police: ['Space Police', 'Suspicion or an escaped witness brings an officer. Clean up in time, or strike from behind to make them dizzy, once.'],
@@ -23,8 +25,8 @@ export const NEWS = {
   shover: ['Shovers', 'They knock over any chef who stands in their way. Step aside or walk up from behind.'],
   belt: ['Conveyor belt', 'Everything on it rides to the east: bodies, food and chefs. Let it do the dragging.'],
   special: ['Officer Special', 'The first officer can be cooked, and everybody takes that dish. Burn the radio within 12 seconds! Later officers wear helmets.'],
-  finale: ['Everything at once', 'Five guests, couples, police and every tool you know. Good luck, chef.'],
-  streak: ['Happy streak', 'From the third happy guest in a row every meal pays extra. A slow order, a wrong dish or a scream ends it.'],
+  finale: ['Everything at once', 'Six guests, couples, police and every tool you know. Good luck, chef.'],
+  streak: ['Happy streak', 'From the third happy guest in a row every meal pays extra. A slow order or a scream ends it. Nobody takes a dish they did not order.'],
   blackout: ['Surprise: blackout', 'The lights go out twice. Guests see almost nothing then, so you can even knock out somebody at a table.'],
   happy: ['Surprise: happy hour', 'Every dish pays half as much again, guests pour in, and the soda machine is filled up. Have plates ready!'],
   raccoon: ['Surprise: the raccoon', 'It steals from the floor. Leave it a hat and your evidence is gone. Leave it dinner and dinner is gone too.'],
@@ -50,6 +52,8 @@ function scenes(view) {
   const critic = () => { const p = guest(OCTO, 'happy'); party.dressCritic({ pup: p }, OCTO); return p; };
   const howler = () => { const p = guest(BOAR, 'howl', { mad: true }); party.dressWolf({ pup: p }, BOAR); return p; };
   return {
+    nosy: () => [[guest(DEER, 'look'), 0.35, 0, 0, 0.3, 1], [view.gooGeo, -0.75, 0, 0.6, 0.6, 0.7, 0, '#b54cff']],
+    warn: () => [[guest(BOAR, 'panic', { go: 1 }), -0.5, 0, 0, 0.7, 0.95], [guest(OCTO, 'shock'), 0.6, 0, 0.1, -0.4, 0.95]],
     streak: () => [[salad, -0.95, 0, 0, 0.3, 1], [salad, 0, 0.32, 0, 0.3, 1.25], [salad, 1.1, 0.72, 0, 0.3, 1.5], [view.heartGeo, -0.95, 0.85, 0, 0, 0.9, 0, '#ff9d00'], [view.heartGeo, 0, 1.35, 0, 0, 1.2, 0, '#ff7a1c'], [view.heartGeo, 1.1, 1.95, 0, 0, 1.5, 0, '#ff4a3d']],
     blackout: () => [[guest(DEER, 'shock'), 0.45, 0, 0.3, 0.2, 0.95], [chef({ charge: 1 }), -0.5, 0, -0.35, 0.8, 1]],
     happy: () => [[d.model('prop_soda_machine'), -0.5, 0, -0.3, 0.3, 1], [guest(BOAR, 'happy'), 0.6, 0, 0.1, -0.2, 0.9], [item(K.SODA), -0.1, 0, 0.75, 0.2, 1.9], [item(K.SODA), -0.5, 0, 0.8, -0.2, 1.9]],
@@ -80,8 +84,6 @@ function scenes(view) {
     belt: () => [[part(new THREE.BoxGeometry(2.4, 0.12, 0.95), '#4a4668', 0.6), 0, 0, 0, 0.25, 1], [part(new THREE.BoxGeometry(2.4, 0.16, 0.08).translate(0, 0, 0.5), '#31d3c6', 0.4), 0, 0, 0, 0.25, 1], [out(OCTO), 0.75, 0.42, -0.2, 0.25 + Math.PI / 2, 0.9, -Math.PI / 2]],
     special: () => [[posed(kinds.cop[1], poseCop, { call: 0 }), -0.35, 0, 0, 0.35, 1], [item(PLATE + RECIPES.special.parts), 0.68, 0, 0.5, 0, 1.8]],
     boar: () => [[guest(BOAR, 'happy'), 0, 0, 0, 0.35, 1]],
-    mop: () => [[d.model('turbo_mop'), 0, 0, 0, 0.45, 1]],
-    turbo: () => [[d.model('prop_meat_processor'), 0, 0, 0, 0.3, 1], [d.model('booster'), 0.44, 0.62, 0.3, 0.3, 1.3]],
     cart: () => [[d.model('serving_cart'), 0.12, 0, 0.1, 0.6, 1], [chef({ push: true }), -0.36, 0, -0.62, 0.6, 1]],
     finale: () => [[chef({ happy: true, T: 0.2 }), -0.45, 0, 0, 0.35, 1], [chef({ happy: true, T: 0.4 }, 1), 0.45, 0, 0, -0.35, 1]],
   };
@@ -98,6 +100,7 @@ export class Pictures {
   list(key) {
     const [what, id] = key.split(':'), { larder } = this.view;
     if (what === 'dish') return [[larder.item(PLATE + RECIPES[id].parts), 0, 0, 0, 0.35, 1]];
+    if (what === 'ware') return [[larder.ware(id), 0, 0, 0, 0.45, 1]];
     if (what === 'part') return [[larder.item(PART_ITEM[id]), 0, 0, 0, id >= P.BOAR ? 0.25 : 0.5, 1]];
     this.scenes ??= scenes(this.view);
     return (this.scenes[key] || this.scenes.job)();
@@ -106,7 +109,7 @@ export class Pictures {
   get(key) {
     if (this.done.has(key)) return this.done.get(key);
     const { view } = this, { renderer } = view, s = new THREE.Scene(), bounds = new THREE.Box3(), mat = uber({ rim: '#ffe2b0', rimPower: 0.6 });
-    const extra = [], food = key.includes(':'), size = food ? 128 : SIZE, night = key === 'blackout';
+    const extra = [], food = /^(dish|part):/.test(key), size = food ? 128 : SIZE, night = key === 'blackout';
     s.environment = view.env;
     s.environmentIntensity = night ? 0.12 : 0.5;
     s.add(night ? new THREE.HemisphereLight('#6d82e8', '#2b2350', 0.9) : new THREE.HemisphereLight('#f2f4ff', '#d9a98a', 1.7));

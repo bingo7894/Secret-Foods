@@ -66,6 +66,11 @@ const SFX = {
   grind() { const t = now(); for (let i = 0; i < 13; i++) { osc(88 + (i % 3) * 21, t + i * 0.16, 0.17, 0.2, { type: 'sawtooth' }); air(t + i * 0.16, 0.12, 0.2, { f: 700 + (i % 2) * 500 }); } },
   turbo() { const t = now(); osc(90, t, 1.05, 0.3, { type: 'sawtooth', to: 420, attack: 0.05 }); osc(180, t + 0.05, 1, 0.14, { type: 'square', to: 880, attack: 0.08 }); for (let i = 0; i < 12; i++) air(t + i * 0.085, 0.07, 0.24, { f: 900 + i * 180 }); air(t + 1.05, 0.35, 0.3, { f: 3200, to: 500 }); },
   buy() { notes([1047, 1319, 1568, 2093], 0.06, 0.4, 0.2, { type: 'triangle', wet: 0.5 }); const t = now(); air(t, 0.05, 0.5, { f: 5200, q: 0.6 }); osc(2637, t + 0.24, 0.8, 0.12, { wet: 0.7 }); },
+  squeak() { const t = now(); for (const d of [0, 0.13]) osc(1250, t + d, 0.1, 0.17, { type: 'triangle', to: 2300, attack: 0.012, wet: 0.2 }); },
+  // ---- the set falls into place: pieces, then the big sign
+  land() { const t = now(); osc(120 + Math.random() * 70, t, 0.13, 0.42, { to: 48 }); air(t, 0.07, 0.2, { f: 700 + Math.random() * 900, to: 260 }); },
+  slam() { const t = now(); osc(130, t, 0.4, 1, { to: 34 }); air(t, 0.22, 0.5, { f: 1300, to: 200, q: 0.5 }); [[660, 0.12], [990, 0.07], [1320, 0.05]].forEach(([f, v]) => osc(f, t + 0.02, 0.9, v, { wet: 0.8 })); },
+  fall() { const t = now(); osc(980, t, 1.1, 0.07, { type: 'triangle', to: 190, attack: 0.05, wet: 0.5 }); air(t, 1.1, 0.12, { f: 3000, to: 500, q: 1.4, attack: 0.1 }); },
   hide() { const t = now(); air(t, 0.22, 0.4, { f: 500, to: 180, attack: 0.03 }); osc(130, t + 0.14, 0.18, 0.6, { to: 62 }); air(t + 0.14, 0.05, 0.4, { f: 1800 }); },
   soda() { const t = now(); air(t, 0.7, 0.24, { f: 7000, to: 4200, type: 'highpass', attack: 0.03 }); for (let i = 0; i < 7; i++) osc(500 + Math.random() * 900, t + 0.1 + i * 0.07, 0.06, 0.09, { to: 1700 }); },
   radio() { air(now(), 0.25, 0.2, { f: 1800, to: 3600, q: 3 }); notes([392, 523, 440, 659, 523], 0.11, 0.2, 0.1, { type: 'square' }); },

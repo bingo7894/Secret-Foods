@@ -1,8 +1,10 @@
 // Everything a chef can hold, baked from models/things.glb. A plate is stacked from the parts that are on it, so what
 // you see is exactly what you made.
 import * as THREE from 'three';
-import { BOAR, COP, DEER, K, OCTO, P, PLATE, isPlate } from '../shared/sim.js';
+import { BOAR, COP, DEER, K, OCTO, P, PLATE, isGadget, isPlate } from '../shared/sim.js';
+import { gadgetOf } from '../shared/gadgets.js';
 import { bakeModel, merge } from './surfaces.js';
+import { ware } from './wares.js';
 
 const KIND = ['boar', 'deer', 'octo', 'cop'];
 const NAMES = {
@@ -34,9 +36,16 @@ export class Larder {
     return this.baked.get(name);
   }
 
+  /** Something from the night shop, one metre long. */
+  ware(id) {
+    const key = `ware:${id}`;
+    if (!this.baked.has(key)) this.baked.set(key, ware(id, this));
+    return this.baked.get(key);
+  }
+
   /** The geometry of an item kind. */
   item(k) {
-    if (!this.made.has(k)) this.made.set(k, isPlate(k) ? this.plate(k - PLATE) : k === K.SODA ? bakeModel(this.models.item_lure_soda) : this.thing(NAMES[k]));
+    if (!this.made.has(k)) this.made.set(k, isPlate(k) ? this.plate(k - PLATE) : k === K.SODA ? bakeModel(this.models.item_lure_soda) : isGadget(k) ? this.ware(gadgetOf(k)).clone().scale(0.36, 0.36, 0.36) : this.thing(NAMES[k]));
     return this.made.get(k);
   }
 

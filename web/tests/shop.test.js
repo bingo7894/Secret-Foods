@@ -54,6 +54,25 @@ test('savings: earlier players start with their best takings, damaged data does 
   assert.deepEqual(free.kept().gear, {});
 });
 
+test('the bag: it holds a few of each, says why something cannot be bought, and forgets what was used up', async () => {
+  const first = await page({ rules: 3, saved: GEAR.cake.price * 4 + GEAR.coffee.price });
+  assert.deepEqual([first.hurdle('mop'), first.hurdle('cake'), first.kitInBag()], ['poor', '', {}]);
+  assert.deepEqual([1, 2, 3, 4].map(() => first.buy('cake')), [true, true, true, false]);
+  assert.deepEqual([first.buy('coffee'), first.buy('coffee'), first.hurdle('coffee'), first.hurdle('cake')], [true, false, 'full', 'full']);
+  assert.deepEqual([first.kitInBag(), first.savings()], [{ cake: 3, coffee: 1 }, GEAR.cake.price]);
+  first.useUp('coffee');
+  first.useUp('cake');
+  first.useUp('smoke'); // was never there
+  const second = await page(first.kept());
+  assert.deepEqual([second.kitInBag(), second.hurdle('coffee'), second.owns('cake')], [{ cake: 2 }, 'poor', false]);
+  const odd = await page({ rules: 3, kit: { cake: 99, toy: -1, mop: 2, smoke: 'x', nope: 1 }, gear: { cake: true } });
+  assert.deepEqual([odd.kitInBag(), odd.owns('cake')], [{ cake: 3 }, false]);
+  const best = await page({ rules: 2, stars: { 1: 3 }, cash: { 1: 900 }, saved: 50 }); // old takings no longer compare, the rest stays
+  assert.deepEqual([best.starsOf(1), best.bestOf(1), best.savings()], [3, 0, 50]);
+  const free = await page({ rules: 3, saved: 0, kit: { cake: 1 } }, '?levels=all');
+  assert.deepEqual([free.kitInBag(), free.buy('smoke'), free.kitInBag(), free.kept()?.kit], [{}, true, { smoke: 1 }, { cake: 1 }]);
+});
+
 test('turbo mop: one wipe per puddle', () => {
   const { sim, p } = setup({ gear: ['mop'] });
   knockOut(sim, p);
@@ -182,8 +201,8 @@ test('cart: from its place to the processor without touching a table, on every m
     const proc = station(sim, 'processor'), stop = { ...p }, way = (stand(sim, p, proc, 1.5), { x: p.x, z: p.z });
     Object.assign(p, { x: stop.x, z: stop.z });
     const route = map.guests.path(p, map.tables[0] && { x: map.restroom.door.x, z: map.restroom.door.z }) || [];
-    const mid = level === 9 ? -1.75 : 0.1, door = { 1: 1.85, 4: 1.85, 6: -4.55, 9: 0 }[level];
-    for (const q of [...route, { x: map.restroom.door.x, z: mid }, { x: door, z: mid }, { x: door, z: level === 9 ? 0.6 : -2.2 }, way]) {
+    const mid = level === 9 ? -0.95 : 0.1, door = { 1: 1.85, 4: 1.85, 6: -5.55, 9: 0 }[level];
+    for (const q of [...route, { x: map.restroom.door.x, z: mid }, { x: door, z: mid }, { x: door, z: level === 9 ? 1.5 : -2.2 }, way]) {
       for (let i = 0; i < 400 && Math.hypot(q.x - p.x, q.z - p.z) > 0.12; i++) { sim.command('a', q.x - p.x, q.z - p.z); sim.step(); }
     }
     assert.equal(sim.tally.bumped, 0, `level ${level}: bumped`);

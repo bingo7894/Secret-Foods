@@ -14,6 +14,10 @@ node tests/bot.js 16 7   # balance: a bot plays level 7 sixteen times at three s
 
 ## A shift
 
+The set falls out of the sky piece by piece and puts itself together: floor, walls, kitchen, tables, then the chefs. About 4 s the
+first time, 2 s when the level was seen before; any key, tap or gamepad button lets it stand at once. With reduced motion it is
+simply there.
+
 1. **Card.** Shows what is new, the menu with the ingredients of every dish, and the star goals.
 2. **Prep, 25 to 30 s.** No guests yet: chop vegetables and build plates. Press Use at the sign beside the door to open.
    Seconds that are left over are added to the shift (not on levels that still have lessons to teach). The doors open by
@@ -27,6 +31,9 @@ node tests/bot.js 16 7   # balance: a bot plays level 7 sixteen times at three s
 | Space, **hold** then let go | Right Shift | raise the knife (0.55 s), strike |
 | Space, tap | Right Shift | mop up goo and spit, snooze a body that is about to wake |
 | Q | `/` | toss what you hold |
+
+**Only the dish on the ticket can be served.** With any other plate the guest shakes their head, loses 3 s of
+patience, and the plate stays in the chef's hands. The order of a guest who wants what the chef carries lights up. Only the Howler eats any finished plate.
 
 Letting go before the knife is up does nothing. Chefs walk slower with the knife raised. Esc or P pauses (online the shift goes
 on behind the panel).
@@ -53,7 +60,7 @@ Every level has a surprise of its own. A banner announces it three seconds ahead
 
 | Level | Surprise | What it does |
 | :--- | :--- | :--- |
-| all | Happy streak | from the third happy guest in a row +$5 per guest, up to +$25. A slow order, a wrong dish or a scream ends it |
+| all | Happy streak | from the third happy guest in a row +$5 per guest, up to +$25. A slow order or a scream ends it |
 | 2, 10 | Blackout, 10 s, twice | guests see 35% as far; somebody at a table can be knocked out |
 | 3 | Happy hour, 18 s, twice | dishes pay x1.5, guests come faster, the soda machine is full again |
 | 4 | Trash raccoon | carries off the closest thing on the floor, evidence or dinner. Begs at the tables when there is nothing. The knife key shoos it |
@@ -76,20 +83,52 @@ Rules are in `shared/twists.js` and `shared/raccoon.js`; which level has what is
 away, too few meals. Headlines, small ads and what they react to are a table in `public/paper.js`; the first group with a
 match wins, so the wildest thing that happened makes the front page.
 
-**The shop** opens from the level board and from the paper. The takings of every shift that was not raided go into the savings,
-also when it was too little for a star. Players from before the shop start with the sum of their best takings.
+**The night shop** is a place, not a menu. After a shift that was not raided "To the night shop" leads there: the chefs walk in,
+stand in front of something to read what it does and buy it with Use. The arrow on the right leads on to the next level. It can be
+skipped, and it also opens from the level board. The takings of every shift that was not raided go into the savings, also when it
+was too little for a star.
 
-| Gear | Price | What it does |
-| :--- | :--- | :--- |
-| Overclocked Processor | $500 | 1.1 s instead of 2.2 s. The roar makes seated guests within 6.5 m look at it for 1.6 s |
-| Turbo Mop | $900 | goo is gone after one wipe |
-| Room Service Cart | $1600 | parked in the restroom; a body under its cloth is invisible and does not slow the chef down |
+| Yours for good | Price | From level | What it does |
+| :--- | :--- | :--- | :--- |
+| Sharper Knife | $350 |  | Chop meat and vegetables twice as fast. |
+| Bigger Soda Tank | $450 | 3 | Five cans of chili soda per shift instead of three. |
+| Overclocked Processor | $500 |  | Meat in half the time. It roars, so guests nearby turn their heads to the kitchen. |
+| Running Shoes | $600 |  | Walk 12% faster. Spit on the floor no longer slows you down. |
+| Tip Jar | $650 |  | Every happy guest drops in $5 more. |
+| Smart Grill | $700 |  | Cooks in half the time and never burns the meat. |
+| Strong Gloves | $800 | 2 | Bodies feel lighter: drag them almost at walking speed. |
+| Turbo Mop | $900 |  | One wipe and the goo is gone. |
+| Goose Pillow | $950 | 2 | Whoever you hide sleeps 15 seconds longer. |
+| Police Scanner | $1000 | 5 | You hear them coming: the police need twice as long to arrive. |
+| Room Service Cart | $1600 | 2 | Parked in the restroom. Under the cloth nobody sees the body, and you walk at full speed. Do not bump into a table! |
 
-- Gear is kept for good, can be put away, and counts from the next shift on. Online, both chefs use what either of them owns.
+| For the next shift, one of each | Price | From level | What it does |
+| :--- | :--- | :--- | :--- |
+| Strong Coffee | $60 |  | Everybody in the kitchen walks 10% faster for one shift. |
+| Soft Music | $80 |  | Guests wait 25% longer for their food. |
+| Slow Clock | $80 |  | The shift lasts 25 seconds longer. |
+| Flyers | $90 | 2 | Spread the word: one more guest at a time. For quick chefs! |
+| Candlelight | $110 | 2 | So romantic, so dark: guests see 20% less far. |
+| Space Lawyer | $180 | 3 | The first time suspicion hits 100%, they talk it down to 50%. |
+
+| To carry and use once, three of each at most | Price | From level | What it does |
+| :--- | :--- | :--- | :--- |
+| Cake on the House | $30 |  | Serve it to a guest: all their patience is back, and they forget what they saw. |
+| Squeaky Toy | $35 | 2 | Toss it. Everybody nearby stares at it for 6 seconds. |
+| Police Donut | $45 | 5 | Toss it. An officer cannot resist and munches for 8 seconds. |
+| Smoke Bomb | $50 | 2 | Toss it. For 6 seconds nobody sees through the cloud. |
+| Sparkle Bomb | $55 | 2 | Toss it. Goo, spit and lost hats around it are gone at once. |
+| Party Disguise | $70 | 3 | Use it on a body: for 25 seconds it is just a guest who had too much fun. |
+
+- **Tools** can be put away and taken out again at their stand.
+- **Treats** work by themselves during the next shift.
+- **Gadgets** wait on the **supply shelf** at the left end of the kitchen. Take one with Use. Toys, donuts, smoke and sparkles are
+  tossed, cake is served to a guest, a disguise goes on a body on the floor.
+- Online, each player pays for their own things and both chefs use what either of them has. The way out opens when both are ready.
 - **The cart:** Use puts the body in tow under the cloth. The cart can be left standing and picked up again. The wake clock runs,
   and pushing it into a table for 0.16 s takes the cloth off; the cart is then back after 9 s, otherwise after 3 s.
-- Names, prices and texts are in `shared/gear.js`. The bot earns within about 8% of the same money with or without gear, so the
-  star goals are the same for everybody.
+- Names, prices and texts are in `shared/gear.js`, the shop itself is in `shared/market.js`, what gadgets do in
+  `shared/gadgets.js`. Star goals were set without anything from the shop.
 - With `?levels=all` everything in the shop is free and none of it is saved.
 
 ## Levels
@@ -100,16 +139,16 @@ when old results can no longer be compared: best cash and lessons then start ove
 
 | # | Name | Map | New | Stars |
 | :--- | :--- | :--- | :--- | :--- |
-| 1 | Opening Night | Roadside diner, closed off | prep, salads, the knife, burgers, cleaning up | 170 / 380 / 590 |
-| 2 | Quiet, Please | same | restroom stall, deer, carrots | 190 / 430 / 620 |
-| 3 | Fizz Rush | same, third table, second grill and board | chili soda, Rainbow Salad | 260 / 600 / 980 |
+| 1 | Opening Night | Roadside diner, closed off | prep, salads, the knife, burgers, cleaning up | 170 / 390 / 680 |
+| 2 | Quiet, Please | same | restroom stall, deer, carrots | 190 / 430 / 720 |
+| 3 | Fizz Rush | same, third table, second grill and board | chili soda, Rainbow Salad | 260 / 600 / 1080 |
 | 4 | Back Alley | the alley opens | alley and dumpster, throwing | 280 / 620 / 1020 |
-| 5 | Boar Disco | same | radio, police | 260 / 580 / 960 |
-| 6 | Low Tide | Seaside grill, split kitchen | laundry chute, Octo-folk | 230 / 500 / 780 |
+| 5 | Boar Disco | same | radio, police | 270 / 600 / 1100 |
+| 6 | Low Tide | Seaside grill, split kitchen | laundry chute, Octo-folk | 240 / 520 / 860 |
 | 7 | Date Night | same | couples, wet floor sign | 200 / 440 / 720 |
 | 8 | Rude Awakening | same | spitters and shovers, no police | 220 / 500 / 900 |
-| 9 | Belt Up | Moon base | one-way belt, officers can be cooked | 280 / 600 / 980 |
-| 10 | Full Moon | same | everything at once, five guests | 290 / 620 / 1000 |
+| 9 | Belt Up | Moon base | one-way belt, officers can be cooked | 280 / 600 / 1000 |
+| 10 | Full Moon | same | everything at once, five guests | 300 / 650 / 1150 |
 
 New things are taught in short lessons with the clock stopped (for 90 s at most) and suspicion held below 60, once per
 player ("Show lessons again" on the level board brings them back).
@@ -147,10 +186,11 @@ after real playtests.
 | `shared/sim.js` | The game rules. Run in the browser, on the server and in tests |
 | `shared/food.js` | Items, plates, recipes and what differs between species |
 | `shared/police.js` | Sirens, officers, radio calls |
-| `shared/gear.js` | What the shop sells |
+| `shared/minds.js` | What guests make of what they see |
+| `shared/gear.js`, `market.js`, `gadgets.js` | What the night shop sells, the shop itself, and the things that are used by hand |
 | `shared/twists.js`, `raccoon.js` | The surprises, streak, small talk and dares |
 | `shared/levels.js` | The ten levels: map, guests, menu, timing, star goals, lessons |
-| `shared/world.js` | The four maps as data, collision, line of sight, walking routes |
+| `shared/world.js` | The four maps and the shop as data, collision, line of sight, walking routes |
 | `server.js` | Serves `dist/` and runs the authoritative co-op rooms (WebSocket) |
 | `build.mjs`, `public/models.js` | Bundling, and packing all `.glb` files into one small download |
 | `public/main.js`, `game.js`, `input.js`, `audio.js` | Menus, lessons and HUD, online client with movement prediction, controls, synthesised sound |
@@ -158,7 +198,7 @@ after real playtests.
 | `public/paper.js` | The morning paper |
 | `public/view.js` | Characters, items, labels, camera and effects for one snapshot. No game rules |
 | `public/twists.js` | How the surprises look: darkness, disco floor, the sea, floating, raccoon and cupid |
-| `public/puppet.js`, `larder.js` | Character poses, written in code and blended; what food and plates look like |
+| `public/puppet.js`, `larder.js`, `wares.js` | Character poses, written in code and blended; what food, plates and the things from the shop look like |
 | `public/diner.js`, `surfaces.js`, `neon.js`, `fx.js` | The set, painted textures and materials, the logo lettering, particles and post effects |
 | `tests/` | `*.test.js` run side by side; `bot.js` plays whole shifts, `kit.js` holds helpers |
 
@@ -207,19 +247,34 @@ From the master brief, Section 8, and Sections 9.1 and 9.4 as approved by the ow
 
 Not built, because the brief still waits for an answer: the Soap Trap and the Rhino (9.2), the Regular Customer (9.3).
 
-How guests are directed (`direct`, `arrive`, `nextOrder` and `sendOnBreak` in `sim.js`):
+How guests are directed (`wish`, `direct`, `arrive`, `nextOrder` and `sendOnBreak` in `sim.js`):
 
-- Somebody new comes within 2 s when nobody is waiting for food; otherwise the level sets the pace.
+- Every level names how many guests should be **waiting for food** (`crowd`): one number for a chef who struggles, one for a chef
+  who keeps up. Every served guest moves the shift towards one or the other, by how much patience they had left.
+- The start is gentle, the last 40% is a rush, and it calms down while there is a mess to hide or the police are around.
+- Somebody new comes within 2 s when nobody is waiting for food.
 - Only one guest at a time leaves the table on their own. When meat is needed, it is one who can supply it, and they stay
   away for 10 to 14 s instead of 4.5 to 7 s. Soda and radio can still send a second one.
 - Only one or two meat orders are open at a time (`meats` in the level table).
 - For 7 to 14 s after a knock-out nobody else leaves the table.
 
+How clever guests are (`shared/minds.js`, `brains` in the level table). Everything they do is announced, so there is time to
+react. Each step includes the ones before it:
+
+| Brains | Levels | What guests do |
+| :--- | :--- | :--- |
+| 1 | 1 to 3 | keep looking at the spot where something odd was, watch the chef and complain when the food takes long |
+| 2 | 4 to 8 | get up to check what they saw ("What was that?"), go back to the table when a knife is raised beside them (+4%), miss a neighbour who has not come back after 22 s (+3%) |
+| 3 | 9, 10 | go and look for that neighbour; a witness shouts to the others where to look |
+
+On every level they pick the nicest free table: away from spit and from rude guests.
+
 Changed for balance, all per level in `shared/levels.js` unless noted:
 
 - A guest must keep evidence in sight for 0.75 to 1.5 s before it sinks in, then freezes for 1 s (`sim.js`) before running.
 - A witness who escapes costs 20 to 40 suspicion instead of always 40.
-- Tables stand 0.8 m further south than in the brief, so a body can be dragged past seated guests.
+- The maps have 21 to 26% more floor than they used to have. Tables stand far enough from the kitchen wall that a body can be dragged
+  past seated guests.
 - Nothing can be picked up or dropped through a wall.
 
 ## Other differences from the Godot build

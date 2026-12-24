@@ -2,6 +2,7 @@
 export const S = {
   ENTERING: 0, SEATED: 1, GOING_RESTROOM: 2, IN_RESTROOM: 3,
   GOING_SMOKING: 4, IN_SMOKING: 5, LEAVING: 6, PANIC: 7, SEARCHING: 8, LOOKING: 9,
+  CHECKING: 10, // got up to look at something odd, see minds.js
 };
 export const VISION_HALF_ANGLE = (52 * Math.PI) / 180;
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);

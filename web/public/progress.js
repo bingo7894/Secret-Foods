@@ -1,10 +1,10 @@
 // Stars, best takings, dares, savings, shop gear and finished lessons, kept in this browser. Works without storage too, it just forgets.
 import { LEVELS } from '../shared/levels.js';
-import { GEAR } from '../shared/gear.js';
+import { GEAR, validKit } from '../shared/gear.js';
 import { DARE_PAY, daresOf } from '../shared/twists.js';
 
-const KEY = 'bite-and-hide', RULES = 2; // RULES goes up when takings and lessons are no longer comparable
-const data = { rules: RULES, stars: {}, cash: {}, learned: [], saved: 0, gear: {}, dares: {} }; // gear: { mop: true } is in use, false is put away; dares: { 3: ['happy'] }
+const KEY = 'bite-and-hide', RULES = 3; // RULES goes up when best takings are no longer comparable
+const data = { rules: RULES, stars: {}, cash: {}, learned: [], saved: 0, gear: {}, kit: {}, dares: {} }; // gear: { mop: true } is in use, false is put away; kit: { cake: 2 }; dares: { 3: ['happy'] }
 try {
   const old = JSON.parse(localStorage.getItem(KEY)) || {};
   for (let n = 1; n <= LEVELS.length; n++) {
@@ -12,10 +12,11 @@ try {
     if (old.rules === RULES && old.cash?.[n] > 0) data.cash[n] = Math.trunc(old.cash[n]);
     if (Array.isArray(old.dares?.[n])) data.dares[n] = daresOf(LEVELS[n - 1]).map((d) => d.key).filter((k) => old.dares[n].includes(k));
   }
-  if (old.rules === RULES && Array.isArray(old.learned)) data.learned = old.learned.filter((l) => typeof l === 'string');
+  if (old.rules >= 2 && Array.isArray(old.learned)) data.learned = old.learned.filter((l) => typeof l === 'string');
   // Whoever played before the shop opened starts with their best takings.
-  data.saved = old.saved >= 0 ? Math.trunc(old.saved) : Object.values(data.cash).reduce((a, v) => a + v, 0);
-  for (const id of Object.keys(GEAR)) if (typeof old.gear?.[id] === 'boolean') data.gear[id] = old.gear[id];
+  data.saved = old.saved >= 0 ? Math.trunc(old.saved) : old.rules >= 2 ? Object.values(old.cash || {}).reduce((a, v) => a + (Math.trunc(v) || 0), 0) : 0;
+  for (const id of Object.keys(GEAR)) if (GEAR[id].kind === 'tool' && typeof old.gear?.[id] === 'boolean') data.gear[id] = old.gear[id];
+  data.kit = validKit(old.kit);
 } catch { /* private mode or damaged data: start fresh */ }
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* no storage */ } };
 
@@ -45,17 +46,28 @@ export function learn(id) {
 }
 // ---- the shop. With ?levels=all everything is free, and nothing of it is saved.
 export const freeShop = everything;
-const gear = everything ? {} : data.gear;
+const gear = everything ? {} : data.gear, kit = everything ? {} : data.kit;
 export const savings = () => data.saved;
 export const owns = (id) => id in gear;
 /** What the chef takes to the next shift. */
 export const gearInUse = () => Object.keys(gear).filter((id) => gear[id]);
+/** Treats and gadgets in the bag: { cake: 2 }. */
+export const kitInBag = () => ({ ...kit });
+/** One of them was used up at work. */
+export function useUp(id) {
+  if (!(kit[id] > 0)) return;
+  if (!--kit[id]) delete kit[id];
+  save();
+}
 /** Money from a shift that was not raided. */
 export function earn(cash) { data.saved += cash; save(); }
+/** What keeps somebody from buying this: 'full' bag, already 'mine', 'poor', or '' when nothing does. */
+export const hurdle = (id) => (owns(id) ? 'mine' : (kit[id] || 0) >= (GEAR[id].max ?? 1) ? 'full' : !everything && data.saved < GEAR[id].price ? 'poor' : '');
 export function buy(id) {
-  if (owns(id) || (!everything && data.saved < GEAR[id].price)) return false;
+  if (hurdle(id)) return false;
   if (!everything) data.saved -= GEAR[id].price;
-  gear[id] = true;
+  if (GEAR[id].kind === 'tool') gear[id] = true;
+  else kit[id] = (kit[id] || 0) + 1;
   save();
   return true;
 }

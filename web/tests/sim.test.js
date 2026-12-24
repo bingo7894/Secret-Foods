@@ -102,7 +102,7 @@ test('plates only take parts that can still become a dish of tonight', () => {
   assert.match(popups(sim).join(), /CHOP IT FIRST/);
 });
 
-test('wrong and unfinished plates', () => {
+test('only the dish that was ordered can be served', () => {
   const { sim, p } = setup(), c = seat(sim);
   sim.order(c, 'garden');
   Object.assign(p, sim.approach(c));
@@ -110,8 +110,16 @@ test('wrong and unfinished plates', () => {
   press(sim, p);
   assert.ok(p.held && !c.served);
   p.held = sim.makeItem(PLATE + RECIPES.crunch.parts);
+  const { left } = c;
   press(sim, p);
-  assert.deepEqual([sim.cash, sim.suspicion, c.served], [RECIPES.crunch.price / 2, 8, 1]);
+  assert.ok(p.held && !c.served);
+  assert.deepEqual([sim.cash, sim.suspicion, sim.tally.wrong, left - c.left], [0, 0, 1, 3]);
+  assert.match(popups(sim).join(), /NO! I ORDERED A GARDEN SALAD!/);
+  press(sim, p); // trying the same plate again costs nothing more
+  assert.deepEqual([sim.tally.wrong, left - c.left], [1, 3]);
+  p.held = sim.makeItem(PLATE + RECIPES.garden.parts);
+  press(sim, p);
+  assert.deepEqual([p.held, c.served, sim.cash > RECIPES.garden.price], [null, 1, true]);
   // Whatever nobody wants goes into the incinerator, only cans do not.
   p.held = sim.makeItem(PLATE + P.LETTUCE);
   use(sim, p, 'incinerator');
@@ -289,28 +297,28 @@ test('evidence must stay in sight for a while before a guest panics', () => {
 test('nothing can be reached through a wall', () => {
   const { sim, p, map } = setup({ level: 6 });
   // The chute (restroom) and the processor (prep) stand back to back with a wall between them.
-  const body = lay(sim, BOAR, -3.3, -2.4);
-  at(p, -2.35, -2.4);
+  const body = lay(sim, BOAR, -3.75, -2.4);
+  at(p, -2.85, -2.4);
   assert.ok(map.wallBetween(p.x, p.z, body.x, body.z));
   assert.equal(handTarget(p, map, sim), null);
   press(sim, p);
   assert.equal(p.drag, null);
-  at(p, -3.3, -1.8);
+  at(p, -3.75, -1.8);
   press(sim, p);
   assert.equal(p.drag, body);
 });
 
 test('the use key: what is close wins, and stations that can use what is held come first', () => {
-  const { sim, p, map } = setup({ level: 6 }), counter = station(sim, 'plate'), body = lay(sim, BOAR, -3.5, -2.2);
+  const { sim, p, map } = setup({ level: 6 }), counter = station(sim, 'plate'), body = lay(sim, BOAR, -5.0, -2.2);
   counter.item = sim.makeItem(PLATE + P.LETTUCE);
-  at(p, -3.9, -2.6, 0, -1); // over the body, next to the counter with a plate
+  at(p, -5.3, -2.6, 0, -1); // over the body, next to the counter with a plate
   assert.equal(reachFor(p, map, sim).hand?.o, body);
   at(p, counter.x, counter.z + 0.7, 0, -1);
   assert.equal(map.stations[reachFor(p, map, sim).station].kind, 'plate');
   // A raw lettuce in the corner between its crate and a free board: chop it, do not put it back.
   p.held = sim.makeItem(K.LETTUCE);
   const crate = station(sim, 'lettuce'), board = station(sim, 'chop');
-  at(p, -5.45, -2.95, -0.7, -0.1);
+  at(p, -6.65, -3.07, -0.7, -0.1);
   assert.ok(Math.hypot(crate.x - p.x, crate.z - p.z) < Math.hypot(board.x - p.x, board.z - p.z));
   assert.equal(map.stations[reachFor(p, map, sim).station].kind, 'chop');
 });
@@ -319,7 +327,7 @@ test('whatever is dropped against a wall can be picked up again', () => {
   for (const level of [3, 5, 8, 10]) {
     const { sim, p, map } = setup({ level }), nav = new Nav(map.solid, 0.301);
     let n = 0;
-    for (let x = -6.4; x < 6.4; x += 0.13) for (let z = -4.4; z < 4.2; z += 0.13) {
+    for (let x = -7.6; x < 6.4; x += 0.13) for (let z = -4.4; z < 5.2; z += 0.13) {
       if (!nav.free(x, z) || nav.free(x, z, 0.4) || map.onBelt({ x, z })) continue; // only spots right against something
       for (const [fx, fz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         n++;

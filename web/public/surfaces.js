@@ -24,6 +24,30 @@ function noise(u, v, n, s = 0) {
 const fbm = (u, v, n, s = 0) => noise(u, v, n, s) * 0.55 + noise(u, v, n * 2, s + 1) * 0.28 + noise(u, v, n * 4, s + 2) * 0.17;
 const rgb = (hex) => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
 
+// ------------------------------------------------------------------ the set falls from the sky
+// At the start of a level every piece of the set drops into its place. All pieces of a kind are one mesh, so the shader does it:
+// `aDrop` is when a piece starts to fall, `uDrop` what time it is now. Geometry without aDrop starts at 0.
+export const DROP = { value: 1e3 };
+export const FALL_TIME = 0.5;
+/** Height above its place, `q` seconds after a piece was let go. The shader below does the same. */
+export const fallen = (q) => (q < 0 ? 60 : q < FALL_TIME ? 15 * (1 - (q / FALL_TIME) ** 2) : q > 2 ? 0 : 0.34 * Math.exp(-(q - FALL_TIME) * 9) * Math.abs(Math.sin((q - FALL_TIME) * 14)));
+const FALL_HEAD = 'attribute float aDrop; uniform float uDrop;\n';
+const FALL = `
+{ float q = uDrop - aDrop, l = q - 0.5;
+  float y = q < 0.0 ? 60.0 : q < 0.5 ? 15.0 * (1.0 - q * q * 4.0) : q > 2.0 ? 0.0 : 0.34 * exp(-l * 9.0) * abs(sin(l * 14.0));
+  transformed += transpose(mat3(modelMatrix)) * vec3(0.0, y, 0.0); }`;
+/** Let a stock material take part. */
+export function falls(m) {
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uDrop = DROP;
+    sh.vertexShader = FALL_HEAD + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>${FALL}`);
+  };
+  m.customProgramCacheKey = () => 'bh-falls';
+  return m;
+}
+/** Shadows of falling pieces. */
+export const fallShadow = falls(new THREE.MeshDepthMaterial());
+
 // ------------------------------------------------------------------ baked surfaces
 /** `fn(u, v)` returns [color [r,g,b] 0-255, shade, height 0-1, roughness 0-1]. */
 function surface(size, metres, bump, fn, extra = {}) {
@@ -60,7 +84,7 @@ function surface(size, metres, bump, fn, extra = {}) {
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
     return t;
   };
-  return new THREE.MeshStandardMaterial({ map: tex(col, true), normalMap: nor ? tex(nor) : null, roughness: rough, ...extra });
+  return falls(new THREE.MeshStandardMaterial({ map: tex(col, true), normalMap: nor ? tex(nor) : null, roughness: rough, ...extra }));
 }
 
 /**
@@ -112,6 +136,9 @@ const PAINT = {
   diningMoon: () => surface(512, 3, 1.6, tiles(4, ['#a898e6', '#efe8ff'], { grout: '#8678bd', gap: 0.022, round: 0.06, gloss: 0.26, seed: 6 })),
   kitchenMoon: () => surface(512, 2.4, 1.6, tiles(4, ['#6f83c6', '#6779ba', '#7a90d2', '#6c80c2'], { grout: '#465290', gap: 0.035, round: 0.08, gloss: 0.34, seed: 16 })),
   panel: () => surface(512, 2.4, 1.8, tiles(2, ['#e9e4fb', '#ded6f5', '#f2eeff'], { grout: '#a398cc', gap: 0.02, round: 0.05, gloss: 0.35, seed: 27, rows: 5, brickOffset: 0.5, drift: 0.05 })),
+  // Night shop
+  market: () => surface(512, 3, 1.8, tiles(4, ['#8a5a9c', '#7a4c8e', '#9466a6', '#82539a'], { grout: '#4c2c5e', gap: 0.03, round: 0.09, gloss: 0.5, seed: 61 })),
+  wallMarket: () => surface(512, 1.6, 1.8, tiles(2, ['#4f78a8', '#46709f', '#5b84b3'], { grout: '#2f4d78', gap: 0.03, round: 0.03, gloss: 0.6, seed: 44, rows: 7, brickOffset: 0.5, drift: 0.08 })),
   moon: () => matte(surface(256, 7, 0, patches(['#837da0', '#918bae', '#9f99ba'], 4, 99))),
 };
 /** Each surface is painted on first use and then kept, so a world only pays for its own floors. */
@@ -182,10 +209,15 @@ export function bakeFloorLight(rect, boxes, lights, clearFraction, base) {
   const t = new THREE.DataTexture(data, w, d);
   t.magFilter = t.minFilter = THREE.LinearFilter;
   t.needsUpdate = true;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(rect.w, rect.d), new THREE.MeshBasicMaterial({
+  const mat = new THREE.MeshBasicMaterial({
     map: t, transparent: true, depthWrite: false, toneMapped: false, fog: false,
     blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.SrcColorFactor,
-  }));
+  }), show = mat.userData.show = { value: 1 }; // fades in once the room stands
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uShow = show;
+    sh.fragmentShader = 'uniform float uShow;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(vec3(0.5), diffuseColor.rgb, uShow);');
+  };
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(rect.w, rect.d), mat);
   // Row 0 of the data is the north edge.
   const uv = m.geometry.attributes.uv;
   for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
@@ -250,7 +282,7 @@ export function bakeModel(root, { recolor, only, skip } = {}) {
 
 const VERT = `
 attribute vec4 aMat; varying vec4 vMat; varying vec3 vObj;
-`;
+` + FALL_HEAD;
 const DEFORM = 'vMat = aMat; vObj = position;';
 const FRAG = `
 varying vec4 vMat; varying vec3 vObj; uniform vec3 uRim; uniform vec4 uFlash; uniform float uGround;
@@ -265,17 +297,18 @@ if (dT > 1.5 && dT < 2.5) {
 }
 `;
 
-/** One material per character (it can flash) or one shared by all static props. `ground`: how much darker the feet of things are. */
-export function uber({ rim = '#000000', rimPower = 1, ground = 1 } = {}) {
+/** One material per character (it can flash) or one shared by all static props. `ground`: how much darker the feet of things are. `set`: falls from the sky. */
+export function uber({ rim = '#000000', rimPower = 1, ground = 1, set = false } = {}) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true });
   const u = m.userData.u = {
     uRim: { value: new THREE.Color(rim).multiplyScalar(rimPower) },
     uFlash: { value: new THREE.Vector4(1, 1, 1, 0) },
     uGround: { value: ground },
+    uDrop: set ? DROP : { value: 1e3 },
   };
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
-    sh.vertexShader = VERT + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${DEFORM}`);
+    sh.vertexShader = VERT + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${DEFORM}${FALL}`);
     sh.fragmentShader = FRAG + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>\n${DETAIL}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vMat.x, 0.04, 1.0);')
