@@ -179,7 +179,7 @@ const LAYOUTS = {
   castle: {
     theme: 'castle', rim: { x0: -7.75, x1: 6.45, z1: 5.25 },
     ducks: [{ x: 6.0, z: 4.75 }, { x: 6.0, z: -1.4 }, { x: -5.5, z: 2.6 }],
-    entrance: { x: -1.1, z: 4.85 }, mat: { x: -1.1, z: 4.96 }, openSign: { x: -2.65, z: 4.72 },
+    signX: -5.0, entrance: { x: -1.1, z: 4.85 }, mat: { x: -1.1, z: 4.96 }, openSign: { x: -2.65, z: 4.72 },
     patrol: [post(-1.2, 0.3, N), post(-4.75, -1.7, N), post(1.35, -0.2, N), post(-5.9, 3.7, W)],
     inspect: [post(-1.1, 2.4, N), post(-4.85, -2.1, N), post(0.9, -2.4, W), post(-5.9, 3.7, SOUTH)], // the cellar is not on their map
     walls: [

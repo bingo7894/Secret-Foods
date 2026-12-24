@@ -136,6 +136,14 @@ const PAINT = {
   diningMoon: () => surface(512, 3, 1.6, tiles(4, ['#a898e6', '#efe8ff'], { grout: '#8678bd', gap: 0.022, round: 0.06, gloss: 0.26, seed: 6 })),
   kitchenMoon: () => surface(512, 2.4, 1.6, tiles(4, ['#6f83c6', '#6779ba', '#7a90d2', '#6c80c2'], { grout: '#465290', gap: 0.035, round: 0.08, gloss: 0.34, seed: 16 })),
   panel: () => surface(512, 2.4, 1.8, tiles(2, ['#e9e4fb', '#ded6f5', '#f2eeff'], { grout: '#a398cc', gap: 0.02, round: 0.05, gloss: 0.35, seed: 27, rows: 5, brickOffset: 0.5, drift: 0.05 })),
+  // Castle
+  diningCastle: () => surface(512, 3, 1.6, tiles(4, ['#c9566a', '#ffe6c4'], { grout: '#e0b896', gap: 0.022, round: 0.06, gloss: 0.32, seed: 7 })),
+  kitchenCastle: () => surface(512, 2.6, 1.8, tiles(3, ['#93a3c4', '#8797ba', '#9fafce', '#8c9cbe'], { grout: '#5d6a92', gap: 0.04, round: 0.1, gloss: 0.5, seed: 18, rows: 4, brickOffset: 0.5 })),
+  wallCastle: () => surface(512, 1.9, 2, tiles(3, ['#e3d9ee', '#d8cce6', '#ece4f4', '#d2c5e2'], { grout: '#a494ba', gap: 0.045, round: 0.09, gloss: 0.6, seed: 29, rows: 6, brickOffset: 0.5, drift: 0.07 })),
+  cellar: () => surface(512, 2.4, 2, tiles(4, ['#7d6ea0', '#87789f', '#74659a', '#8f80ab'], { grout: '#4f4274', gap: 0.05, round: 0.12, gloss: 0.7, seed: 53, rows: 6, brickOffset: 0.5, drift: 0.1 })),
+  cellarWall: () => surface(512, 1.6, 2, tiles(4, ['#8a79ad', '#7f6ea4', '#9484b6'], { grout: '#55477c', gap: 0.05, round: 0.1, gloss: 0.7, seed: 57, rows: 8, brickOffset: 0.5, drift: 0.1 })),
+  yard: () => surface(512, 2.2, 1.8, tiles(5, ['#b9aec6', '#ada2bc', '#c5bbd0', '#a69ab6'], { grout: '#8a9a6a', gap: 0.07, round: 0.2, gloss: 0.8, seed: 59, brickOffset: 0.5, rows: 5, drift: 0.1 })),
+  moor: () => matte(surface(256, 7, 0, patches(['#7a8f4a', '#8b9e50', '#a3ad58'], 4, 83))),
   // Night shop
   market: () => surface(512, 3, 1.8, tiles(4, ['#8a5a9c', '#7a4c8e', '#9466a6', '#82539a'], { grout: '#4c2c5e', gap: 0.03, round: 0.09, gloss: 0.5, seed: 61 })),
   wallMarket: () => surface(512, 1.6, 1.8, tiles(2, ['#4f78a8', '#46709f', '#5b84b3'], { grout: '#2f4d78', gap: 0.03, round: 0.03, gloss: 0.6, seed: 44, rows: 7, brickOffset: 0.5, drift: 0.08 })),
@@ -162,9 +170,10 @@ export function worldUV(geo) {
 // ------------------------------------------------------------------ baked floor light
 /**
  * Contact shadows plus light pools for the whole map in one texture. Drawn as a 2x multiply
- * overlay, it replaces many real lights and an ambient-occlusion pass.
+ * overlay, it replaces many real lights and an ambient-occlusion pass. `pieces`: rectangles [x0, x1, z0, z1, height]
+ * to lay it on when the floor is not one flat sheet.
  */
-export function bakeFloorLight(rect, boxes, lights, clearFraction, base) {
+export function bakeFloorLight(rect, boxes, lights, clearFraction, base, pieces) {
   const S = 14, w = Math.round(rect.w * S), d = Math.round(rect.d * S);
   let occ = new Float32Array(w * d);
   for (const b of boxes) {
@@ -217,12 +226,17 @@ export function bakeFloorLight(rect, boxes, lights, clearFraction, base) {
     sh.uniforms.uShow = show;
     sh.fragmentShader = 'uniform float uShow;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(vec3(0.5), diffuseColor.rgb, uShow);');
   };
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(rect.w, rect.d), mat);
-  // Row 0 of the data is the north edge.
-  const uv = m.geometry.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
-  m.rotation.x = -Math.PI / 2;
-  m.position.set(rect.x + rect.w / 2, 0.014, rect.z + rect.d / 2);
+  const pos = [], uv = [], idx = [];
+  for (const [x0, x1, z0, z1, y = 0] of pieces || [[rect.x, rect.x + rect.w, rect.z, rect.z + rect.d]]) {
+    const n = pos.length / 3;
+    for (const [x, z] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) { pos.push(x, y + 0.014, z); uv.push((x - rect.x) / rect.w, (z - rect.z) / rect.d); } // row 0 of the data is the north edge
+    idx.push(n, n + 2, n + 1, n + 1, n + 2, n + 3);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  const m = new THREE.Mesh(g, mat);
   m.renderOrder = -5;
   return m;
 }

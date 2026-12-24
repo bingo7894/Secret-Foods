@@ -5,15 +5,12 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { DROP, FALL_TIME, bakeFloorLight, bakeModel, fallShadow, fallen, falls, merge, part, uber, worldUV } from './surfaces.js';
 import { neonLetters } from './neon.js';
+import { at, ball, box, cyl, rnd, slab } from './shapes.js';
+import { castleSet, hookPost, oldWell, sink } from './castle.js';
 import { GEAR } from '../shared/gear.js';
 
-const at = (g, x, y, z, rx = 0, ry = 0, rz = 0) => g.applyMatrix4(new THREE.Matrix4().compose(
-  new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1)));
-const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
-const slab = (w, h, d, r = 0.02) => new RoundedBoxGeometry(w, h, d, 2, r);
-const cyl = (a, b, h, n = 14) => new THREE.CylinderGeometry(a, b, h, n);
-const ball = (r, a = 16, b = 12) => new THREE.SphereGeometry(r, a, b);
-const rnd = (i, s) => { const v = Math.sin(i * 127.1 + s * 311.7) * 43758.5453; return v - Math.floor(v); };
+/** Models that are built here instead of in Blender. */
+const BUILT_HERE = { hook_post: hookPost, old_well: oldWell };
 
 const THEME = {
   road: {
@@ -33,6 +30,12 @@ const THEME = {
     trim: { skirt: '#7b62d6', stripe: '#31d3c6', cap: '#ded7ff' },
     sky: { low: [0.17, 0.11, 0.32], high: [0.02, 0.02, 0.08], glow: [0.42, 0.28, 0.72], stars: 2 }, fog: ['#2a1f4c', 26, 90],
     hemi: ['#dcd8ff', '#978dcc', 1], key: ['#eef0ff', 1], rim: '#b58cff', base: [0.88, 0.87, 1.0],
+  },
+  castle: {
+    floor: { dining: 'diningCastle', restroom: 'restroom', kitchen: 'kitchenCastle', alley: 'yard', cellar: 'cellar' }, wall: 'wallCastle', walk: 'yard',
+    trim: { skirt: '#8a5cc2', stripe: '#ffb52e', cap: '#efe6f7' },
+    sky: { low: [1, 0.52, 0.36], high: [0.23, 0.12, 0.42], glow: [1, 0.7, 0.4], stars: 1.2 }, fog: ['#c9738a', 30, 88],
+    hemi: ['#efe0ff', '#c08a78', 1], key: ['#ffe0b4', 1], rim: '#c79bff', base: [0.9, 0.86, 0.96],
   },
   market: { // the night shop
     floor: { market: 'market' }, wall: 'wallMarket', walk: 'walk',
@@ -99,7 +102,7 @@ export class Diner {
     this.landings = [];
     this.anchor = null;
     this.wares = {};
-    this.processor = this.chute = this.cart = null;
+    this.processor = this.chute = this.well = this.cart = null;
     this.floors();
     this.walls();
     if (!map.stands) {
@@ -113,7 +116,7 @@ export class Diner {
     this[map.theme]();
     this.landings.sort((a, b) => a.at - b.at);
     this.signGroup.visible = !map.stands;
-    this.signX = map.boarded ? 2.35 : 4.55; // always in the picture
+    this.signX = map.boarded ? 2.35 : map.signX ?? 4.55; // always in the picture
     this.signGroup.position.set(this.signX, 0, z1 + 1);
     // Things outside the shadow map's area skip the shadow pass.
     const far = (g) => { g.computeBoundingSphere(); const c = g.boundingSphere.center; return c.x < x0 - 0.9 || c.x > east + 0.95 || c.z < -5.2; };
@@ -168,19 +171,36 @@ export class Diner {
   }
 
   floors() {
-    const { rooms, span: [x0, x1], rim: { z1 } } = this.map, s = this.surf, z0 = Math.min(...Object.values(rooms).map((r) => r.z0)) - 0.3;
+    const { rooms, pit, span: [x0, x1], rim: { z1 } } = this.map, s = this.surf, z0 = Math.min(...Object.values(rooms).map((r) => r.z0)) - 0.3;
     this.beat = 'floor';
-    for (const [name, r] of Object.entries(rooms)) this.floor(r.x0, r.x1, r.z0, r.z1, this.theme.floor[r.floor || name]);
+    for (const [name, r] of Object.entries(rooms)) for (const q of r.floors || [[r.x0, r.x1, r.z0, r.z1]]) this.floor(...q, this.theme.floor[r.floor || name], pit && name === 'cellar' ? -pit.deep : 0);
     this.beat = 'base';
-    this.tex(at(box(x1 - x0, 0.12, z1 + 0.35 - z0), (x0 + x1) / 2, -0.065, (z0 + z1 + 0.35) / 2), s.walk); // foundation
+    for (const [a, b, c, d] of this.around([x0, x1, z0, z1 + 0.35])) this.tex(at(box(b - a, 0.12, d - c), (a + b) / 2, -0.065, (c + d) / 2), s.walk); // foundation
+    if (pit) sink(this);
     this.beat = 'stay';
     this.tex(at(box(120, 0.12, 1.75), 0, -0.06, z1 + 1.43), s[this.theme.walk]); // the path in front
+  }
+
+  /** A rectangle [x0, x1, z0, z1] on the ground, cut into pieces that leave the sunken cellar open if there is one. */
+  around([a, b, c, d]) {
+    const { pit, rooms: { cellar: r }, rim } = this.map;
+    if (!pit) return [[a, b, c, d]];
+    const [x0, x1, z0, z1] = [r.x0, rim.x1, r.z0, rim.z1];
+    return [[a, b, c, z0], [a, x0, z0, z1], [x1, b, z0, z1], [a, b, z1, d]].filter(([p, q, m, n]) => q - p > 0.01 && n - m > 0.01);
+  }
+  /** Height of the floor for things that stand at (x, z). */
+  level(x, z) { return this.map.level(x, z); }
+  /** A padded mat with a target: where things land. */
+  target(x, y, z) {
+    this.add(at(cyl(0.56, 0.6, 0.05, 32), x, y + 0.025, z), '#ffc933', 0.7, 0, 0, 'cloth');
+    this.add(at(cyl(0.4, 0.4, 0.052, 32), x, y + 0.028, z), '#fff6e0', 0.7, 0, 0, 'cloth');
+    this.add(at(cyl(0.22, 0.22, 0.055, 24), x, y + 0.03, z), '#f0483e', 0.7, 0, 0, 'cloth');
   }
 
   walls() {
     const plain = [], brick = [], { skirt, stripe, cap } = this.theme.trim;
     this.beat = 'wall';
-    for (const w of this.map.walls) this.together(w.x, w.z, () => {
+    for (const w of this.map.walls) if (w.mat !== 'rail') this.together(w.x, w.z, () => {
       const bricks = w.mat === 'brick';
       (bricks ? brick : plain).push(this.stamp(at(box(w.w, w.h, w.d), w.x, w.h / 2, w.z)));
       this.add(at(new RoundedBoxGeometry(w.w + 0.1, 0.13, w.d + 0.1, 3, 0.055), w.x, w.h + 0.03, w.z), bricks ? '#ffd9a8' : cap, 0.5);
@@ -195,20 +215,20 @@ export class Diner {
 
   model(name, skip) {
     const key = skip ? `${name} without lid` : name;
-    if (!this.baked.has(key)) this.baked.set(key, this.models[name] ? bakeModel(this.models[name], { skip }) : this.larder.thing(name));
+    if (!this.baked.has(key)) this.baked.set(key, BUILT_HERE[name] ? BUILT_HERE[name]() : this.models[name] ? bakeModel(this.models[name], { skip }) : this.larder.thing(name));
     return this.baked.get(key).clone();
   }
   /** Put a baked model into the static mesh. */
   put(name, x, z, scale, skip) {
     const g = this.model(name, skip);
     if (scale) g.scale(...scale);
-    this.together(x, z, () => this.parts.push(this.stamp(g.translate(x, 0, z))));
+    this.together(x, z, () => this.parts.push(this.stamp(g.translate(x, this.level(x, z), z))));
   }
   /** Something that moves keeps its own mesh. */
   live(geo, x, z) {
     this.together(x, z, () => this.stamp(geo));
     const m = new THREE.Mesh(geo, this.liveMat);
-    m.position.set(x, 0, z);
+    m.position.set(x, this.level(x, z), z);
     m.castShadow = m.receiveShadow = true;
     this.group.add(m);
     return m;
@@ -249,12 +269,8 @@ export class Diner {
     if (map.cart) this.put('cart_dock', map.cart.x, map.cart.z);
     this.cart = map.cart && this.live(this.model('serving_cart'), map.cart.x, map.cart.z);
     this.chute = map.chute && this.live(this.chuteBox(), map.chute.x, map.chute.z);
-    if (map.chute) { // where things land: a padded mat with a target
-      const { x, z } = map.chute.out;
-      this.add(at(cyl(0.56, 0.6, 0.05, 32), x, 0.025, z), '#ffc933', 0.7, 0, 0, 'cloth');
-      this.add(at(cyl(0.4, 0.4, 0.052, 32), x, 0.028, z), '#fff6e0', 0.7, 0, 0, 'cloth');
-      this.add(at(cyl(0.22, 0.22, 0.055, 24), x, 0.03, z), '#f0483e', 0.7, 0, 0, 'cloth');
-    }
+    this.well = map.well && this.live(this.model('old_well'), map.well.x, map.well.z);
+    if (map.chute && !map.pit) this.target(map.chute.out.x, 0, map.chute.out.z); // the cellar has its own, see castle.js
   }
 
   /** The urinal, between two screens. Its back is towards -z. */
@@ -554,6 +570,8 @@ export class Diner {
     for (const [x, z, r, h] of [[-32, -44, 13, 3.4], [-8, -52, 16, 2.4], [26, -50, 14, 3], [44, -40, 12, 4], [-48, -30, 11, 4]]) this.add(at(ball(1, 20, 10).scale(r, h, r * 0.6), x, -0.5, z), '#5d5680', 1);
   }
 
+  castle() { castleSet(this); }
+
   // ---------------------------------------------------------------- the night shop
   market() {
     const { map } = this, { x0, x1, z1 } = map.rim, wood = ['#b9793f', '#c98a4e', '#a86a35'];
@@ -809,8 +827,13 @@ export class Diner {
       { x: this.signX - 1.15, z: z1 + 1.65, r: 1.3, c: [0.7, 0.1, 0.06], open: 1 }, { x: this.signX + 1.15, z: z1 + 1.65, r: 1.3, c: [0.0, 0.45, 0.46], open: 1 }, // under the sign
     ];
     if (map.lamp) L.push({ x: map.lamp.x - 0.65, z: map.lamp.z, r: 2.1, c: [0.55, 0.36, 0.08] });
+    if (map.pit) { // dim down there, but for the lanterns
+      const { cellar: r } = map.rooms, x = (r.x0 + r.x1) / 2;
+      L.push({ x, z: 0.8, r: 2.6, c: [-0.2, -0.2, -0.1] }, { x, z: 3.6, r: 2.8, c: [-0.2, -0.2, -0.1] });
+      for (const [a, b, k] of [[5.7, 1.35, 1.9], [5.7, 4.0, 1.9], [2.8, 3.3, 1.8], [4.5, 2.6, 1.7]]) L.push({ x: a, z: b, r: k, c: [0.42, 0.27, 0.08], open: 1 });
+    }
     if (map.theme === 'road' && map.lamp) L.push({ x: 5.9, z: 2.6, r: 1.5, c: [0.25, 0.14, 0.06] });
-    this.floorLight = bakeFloorLight(rect, [...map.walls, ...map.props], L, (...a) => map.clearFraction(...a), t.base);
+    this.floorLight = bakeFloorLight(rect, [...map.walls, ...map.props], L, (...a) => map.clearFraction(...a), t.base, map.pit && [...this.around([rect.x, rect.x + rect.w, rect.z, rect.z + rect.d]), [map.rooms.cellar.x0, map.rim.x1, map.rooms.cellar.z0, map.rim.z1, -map.pit.deep]]);
     this.group.add(this.floorLight);
   }
 
@@ -824,8 +847,8 @@ export class Diner {
   /** Moment and place at which the big sign comes down. */
   get slam() { return { at: SIGN_AT + FALL_TIME, x: this.signX, z: this.map.rim.z1 + 1.1 }; }
 
-  /** busy: the processor runs. turbo: it is overclocked. chute: seconds until something drops out. open: which side the door sign shows. */
-  update(t, dt, { busy, turbo, chute, motion, open, siren }) {
+  /** busy: the processor runs. turbo: it is overclocked. chute: seconds until something drops out, `well`: it went that way. open: which side the door sign shows. */
+  update(t, dt, { busy, turbo, chute, well, motion, open, siren }) {
     // The word HIDE cannot help itself.
     const k = t % 9, off = motion && ((k > 6.2 && k < 6.28) || (k > 6.4 && k < 6.5) || (k > 6.62 && k < 7.5));
     this.neon[2].userData.mat.color.copy(this.neon[2].userData.base).multiplyScalar(off ? 0.05 : 1);
@@ -848,8 +871,8 @@ export class Diner {
     this.processor.scale.set(1 + wob, 1 - wob, 1 + wob);
     this.processor.rotation.z = busy ? Math.sin(t * 31) * 0.02 : 0;
     this.booster.visible = turbo;
-    this.booster.position.y = 0.62 + (busy && motion ? Math.abs(Math.sin(t * 47)) * 0.04 : 0);
-    if (this.chute) { const q = chute > 0 ? Math.sin(t * 34) * 0.07 * Math.min(1, chute) : 0; this.chute.scale.set(1 + q, 1 - q, 1 + q); }
+    this.booster.position.y = this.processor.position.y + 0.62 + (busy && motion ? Math.abs(Math.sin(t * 47)) * 0.04 : 0);
+    for (const [o, on] of [[this.chute, !well], [this.well, well]]) if (o) { const q = on && chute > 0 ? Math.sin(t * 34) * 0.07 * Math.min(1, chute) : 0; o.scale.set(1 + q, 1 - q, 1 + q); }
     if (this.tread) this.treadTex.offset.x = (this.treadTex.offset.x - (this.map.belt.vx * dt * this.treadTex.repeat.x) / (this.map.belt.x1 - this.map.belt.x0)) % 1;
   }
 }

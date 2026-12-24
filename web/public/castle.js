@@ -224,7 +224,7 @@ export function sink(d) {
     for (const y1 of [0.0, -0.19]) d.add(at(cyl(y1 ? 0.085 : 0.03, 0.085, 0.045, 6), x + s * 0.1, y1, z), IRON, 0.4, 0.7);
   });
   d.together(4.5, 2.9, () => { for (const [w, dz, c, k] of [[3.7, 1.75, '#8a3f63', 0.006], [3.5, 1.55, '#ffb861', 0.01], [3.4, 1.45, '#a34a72', 0.014]]) d.add(at(slab(w, 0.02, dz, 0.008), 4.5, -deep + k, 2.95), c, 0.95, 0, 0, 'cloth'); });
-  for (const o of [chute, well]) if (o) d.together(o.out.x, o.out.z, () => d.mat3(o.out.x, -deep, o.out.z));
+  for (const o of [chute, well]) if (o) d.together(o.out.x, o.out.z, () => d.target(o.out.x, -deep, o.out.z));
 }
 
 /** The kitchen's storage: a shelf with jars and three barrels. They stand where map.blocks says. */
