@@ -26,7 +26,6 @@ const KINDS = {
   grill: { title: 'Grill', itemY: 0.88, model: 'prop_grill_station' },
   incinerator: { title: 'Incinerator', itemY: 0.88, model: 'prop_incinerator' },
   soda: { title: 'Chili soda', itemY: 0.88, model: 'prop_soda_machine', if: 'soda' },
-  shelf: { title: 'Supply shelf', itemY: 1.02, model: 'shelf', w: 0.6, d: 0.66 },
 };
 const HIDES = {
   stall: { name: 'Stall', model: 'prop_restroom_stall', lid: 'Stall_Door', w: 0.96, d: 1.06, if: 'stall' },
@@ -47,17 +46,18 @@ const ROAD = {
   theme: 'road', rim: { x0: -7.75, x1: 2.6, z1: 5.25 },
   entrance: { x: -2.4, z: 4.85 }, mat: { x: -2.4, z: 4.96 }, openSign: { x: -4.0, z: 4.72 },
   tables: [table(-3.8, 2.2), table(-1.0, 3.5), table(1.45, 2.2), table(-6.35, 3.5)],
-  restroom: { door: { x: -4.75, z: -0.8 }, spots: [{ x: -5.3, z: -2.75 }, { x: -4.6, z: -2.2 }], fx: 0, fz: 1 },
-  sink: { x: -4.7, z: -4.05 },
+  // One guest at a time: 'spots' are in front of the urinal and of the sink, whoever only looks around stops at 'mid'.
+  restroom: { door: { x: -4.75, z: -0.8 }, spots: [post(-5.8, -3.7, N), post(-4.7, -3.48, N)], mid: { x: -4.9, z: -2.3 } },
+  sink: { x: -4.7, z: -4.05 }, urinal: { x: -5.8, z: -4.22 },
   cart: { if: 'cart', x: -7.05, z: -1.42, w: 0.92, d: 0.76 },
   sign: { if: 'sign', dock: { x: -3.7, z: -0.38 }, deploy: { x: -4.75, z: -0.76 } },
   patrol: [post(-2.4, 0.8, N), post(-4.75, -1.7, N), post(1.75, -0.25, N)],
   radio: { if: 'radio', x: 2.1, z: 4.75 },
-  spawns: [{ x: -0.5, z: -2.6 }, { x: 0.4, z: -2.6 }],
+  spawns: [{ x: -0.5, z: -2.6 }, { x: 0.4, z: -2.6 }, { x: -1.4, z: -2.6 }, { x: 1.3, z: -2.6 }],
   stations: [
     st('lettuce', -2.8, -1.5), st('tomato', -2.14, -1.5), st('carrot', -1.48, -1.5), st('bun', -0.82, -1.5), st('plate', -0.04, -1.55), st('plate', 0.82, -1.55, { if: 'plate2' }),
-    st('shelf', -3.44, -3.65), st('chop', -2.7, -3.65), st('chop', -1.84, -3.65, { if: 'chop2' }), st('grill', -0.98, -3.65), st('grill', -0.12, -3.65, { if: 'grill2' }),
-    st('processor', 0.88, -3.65), st('incinerator', 1.95, -3.65), st('soda', -6.6, -0.32),
+    st('chop', -3.3, -3.65), st('chop', -2.38, -3.65, { if: 'chop2' }), st('grill', -1.42, -3.65), st('grill', -0.5, -3.65, { if: 'grill2' }),
+    st('processor', 0.72, -3.65), st('incinerator', 1.95, -3.65), st('soda', -6.6, -0.32),
   ],
   rooms: {
     restroom: { name: 'Restroom', x0: -7.7, x1: -3.9, z0: -4.6, z1: -0.8, at: [-5.3, -2.5] },
@@ -65,7 +65,7 @@ const ROAD = {
     dining: { name: 'Dining room', x0: -7.7, x1: 2.6, z0: -0.8, z1: 5.3, at: [-2.4, 3.9] },
   },
   staff: [{ x: -0.65, z: -2.7, w: 6.5, d: 3.8 }], // guests never walk here
-  onWall: { board: -2.0, clock: 1.95, pans: 0.9, poster: -5.7 },
+  onWall: { board: -2.0, clock: 1.95, pans: 0.9, poster: -5.29 },
 };
 
 const LAYOUTS = {
@@ -73,7 +73,7 @@ const LAYOUTS = {
   small: {
     ...ROAD,
     walls: [...ROAD_WALLS, ...alongZ(2.6, -4.6, 5.37, 1.05, [], 'brick', 0.3)],
-    ducks: [{ x: 2.12, z: 4.75 }, { x: -4.35, z: -3.2 }, { x: -7.3, z: 4.75 }],
+    ducks: [{ x: 2.12, z: 4.75 }, { x: -4.25, z: -2.6 }, { x: -7.3, z: 4.75 }],
     hides: [st('stall', -7.0, -3.45, { out: { x: -6.15, z: -2.6 } })],
     edges: [{ x: -2.4, z: 5.6, w: 2.4, d: 0.3 }],
     bounds: [-7.0, 2.1, -3.9, 4.6], span: [-7.9, 2.75], boarded: [[2.6, -2.75], [2.6, 0.85]],
@@ -94,7 +94,7 @@ const LAYOUTS = {
   /** Levels 6 to 8: prep and grill sit at opposite ends, with the restroom between them. */
   beach: {
     theme: 'beach', rim: { x0: -7.75, x1: 6.45, z1: 5.25 },
-    ducks: [{ x: -7.3, z: 4.8 }, { x: 0.2, z: -3.1 }, { x: 3.55, z: 4.85 }],
+    ducks: [{ x: -7.3, z: 4.8 }, { x: 0.15, z: -2.4 }, { x: 3.55, z: 4.85 }],
     entrance: { x: 2.0, z: 4.85 }, mat: { x: 2.0, z: 4.96 }, openSign: { x: -0.6, z: 4.72 },
     patrol: [post(-2.8, 0.7, N), post(-5.55, -0.25, N), post(-0.85, -1.7, N), post(1.95, -0.25, N), post(4.4, 1.9, E)],
     walls: [
@@ -104,16 +104,16 @@ const LAYOUTS = {
       ...alongZ(-3.3, -4.5, -0.8, 1.12), ...alongZ(0.55, -4.5, -0.8, 1.12), ...alongZ(3.1, -0.8, 5.25, 0.6, [[1.8, 3.2]]),
     ],
     tables: [table(-1.5, 2.2), table(-3.9, 3.5), table(0.9, 3.5), table(-6.3, 2.2)],
-    restroom: { door: { x: -0.85, z: -0.8 }, spots: [{ x: -0.7, z: -2.75 }, { x: -0.8, z: -1.75 }], fx: 0, fz: 1 },
-    sink: { x: -0.05, z: -4.05 },
+    restroom: { door: { x: -0.85, z: -0.8 }, spots: [post(-1.35, -3.7, N), post(-0.05, -3.48, N)], mid: { x: -0.8, z: -2.2 } },
+    sink: { x: -0.05, z: -4.05 }, urinal: { x: -1.35, z: -4.22 },
     cart: { if: 'cart', x: -2.66, z: -1.42, w: 0.92, d: 0.76 },
     smoke: { door: { x: 3.1, z: 2.5 }, spots: [{ x: 5.1, z: 2.7 }, { x: 4.6, z: 4.0 }], fx: -1, fz: 0 },
     sign: { if: 'sign', dock: { x: 0.35, z: -0.4 }, deploy: { x: -0.85, z: -0.76 } },
     radio: { if: 'radio', x: -7.25, z: 0.2 },
     chute: { if: 'chute', x: -2.7, z: -3.6, w: 0.8, d: 0.72, out: { x: -4.1, z: -2.2 } }, // replaces the stall
-    spawns: [{ x: -5.5, z: -2.4 }, { x: 2.3, z: -2.4 }],
+    spawns: [{ x: -5.5, z: -2.4 }, { x: 2.3, z: -2.4 }, { x: -6.4, z: -2.4 }, { x: 3.2, z: -2.4 }],
     stations: [
-      st('lettuce', -7.28, -2.72), st('tomato', -7.28, -2.06), st('carrot', -7.28, -1.4), st('chop', -7.15, -3.65), st('chop', -6.29, -3.65, { if: 'chop2' }), st('plate', -5.43, -3.65), st('shelf', -4.68, -3.65), st('processor', -3.9, -3.65),
+      st('lettuce', -7.28, -2.72), st('tomato', -7.28, -2.06), st('carrot', -7.28, -1.4), st('chop', -7.15, -3.65), st('chop', -6.2, -3.65, { if: 'chop2' }), st('plate', -5.15, -3.65), st('processor', -3.9, -3.65),
       st('bun', 1.05, -3.65), st('plate', 1.83, -3.65, { if: 'plate2' }), st('grill', 2.72, -3.65), st('grill', 3.58, -3.65, { if: 'grill2' }), st('incinerator', 4.6, -3.65), st('soda', 5.75, -3.65),
     ],
     hides: [st('dumpster', 5.65, 0.05, { out: { x: 5.2, z: 1.1 } })],
@@ -128,7 +128,7 @@ const LAYOUTS = {
     staff: [{ x: -5.5, z: -2.7, w: 4.4, d: 3.9 }, { x: 3.5, z: -2.7, w: 5.8, d: 3.9 }],
     edges: [{ x: 2.0, z: 5.6, w: 2.4, d: 0.3 }],
     bounds: [-7.0, 5.8, -3.9, 4.6], span: [-7.9, 6.7],
-    onWall: { board: -6.4, clock: 4.6, pans: 1.4, poster: -1.0 },
+    onWall: { board: -6.4, clock: 4.6, pans: 1.4, poster: -0.74 },
   },
   /** Levels 9 and 10: guests in the north, staff rooms in the south, joined by a one-way belt. */
   moon: {
@@ -143,16 +143,16 @@ const LAYOUTS = {
       ...alongZ(-3.2, 0.1, 5.25, 0.6, [[3.4, 4.7]]), ...alongZ(3.5, 0.1, 5.25, 0.6, [[3.4, 4.7]]),
     ],
     tables: [table(-1.6, -2.5), table(1.2, -3.45), table(4.0, -2.5), table(-4.4, -3.45)],
-    restroom: { door: { x: -5.55, z: 0.1 }, spots: [{ x: -5.6, z: 2.5 }, { x: -4.4, z: 2.7 }], fx: 0, fz: 1 },
-    sink: { x: -7.1, z: 0.58 },
+    restroom: { door: { x: -5.55, z: 0.1 }, spots: [post(-4.02, 2.85, E), post(-7.1, 1.15, N)], mid: { x: -5.5, z: 2.5 } },
+    sink: { x: -7.1, z: 0.58 }, urinal: { x: -3.5, z: 2.85, w: 0.4, d: 0.56, r: -Math.PI / 2 },
     cart: { if: 'cart', x: -7.05, z: 2.15, w: 0.92, d: 0.76 },
     smoke: { door: { x: 4.25, z: 0.1 }, spots: [{ x: 5.0, z: 2.6 }, { x: 4.2, z: 2.0 }], fx: -1, fz: 0 },
     sign: { if: 'sign', dock: { x: -4.3, z: -0.28 }, deploy: { x: -5.55, z: 0.04 } },
     radio: { if: 'radio', x: 6.0, z: -0.6 },
     belt: { if: 'belt', x0: -6.4, x1: 5.2, z0: 3.6, z1: 4.5, vx: 1.7 },
-    spawns: [{ x: -0.5, z: 1.5 }, { x: 0.5, z: 1.5 }],
+    spawns: [{ x: -0.5, z: 1.5 }, { x: 0.5, z: 1.5 }, { x: -1.5, z: 1.5 }, { x: 1.5, z: 1.5 }],
     stations: [
-      st('shelf', -2.72, 0.6), st('chop', -1.98, 0.6), st('chop', -1.16, 0.6, { if: 'chop2' }), st('grill', 1.18, 0.6), st('grill', 2.04, 0.6, { if: 'grill2' }), st('incinerator', 2.95, 0.6),
+      st('chop', -2.62, 0.6), st('chop', -1.62, 0.6, { if: 'chop2' }), st('grill', 1.18, 0.6), st('grill', 2.04, 0.6, { if: 'grill2' }), st('incinerator', 2.95, 0.6),
       st('lettuce', -1.3, 2.45), st('tomato', -0.64, 2.45), st('carrot', 0.02, 2.45), st('bun', 0.68, 2.45), st('plate', 1.46, 2.45), st('plate', 2.32, 2.45, { if: 'plate2' }),
       st('processor', 1.6, 4.82, { d: 0.6 }), st('soda', 5.85, -3.7),
     ],
@@ -180,7 +180,7 @@ const LAYOUTS = {
       ...kindOfGear('gadget').map((id, i) => ({ id, x: -4.1 + i * 1.5, z: 1.75, w: 0.8, d: 0.7 })),
     ],
     till: { x: 5.45, z: -2.35, w: 1.3, d: 0.6 }, keeper: { x: 5.45, z: -3.15 }, exit: { x: 6.1, z: 0.9 },
-    entrance: { x: 6.1, z: 0.9 }, spawns: [{ x: -5.6, z: 0.1 }, { x: -5.6, z: 0.9 }],
+    entrance: { x: 6.1, z: 0.9 }, spawns: [{ x: -5.6, z: 0.1 }, { x: -5.6, z: 0.9 }, { x: -4.7, z: 0.1 }, { x: -4.7, z: 0.9 }],
     rooms: { hall: { name: 'Night shop', floor: 'market', x0: -6.5, x1: 6.5, z0: -4.1, z1: 3.7, at: [0, 0.5] } },
     edges: [{ x: 6.85, z: 0.9, w: 0.3, d: 2.4 }],
     bounds: [-5.8, 5.8, -3.4, 3.1], span: [-6.7, 6.7],
@@ -197,11 +197,15 @@ class DinerMap {
     this.stations = def.stations.map((s) => ({ w: 0.78, d: 0.68, ...KINDS[s.kind], ...s })).filter(on);
     this.hides = def.hides.map((h) => ({ ...HIDES[h.kind], ...h })).filter(on);
     for (const k of ['sign', 'radio', 'chute', 'belt', 'cart']) this[k] = on(def[k]) ? def[k] : null;
+    for (const k of ['restroom', 'smoke']) if (def[k]) { // where guests stand on a break, and which way they look
+      const { fx, fz, spots, mid = spots[spots.length - 1] } = def[k];
+      this[k] = { ...def[k], mid, spots: spots.map((s) => ({ fx, fz, ...s })) };
+    }
     this.toss ??= 2.5;
     this.stands ??= null; // only in the shop
     const size = (o, w, d) => o && { x: o.x, z: o.z, w, d };
     this.props = [ // block movement, not sight
-      ...this.tables.map((t) => size(t, 1.34, 0.82)), ...this.stations.map((s) => size(s, s.w, s.d)), ...this.hides, size(this.openSign, 0.84, 0.26), size(this.sink, 0.74, 0.48),
+      ...this.tables.map((t) => size(t, 1.34, 0.82)), ...this.stations.map((s) => size(s, s.w, s.d)), ...this.hides, size(this.openSign, 0.84, 0.26), size(this.sink, 0.74, 0.48), size(this.urinal, this.urinal?.w ?? 0.56, this.urinal?.d ?? 0.4),
       size(this.lamp, 0.22, 0.22), size(this.ashtray, 0.34, 0.34), size(this.radio, 0.5, 0.36), this.chute, this.cart, ...(this.stands || []), this.till,
     ].filter(Boolean);
     this.sight = this.walls.map(box);

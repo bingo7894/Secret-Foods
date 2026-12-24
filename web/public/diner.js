@@ -195,7 +195,7 @@ export class Diner {
 
   model(name, skip) {
     const key = skip ? `${name} without lid` : name;
-    if (!this.baked.has(key)) this.baked.set(key, name === 'shelf' ? this.shelfUnit() : this.models[name] ? bakeModel(this.models[name], { skip }) : this.larder.thing(name));
+    if (!this.baked.has(key)) this.baked.set(key, this.models[name] ? bakeModel(this.models[name], { skip }) : this.larder.thing(name));
     return this.baked.get(key).clone();
   }
   /** Put a baked model into the static mesh. */
@@ -218,6 +218,7 @@ export class Diner {
     const { map } = this;
     for (const t of map.tables) this.put('prop_diner_booth', t.x, t.z, [0.76, 0.88, 0.84]);
     this.put('prop_restroom_sink', map.sink.x, map.sink.z);
+    { const { x, z, r = 0 } = map.urinal; this.together(x, z, () => this.parts.push(this.stamp(this.urinal().rotateY(r).translate(x, 0, z)))); }
     this.processor = null;
     for (const s of map.stations) {
       if (s.kind === 'processor') this.processor = this.live(this.model(s.model), s.x, s.z);
@@ -256,19 +257,23 @@ export class Diner {
     }
   }
 
-  /** The supply shelf in the kitchen: whatever comes from the night shop waits here. */
-  shelfUnit() {
-    const p = [], add = (g, ...a) => p.push(part(g, ...a));
-    for (const x of [-0.29, 0.29]) for (const z of [-0.27, 0.27]) add(at(cyl(0.028, 0.032, 1.0, 10), x, 0.5, z), '#dfe6ec', 0.25, 0.8);
-    for (const [y, c] of [[0.16, '#d9a066'], [0.58, '#d9a066'], [0.99, '#e6b27a']]) add(at(slab(0.68, 0.055, 0.64), 0, y, 0), c, 0.6, 0, 0, 'wood');
-    add(at(slab(0.7, 0.07, 0.03), 0, 0.99, 0.325), '#1fb5a8', 0.45);
-    for (const x of [-0.2, 0, 0.2]) add(at(ball(0.022, 8, 6), x, 0.99, 0.345), '#ffc933', 0.4, 0, 0.8);
-    add(at(slab(0.3, 0.24, 0.34, 0.03), -0.13, 0.31, 0.06), '#e0a05c', 0.8); // cartons
-    add(at(slab(0.31, 0.03, 0.08, 0.01), -0.13, 0.43, 0.06), '#fff6e0', 0.7);
-    add(at(slab(0.2, 0.17, 0.26, 0.03), 0.17, 0.27, 0.1), '#ff8a66', 0.8);
-    add(at(cyl(0.085, 0.085, 0.2), -0.16, 0.71, 0.1), '#8fc3ff', 0.4);
-    add(at(cyl(0.075, 0.075, 0.24), 0.05, 0.73, 0.06), '#ffd1e0', 0.4);
-    add(at(cyl(0.08, 0.08, 0.16), 0.21, 0.69, 0.12), '#8ddc7c', 0.4);
+  /** The urinal, between two screens. Its back is towards -z. */
+  urinal() {
+    const p = [], add = (g, ...a) => p.push(part(g, ...a)), white = '#ffffff', steel = '#dfe6ec';
+    add(at(new RoundedBoxGeometry(0.42, 0.74, 0.11, 3, 0.05), 0, 0.66, -0.15), white, 0.14);
+    add(at(ball(0.2, 26, 16).scale(1, 0.92, 0.98), 0, 0.4, -0.03), white, 0.14); // the bowl
+    add(at(new RoundedBoxGeometry(0.36, 0.42, 0.09, 3, 0.044), 0, 0.68, -0.085), '#e4f3f8', 0.12);
+    add(at(ball(0.155, 22, 12).scale(1, 0.34, 0.8), 0, 0.555, -0.01, 0.42), '#8fc7dc', 0.1); // water in it
+    add(at(new THREE.TorusGeometry(0.165, 0.034, 10, 28).scale(1, 0.84, 1), 0, 0.565, -0.005, -Math.PI / 2 + 0.42), white, 0.12);
+    add(at(cyl(0.042, 0.042, 0.022, 16), 0.03, 0.6, 0.02, 0.42), '#ff8fc4', 0.5); // something that smells of roses
+    add(at(cyl(0.024, 0.024, 0.2, 10), 0, 1.1, -0.15), steel, 0.14, 1);
+    add(at(cyl(0.055, 0.055, 0.05, 16), 0, 1.13, -0.105, Math.PI / 2), steel, 0.14, 1);
+    add(at(cyl(0.034, 0.034, 0.06, 14), 0, 1.13, -0.1, Math.PI / 2), '#f0483e', 0.35);
+    for (const s of [-1, 1]) {
+      add(at(slab(0.04, 0.72, 0.4), s * 0.27, 0.62, -0.02), '#1fb5a8', 0.45);
+      add(at(slab(0.055, 0.045, 0.42), s * 0.27, 0.985, -0.02), '#fff6e4', 0.4);
+      add(at(cyl(0.02, 0.026, 0.27, 8), s * 0.27, 0.135, 0.13), steel, 0.2, 0.9);
+    }
     return merge(p);
   }
 

@@ -1,6 +1,6 @@
 # Bite & Hide: web version
 
-Browser port of the Godot game in this repo, with 2-player co-op. Rooms and furniture come from `../assets/models`, the
+Browser port of the Godot game in this repo, for one to four chefs, on computers and phones. Rooms and furniture come from `../assets/models`, the
 cast, the food and the kitchen tools from `models/` (see "Models" below).
 
 ```
@@ -24,13 +24,15 @@ simply there.
    themselves when the time is up.
 3. **Shift.** About two orders out of three are salads and need no meat. The rest need a guest of the right kind.
 
-| Key (one chef, or P1) | P2 on the same keyboard | What |
-| :--- | :--- | :--- |
-| WASD | arrows | walk |
-| E | Enter | use: grab, put down, serve, drag, hide |
-| Space, **hold** then let go | Right Shift | raise the knife (0.55 s), strike |
-| Space, tap | Right Shift | mop up goo and spit, snooze a body that is about to wake |
-| Q | `/` | toss what you hold |
+| Key (one chef, or P1) | P2 on the same keyboard | Gamepad (Xbox names) | What |
+| :--- | :--- | :--- | :--- |
+| WASD | arrows | left stick, cross | walk |
+| E | Enter | A | use: grab, put down, serve, drag, hide |
+| Space, **hold** then let go | Right Shift | X, RT | raise the knife (0.55 s), strike |
+| Space, tap | Right Shift | X, RT | mop up goo and spit, snooze a body that is about to wake |
+| Q | `/` | B | toss what you hold |
+| F | `.` | Y | use the item on top of the pocket, also with full hands |
+| R | `,` | RB, LB | switch to the next (or the previous) item |
 
 **Only the dish on the ticket can be served.** With any other plate the guest shakes their head, loses 3 s of
 patience, and the plate stays in the chef's hands. The order of a guest who wants what the chef carries lights up. Only the Howler eats any finished plate.
@@ -38,8 +40,9 @@ patience, and the plate stays in the chef's hands. The order of a guest who want
 Letting go before the knife is up does nothing. Chefs walk slower with the knife raised. Esc or P pauses (online the shift goes
 on behind the panel).
 
-**Gamepad** (standard layout; prompts change to the names on an Xbox, PlayStation or Nintendo pad as soon as it is used): left stick or
-cross walks, A uses, X or a right shoulder button is the knife, B or Y tosses, Start pauses. All menus work with it too, except typing a room code.
+**Gamepad** (standard layout): prompts change to the names on an Xbox, PlayStation or Nintendo pad as soon as it is used. Start pauses,
+Select shows the keys. All menus work with it too, except typing a room code. When a pad loses its connection the shift pauses, and the
+next pad that presses a button takes over.
 
 | Dish | Parts, in any order | Price |
 | :--- | :--- | :--- |
@@ -113,18 +116,19 @@ was too little for a star.
 
 | To carry and use once, three of each at most | Price | From level | What it does |
 | :--- | :--- | :--- | :--- |
-| Cake on the House | $30 |  | Serve it to a guest: all their patience is back, and they forget what they saw. |
-| Squeaky Toy | $35 | 2 | Toss it. Everybody nearby stares at it for 6 seconds. |
-| Police Donut | $45 | 5 | Toss it. An officer cannot resist and munches for 8 seconds. |
-| Smoke Bomb | $50 | 2 | Toss it. For 6 seconds nobody sees through the cloud. |
-| Sparkle Bomb | $55 | 2 | Toss it. Goo, spit and lost hats around it are gone at once. |
-| Party Disguise | $70 | 3 | Use it on a body: for 25 seconds it is just a guest who had too much fun. |
+| Cake on the House | $30 |  | Hand it to a guest beside you: all their patience is back, and they forget what they saw. |
+| Squeaky Toy | $35 | 2 | Goes flying. Everybody nearby stares at it for 6 seconds. |
+| Police Donut | $45 | 5 | Goes flying. An officer cannot resist and munches for 8 seconds. |
+| Smoke Bomb | $50 | 2 | Goes flying. For 6 seconds nobody sees through the cloud. |
+| Sparkle Bomb | $55 | 2 | Goes flying. Goo, spit and lost hats around it are gone at once. |
+| Party Disguise | $70 | 3 | For a body beside you or in your hands: for 25 seconds it is just a guest who had too much fun. |
 
 - **Tools** can be put away and taken out again at their stand.
 - **Treats** work by themselves during the next shift.
-- **Gadgets** wait on the **supply shelf** at the left end of the kitchen. Take one with Use. Toys, donuts, smoke and sparkles are
-  tossed, cake is served to a guest, a disguise goes on a body on the floor.
-- Online, each player pays for their own things and both chefs use what either of them has. The way out opens when both are ready.
+- **Gadgets** are in the chef's **pocket**. One key switches between them, one uses the one on top, hands full or not. The bar at the lower
+  right shows the pocket; on a phone the item button does. Chefs at one screen share one bag, each with their own choice on top.
+- Online, each player pays for their own things. Tools work for everybody, gadgets stay with the chef who bought them. The way out
+  opens when everybody is ready.
 - **The cart:** Use puts the body in tow under the cloth. The cart can be left standing and picked up again. The wake clock runs,
   and pushing it into a table for 0.16 s takes the cloth off; the cart is then back after 9 s, otherwise after 3 s.
 - Names, prices and texts are in `shared/gear.js`, the shop itself is in `shared/market.js`, what gadgets do in
@@ -163,7 +167,7 @@ after real playtests.
 
 `npm run build` writes `dist/`, about 1.1 MB in total. Every link in it is relative.
 
-- **Solo and shared keyboard:** upload `dist/` to any static host (itch.io, GitHub Pages, Netlify). The online room
+- **Solo and one screen:** upload `dist/` to any static host (itch.io, GitHub Pages, Netlify). The online room
   buttons hide themselves when there is no co-op server.
 - **With online rooms, one host:** any Node service that supports WebSockets. Deploy the **whole repo**, build with
   `npm --prefix web install && npm --prefix web run build`, start with `node web/server.js`. Rooms live in memory, so run one instance.
@@ -172,12 +176,29 @@ after real playtests.
 
 ## Playing together
 
-- **One screen:** "Two chefs here". P1: WASD, E, Space, Q. P2: arrows, Enter, Right Shift, `/`. With one gamepad, that is player 2
-  beside the keyboard; with two, each player has one.
-- **Team drag:** the second chef takes the other end of a dragged body with Use. Together they walk at full speed.
+One to four chefs, each with a colour, a face and a ring of their own.
+
+- **One screen:** "Play together here" opens "Who is cooking?". Everybody presses their Use key to join: two fit on one keyboard, the
+  others need gamepads. The same key once more starts, the toss key leaves.
+- **Online:** "Create online room", then let the others scan the QR code, send the invite link or tell them the 4-letter code. Somebody can
+  still walk in during a shift. A page that loses its connection tries three times to walk back in.
+- **On the same Wi-Fi:** the QR code of a room made on `localhost` already holds the address of this computer. Allow Node through the firewall.
+- **Star goals** grow with the crew: x1.5 for two, x1.9 for three, x2.2 for four. More guests wait for food at the same time, too.
+  Whoever joins late does not make the stars dearer.
+- **The first kitchens** get a second chop board, plating counter and grill for two or more chefs.
+- **Characters are solid** (`shared/crowd.js`). Chefs push each other, guests on their feet give way a little, an officer never does.
+  Whoever is stuck for about half a second squeezes past, so nobody can block a door for good.
+- **Team drag:** another chef takes the other end of a dragged body with Use. Together they walk at full speed.
 - **Small talk:** Use beside a guest at a table, with empty hands. They look at that chef for 5 s, once per guest. Works alone, too.
-- **Online:** "Create online room", then send the 4-letter code or the invite link. Phones get touch controls.
-  On the same Wi-Fi, open the `same network` address that `npm start` prints (allow Node through the firewall).
+
+## On a phone
+
+- The left thumb steers: the stick appears where it touches down. On the right are Use, Knife, Toss, the item on top of the pocket and the
+  arrows that switch it.
+- Sideways the kitchen is biggest, upright works too. Tickets are one line each, and names of stations only show close to the chef.
+- The first tap on Play asks for the full screen and keeps the screen awake. iPhones do not let web pages go full screen: "Add to Home Screen"
+  does the same (`public/app.webmanifest`).
+- With one phone each, use an online room. Several chefs on one phone need gamepads.
 
 ## Code
 
@@ -189,12 +210,14 @@ after real playtests.
 | `shared/minds.js` | What guests make of what they see |
 | `shared/gear.js`, `market.js`, `gadgets.js` | What the night shop sells, the shop itself, and the things that are used by hand |
 | `shared/twists.js`, `raccoon.js` | The surprises, streak, small talk and dares |
+| `shared/crowd.js` | Solid characters: who pushes whom, and squeezing past |
 | `shared/levels.js` | The ten levels: map, guests, menu, timing, star goals, lessons |
 | `shared/world.js` | The four maps and the shop as data, collision, line of sight, walking routes |
 | `server.js` | Serves `dist/` and runs the authoritative co-op rooms (WebSocket) |
 | `build.mjs`, `public/models.js` | Bundling, and packing all `.glb` files into one small download |
 | `public/main.js`, `game.js`, `input.js`, `audio.js` | Menus, lessons and HUD, online client with movement prediction, controls, synthesised sound |
 | `public/cards.js`, `progress.js` | Pictures and texts of the opening cards; saved stars, dares, savings and gear |
+| `public/phone.js`, `qr.js` | Full screen, screen lock and hints for phones; the QR code of the invite |
 | `public/paper.js` | The morning paper |
 | `public/view.js` | Characters, items, labels, camera and effects for one snapshot. No game rules |
 | `public/twists.js` | How the surprises look: darkness, disco floor, the sea, floating, raccoon and cupid |
@@ -253,6 +276,9 @@ How guests are directed (`wish`, `direct`, `arrive`, `nextOrder` and `sendOnBrea
   who keeps up. Every served guest moves the shift towards one or the other, by how much patience they had left.
 - The start is gentle, the last 40% is a rush, and it calms down while there is a mess to hide or the police are around.
 - Somebody new comes within 2 s when nobody is waiting for food.
+- **The restroom is for one.** Boars and Octo-folk stand at the urinal with their back to the room, then wash at the sink for two or three
+  seconds (rude guests and every seventh skip that). Deer go straight to the sink. Whoever has to go while it is taken waits
+  at the table, and the door says "Occupied!".
 - Only one guest at a time leaves the table on their own. When meat is needed, it is one who can supply it, and they stay
   away for 10 to 14 s instead of 4.5 to 7 s. Soda and radio can still send a second one.
 - Only one or two meat orders are open at a time (`meats` in the level table).

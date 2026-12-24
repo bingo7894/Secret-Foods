@@ -3,16 +3,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Sim, S, K, ACT, PLATE, RECIPES, BOAR, DEER, DT, BURN_TIME, CHOP_VEG, CHOP_MEAT, COOK_TIME, MAX_SODA } from '../shared/sim.js';
 import { CLOCK_TIME, GEAR, LONGER_NAP, kindOfGear, validKit } from '../shared/gear.js';
-import { DISGUISE_TIME, DONUT_TIME, GADGET_ITEM, SMOKE_TIME, TOY_TIME, shelfStock } from '../shared/gadgets.js';
+import { DISGUISE_TIME, DONUT_TIME, SMOKE_TIME, TOY_TIME, picked, pocketOf } from '../shared/gadgets.js';
 import { shopTarget } from '../shared/market.js';
 import { callPolice, SIREN_TIME } from '../shared/police.js';
 import { Nav, shopMap } from '../shared/world.js';
 import { at, knockOut, lay, popups, press, run, seat, setup, stand, station, swing, use, wait } from './kit.js';
 
 const goo = (sim, x, z) => { const g = { id: sim.nextId++, sp: BOAR, x, z, scrub: 0 }; sim.goos.push(g); return g; };
-/** Take one gadget from the shelf. */
-const take = (sim, p, id) => { for (let i = 0; i < 9 && p.held?.k !== GADGET_ITEM[id]; i++) use(sim, p, 'shelf'); assert.equal(p.held?.k, GADGET_ITEM[id]); };
-const finish = (sim) => { sim.cash = sim.cfg.stars[0]; sim.finish(false); };
+/** Switch to one gadget in the pocket and use it. */
+const pull = (sim, p, id) => { for (let i = 0; i < 9 && picked(sim, p) !== id; i++) press(sim, p, ACT.NEXT); assert.equal(picked(sim, p), id); press(sim, p, ACT.ITEM); };
+const finish = (sim) => { [sim.cash] = sim.goals; sim.finish(false); };
 
 test('what the shop sells: every thing has a stand, a price and a text that fits', () => {
   const map = shopMap(), chef = new Nav(map.solid, 0.31);
@@ -61,7 +61,7 @@ test('the way through the shop: walk in, buy, walk out to the next level', () =>
   press(sim, p);
   press(sim, q);
   assert.deepEqual([sim.state, sim.level, sim.gear, p.ready], ['ready', 3, ['mop'], false]);
-  assert.deepEqual(shelfStock(sim), { cake: 1 });
+  assert.deepEqual([pocketOf(sim, p), pocketOf(sim, q)], [{ cake: 1 }, {}]); // everybody carries their own
 });
 
 test('the shop after a failed shift, from the board, and when one chef drops out', () => {
@@ -139,35 +139,47 @@ test('tools: knife, grill, tank, gloves, shoes, pillow, scanner and the tip jar'
   assert.equal(sim.raid.siren, SIREN_TIME * 2);
 });
 
-test('the supply shelf: shows what is there, passes it out, takes it back', () => {
-  const { sim, p } = setup({ level: 5, kit: { cake: 1, smoke: 2, disguise: 1 } }), st = station(sim, 'shelf'), stock = () => shelfStock(sim);
-  assert.equal(st.item.k, K.CAKE);
-  use(sim, p, 'shelf');
-  assert.deepEqual([p.held.k, stock()], [K.CAKE, { smoke: 2, disguise: 1 }]);
-  press(sim, p);
-  assert.deepEqual([p.held.k, stock()], [K.SMOKE, { cake: 1, smoke: 1, disguise: 1 }]);
-  press(sim, p);
-  press(sim, p);
-  assert.equal(p.held.k, K.CAKE); // once around
-  p.held = sim.makeItem(K.TOMATO);
-  sim.useStation(p, st);
-  assert.equal(p.held.k, K.TOMATO);
-  p.held = sim.makeItem(K.SMOKE);
-  use(sim, p, 'incinerator');
-  assert.equal(p.held.k, K.SMOKE);
+test('the pocket: one key switches, one key uses, and the hands stay free for work', () => {
+  const { sim, p } = setup({ level: 5, kit: { cake: 1, smoke: 2, disguise: 1 } }), top = () => sim.snapshot().players[0].pick, turn = (act) => { press(sim, p, act); return top(); };
+  assert.deepEqual([top(), pocketOf(sim, p)], ['cake', { cake: 1, smoke: 2, disguise: 1 }]);
+  assert.deepEqual([turn(ACT.NEXT), turn(ACT.NEXT), turn(ACT.NEXT), turn(ACT.PREV), turn(ACT.PREV)], ['smoke', 'disguise', 'cake', 'disguise', 'smoke']);
+  const tomato = p.held = sim.makeItem(K.TOMATO);
+  at(p, -1, 1, 1, 0);
+  press(sim, p, ACT.ITEM);
+  assert.deepEqual([p.held, top(), pocketOf(sim, p), sim.items.map((i) => i.k)], [tomato, 'smoke', { cake: 1, smoke: 1, disguise: 1 }, [K.SMOKE]]);
+  press(sim, p, ACT.ITEM);
+  assert.deepEqual([top(), pocketOf(sim, p)], ['disguise', { cake: 1, disguise: 1 }]); // the last one is gone, the next kind moves up
+  sim.takeEvents();
+  press(sim, p, ACT.ITEM); // nobody lies here: it stays in the pocket
+  assert.match(popups(sim).join(), /BESIDE A BODY/);
+  assert.deepEqual(pocketOf(sim, p), { cake: 1, disguise: 1 });
   const none = setup({ level: 1 });
-  use(none.sim, none.p, 'shelf');
-  assert.equal(none.p.held, null);
+  press(none.sim, none.p, ACT.NEXT);
+  press(none.sim, none.p, ACT.ITEM);
+  assert.deepEqual([none.sim.items, none.sim.snapshot().players[0].pick], [[], '']);
   assert.match(popups(none.sim).join(), /EMPTY/);
+});
+
+test('a throw from the pocket works with a body in tow', () => {
+  const { sim, p } = setup({ level: 5, kit: { smoke: 1, disguise: 1 } }), b = lay(sim, BOAR, -1, 1.4);
+  at(p, -1, 0.8, 0, 1);
+  press(sim, p);
+  assert.equal(p.drag, b);
+  pull(sim, p, 'disguise');
+  assert.deepEqual([b.fancy, p.drag, sim.evidenceCount()], [DISGUISE_TIME, b, 0]);
+  pull(sim, p, 'smoke');
+  run(sim, 0.7);
+  assert.deepEqual([sim.clouds.length, p.drag], [1, b]);
 });
 
 test('cake: all the patience back, and doubts are gone', () => {
   const { sim, p } = setup({ level: 5, kit: { cake: 2 } }), c = seat(sim, DEER, 0);
   Object.assign(c, { left: 3, notice: 0.9 });
-  take(sim, p, 'cake');
+  at(p, 6, -3);
+  pull(sim, p, 'cake'); // nobody around to give it to
+  assert.deepEqual(sim.bags[0].kit, { cake: 2 });
   Object.assign(p, sim.approach(c));
-  sim.takeEvents();
-  press(sim, p);
+  pull(sim, p, 'cake');
   assert.deepEqual([p.held, c.left, c.notice, c.served, sim.tally.cakes, sim.bags[0].kit], [null, c.max, 0, 0, 1, { cake: 1 }]);
 });
 
@@ -176,12 +188,11 @@ test('smoke: nobody sees through it for a while', () => {
   c.left = 1e9;
   lay(sim, BOAR, spot.x, spot.z);
   assert.ok(sim.canSee(c, spot));
-  take(sim, p, 'smoke');
   at(p, spot.x, spot.z - 2.4, 0, 1);
-  press(sim, p, ACT.TOSS);
+  pull(sim, p, 'smoke');
   run(sim, 0.7);
   assert.equal(sim.clouds.length, 1);
-  assert.deepEqual([sim.canSee(c, spot), sim.items.length, shelfStock(sim)], [false, 0, {}]);
+  assert.deepEqual([sim.canSee(c, spot), sim.items.length, pocketOf(sim, p)], [false, 0, {}]);
   run(sim, SMOKE_TIME - 1);
   assert.equal(c.st, S.SEATED);
   run(sim, 3);
@@ -191,9 +202,8 @@ test('smoke: nobody sees through it for a while', () => {
 test('squeaky toy: everybody around looks at it', () => {
   const { sim, p } = setup({ level: 5, kit: { toy: 1 } }), c = seat(sim, DEER, 0), { fx } = c;
   c.left = 1e9;
-  take(sim, p, 'toy');
   at(p, c.x, c.z + 1.2, 0, 1);
-  press(sim, p, ACT.TOSS);
+  pull(sim, p, 'toy');
   run(sim, 1.6);
   assert.equal(sim.toys.length, 1);
   assert.ok(c.fz > 0.9);
@@ -205,18 +215,16 @@ test('sparkle bomb: cleans everything around it, only the radio stays', () => {
   const { sim, p } = setup({ level: 5, kit: { sparkle: 1 } });
   goo(sim, -2, 1); goo(sim, -1, 1.4); goo(sim, -5.5, -2.5);
   for (const k of [K.CAP, K.TOMATO, K.RADIO]) sim.items.push(Object.assign(sim.makeItem(k), { x: -1.6, z: 0.9 }));
-  take(sim, p, 'sparkle');
   at(p, -4, 0.7, 1, 0);
-  press(sim, p, ACT.TOSS);
+  pull(sim, p, 'sparkle');
   run(sim, 1);
   assert.deepEqual([sim.goos.length, sim.items.map((i) => i.k)], [1, [K.TOMATO, K.RADIO]]);
 });
 
 test('party disguise: a body that looks like a tired guest, until the moustache falls off', () => {
   const { sim, p } = setup({ level: 5, kit: { disguise: 1 } }), c = seat(sim, DEER, 0), b = lay(sim, BOAR, c.x + c.fx * 1.8, c.z + 0.3);
-  take(sim, p, 'disguise');
   at(p, b.x, b.z + 0.9, 0, -1);
-  press(sim, p);
+  pull(sim, p, 'disguise');
   assert.deepEqual([p.held, b.fancy, sim.evidenceCount(), p.drag], [null, DISGUISE_TIME, 0, null]);
   c.left = 1e9;
   run(sim, 5);
@@ -234,10 +242,9 @@ test('police donut: the officer walks over, eats it, and sees nothing meanwhile'
   run(sim, sim.raid.siren + 3);
   const { cop } = sim.raid;
   assert.ok(cop);
-  take(sim, p, 'donut');
   at(p, -4.5, 1, 1, 0);
-  press(sim, p, ACT.TOSS);
-  assert.deepEqual(sim.bags[0].kit, {}); // used up as soon as it is on the floor
+  pull(sim, p, 'donut');
+  assert.deepEqual(sim.bags[0].kit, {});
   let ate = false;
   for (let i = 0; i < 12 / DT && !ate; i++) { sim.step(); ate = cop.eat > 0; }
   assert.ok(ate, 'did not find it');
@@ -248,7 +255,7 @@ test('police donut: the officer walks over, eats it, and sees nothing meanwhile'
   assert.deepEqual([cop.x, cop.z, cop.sees], [x, z, null]);
 });
 
-test('two bags: the owner of a gadget hears that it is gone, and gear of one helps both', () => {
+test('two bags: everybody uses their own gadgets, the owner hears that one is gone, and gear of one helps both', () => {
   const { sim, p } = setup({ level: 5 }), q = sim.addPlayer('b');
   sim.finish(true);
   sim.setBags([{ who: 'a', gear: ['mop'], kit: {} }, { who: 'b', gear: ['cart'], kit: { cake: 1, coffee: 1 } }]);
@@ -260,9 +267,11 @@ test('two bags: the owner of a gadget hears that it is gone, and gear of one hel
   const told = () => sim.takeEvents().filter((e) => e.t === 'u');
   assert.deepEqual(told(), [{ t: 'u', who: 'b', id: 'coffee' }]);
   const c = seat(sim, BOAR, 0);
-  take(sim, p, 'cake');
   Object.assign(p, sim.approach(c));
-  press(sim, p);
-  assert.deepEqual(told(), [{ t: 'u', who: 'b', id: 'cake' }]);
-  assert.ok(q && swing && knockOut);
+  Object.assign(q, sim.approach(c));
+  press(sim, p, ACT.ITEM);
+  assert.deepEqual([told(), sim.tally.cakes], [[], 0]);
+  pull(sim, q, 'cake');
+  assert.deepEqual([told(), sim.tally.cakes], [[{ t: 'u', who: 'b', id: 'cake' }], 1]);
+  assert.ok(swing && knockOut);
 });

@@ -75,9 +75,10 @@ if 'sheet' in opt:
     d = opt['sheet']
     if not only or 'people' in only:
         import math
-        for tag, hide, turn, tilt in (('a', ('KO', 'Open', 'Head_B', 'Top_B', 'Sheath', 'Mop'), 0, 24), ('b', ('Eyes', 'Head_A', 'Top_A', 'Knife', 'Sheath'), 28, 42), ('c', ('KO', 'Open', 'Head_B', 'Top_B', 'Mop'), 140, 42)):
+        for tag, head, hide, turn, tilt in (('a', 'A', ('KO', 'Open', 'Top_B', 'Sheath', 'Mop'), 0, 24), ('b', 'B', ('Eyes', 'Top_A', 'Knife', 'Sheath'), 28, 42), ('c', 'A', ('KO', 'Open', 'Top_B', 'Mop'), 140, 42), ('d', 'C', ('KO', 'Open', 'Top_B', 'Sheath', 'Mop'), 0, 24), ('e', 'D', ('KO', 'Open', 'Top_B', 'Sheath', 'Mop'), 15, 24)):
             for o in bpy.data.objects:
-                o.hide_render = o.name.split('.')[-1] in hide
+                part = o.name.split('.')[-1]
+                o.hide_render = part in hide or (part.startswith('Head_') and part != f'Head_{head}')
                 if o.name.endswith('.Body'):
                     o.rotation_euler.z = math.radians(turn)
             look.sheet(os.path.join(d, f'people_{tag}.png'), 6.4, 1.9, (1900, 620), tilt, (0, 0, 0.72))

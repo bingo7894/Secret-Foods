@@ -240,8 +240,8 @@ export function poseChef(p, o) {
 // ------------------------------------------------------------------ guests
 const GAIT = [[0.7, 0.13], [0.95, 0.05], [0.5, 0.06]]; // boars waddle, deer trot, octo-folk ripple
 /**
- * o: sp, phase, go, T, pose: 'sit' | 'eat' | 'wash' | 'smoke' | 'look' | 'shock' | 'panic' | 'stun' | 'happy' | 'walk',
- * hurry 0..1 (patience running out), huh 0..1 (has noticed something)
+ * o: sp, phase, go, T, pose: 'sit' | 'eat' | 'pee' | 'wash' | 'smoke' | 'look' | 'shock' | 'panic' | 'stun' | 'happy' | 'walk',
+ * hurry 0..1 (patience running out), huh 0..1 (has noticed something), urge (has to go, but somebody is in there)
  */
 export function poseGuest(p, o) {
   const { T, go, sp, pose } = o, [step, roll] = GAIT[sp] || GAIT[0], t = T + p.seed * 3;
@@ -262,6 +262,18 @@ export function poseGuest(p, o) {
       p.turn('ArmR', -1.05 - tap * 0.3, 0, 0.12); // drums on the table when it takes too long
       p.turn('Head', 0.02 - tap * 0.03, Math.sin(t * 0.8) * 0.2, Math.sin(t * 1.1) * 0.05);
       p.brows(o.hurry > 0.55 ? (o.hurry - 0.4) * 1.5 : -0.2);
+      if (o.urge) { // knees together, bobbing up and down
+        const w = Math.sin(T * 13);
+        p.turn('ArmL', 0.45, 0, -0.42);
+        p.turn('ArmR', 0.45 + tap * 0.3, 0, 0.42);
+        p.legs(Math.abs(w) * 0.12, -0.24);
+        p.turn('LegL', w * 0.16);
+        p.turn('LegR', -w * 0.16);
+        p.turn('Body', 0.12, 0, w * 0.07);
+        p.move('Body', 0, Math.abs(w) * 0.035, 0);
+        p.brows(-1.3);
+        return 30;
+      }
       if (o.no) { // not what they ordered
         p.turn('Head', 0, Math.sin(T * 19) * 0.55);
         p.turn('ArmR', -0.9, 0, 0.2);
@@ -293,12 +305,26 @@ export function poseGuest(p, o) {
       p.show('Eyes', 0.6);
       p.squash = -0.06;
       return 18;
-    case 'wash': // at the mirror: straightens up, whistles a tune
-      p.turn('ArmL', -1.9 + Math.sin(t * 7) * 0.25, 0, 0.3);
-      p.turn('ArmR', -0.35, 0, -0.5);
-      p.turn('Head', -0.05, Math.sin(t * 2) * 0.35, Math.sin(t * 4) * 0.1);
-      p.turn('Body', 0, 0, Math.sin(t * 2) * 0.05);
+    case 'pee': // back to the room, legs apart, whistles at the ceiling
+      p.arms(-0.62, -0.5);
+      p.legs(0, 0.17);
+      p.turn('Body', -0.05, 0, Math.sin(t * 1.9) * 0.035);
+      p.turn('Head', -0.2 + Math.sin(t * 3.8) * 0.03, Math.sin(t * 1.9) * 0.24, Math.sin(t * 1.9) * 0.12);
+      p.turn('Top', 0, 0, Math.sin(t * 3.8) * 0.03);
+      p.brows(-0.6);
       break;
+    case 'wash': { // bent over the sink: both hands full of water, up to the face, and down again
+      const c = Math.sin(t * 3.1), up = clamp(c * 2.2 + 0.7), rub = up * Math.sin(T * 24) * 0.12;
+      p.turn('ArmL', lerp(-1.0, -2.15, up) + rub, 0, -0.42);
+      p.turn('ArmR', lerp(-1.0, -2.15, up) - rub, 0, 0.42);
+      p.turn('Body', 0.26 - up * 0.06);
+      p.turn('Head', 0.2 + up * 0.12, rub * 0.4);
+      p.show('Eyes', up > 0.4 ? 0.12 : 1);
+      p.brows(-0.3);
+      p.squash = up * 0.02;
+      rate = 20;
+      break;
+    }
     case 'smoke': { // a break outside: leans back, one hand up now and then
       const up = clamp(Math.sin(t * 1.2) * 2.4 - 0.6);
       p.turn('ArmR', -0.3 - up * 1.75, 0, 0.35 * up - 0.15);

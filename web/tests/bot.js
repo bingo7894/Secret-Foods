@@ -17,7 +17,8 @@ const BIN = { [P.LETTUCE]: ['lettuce', K.LETTUCE], [P.TOMATO]: ['tomato', K.TOMA
 export class Bot {
   /** `think`: pause between two actions in seconds. `care`: looks out for witnesses before a blow or a drag. */
   constructor(sim, id, { think = 0.3, care = true } = {}) {
-    Object.assign(this, { sim, p: sim.players.get(id), id, think, care, wait: 0, job: null, age: 0, foe: null, sure: 0, held: 0, trash: null });
+    Object.assign(this, { sim, p: sim.players.get(id), id, think, care, wait: 0, job: null, age: 0, foe: null, sure: 0, held: 0, trash: null, still: 0, aside: 0, way: 0, last: { x: 0, z: 0 } });
+    (sim.bots ??= []).push(this); // cooks who work together split the jobs
   }
 
   tick() {
@@ -32,6 +33,11 @@ export class Bot {
     if (!this.job || this.age > 0.35 || !(this.job.ok?.() ?? true)) { this.job = this.choose(); this.age = 0; }
     let mx = 0, mz = 0, act = 0;
     const j = this.job;
+    // Somebody is in the way: use things from where it stands if they are in reach, else step aside for a moment.
+    this.still = p.mv && dist(p, this.last) < 0.03 ? this.still + DT : Math.max(0, this.still - DT * 2);
+    this.last = { x: p.x, z: p.z };
+    if (this.still > 0.35 && sim.players.size > 1) { this.still = 0; this.aside = 0.35; this.way = p.r + (p.slot % 2 ? 1 : -1) * 1.9; if (j) j.near = Math.max(j.near ?? 0.25, 0.95); }
+    if ((this.aside -= DT) > 0 && !(j && dist(p, j.at()) < (j.near ?? 0.25))) return sim.command(this.id, Math.sin(this.way), Math.cos(this.way), 0);
     if (j) {
       const at = j.at();
       if (dist(p, at) > (j.near ?? 0.25)) {
@@ -40,7 +46,7 @@ export class Bot {
       } else if (this.wait <= 0 && j.foe) {
         if (!j.alone || j.alone()) { this.foe = j.foe; this.job = null; this.age = 0; return this.attack(true); }
       } else if (j.station !== undefined && reachFor(p, sim.map, sim).station !== j.station) { // turn towards it
-        j.near = 0.6; // a step to the side is fine while turning
+        j.near = Math.max(j.near ?? 0, 0.6); // a step to the side is fine while turning
         const s = sim.stations[j.station], d = dist(p, s) || 1;
         [mx, mz] = [(s.x - p.x) / d, (s.z - p.z) / d];
       } else if (this.wait <= 0 && j.act) {
@@ -67,6 +73,8 @@ export class Bot {
     const nav = navOf(this.sim.map), { map } = this.sim;
     return [0.72, 0.8, 0.9, 1.1].flatMap((d) => [[0, d], [0, -d], [d, 0], [-d, 0], [d * 0.7, d * 0.7], [-d * 0.7, d * 0.7]]).map(([x, z]) => ({ x: o.x + x, z: o.z + z })).find((a) => nav.free(a.x, a.z) && !map.wallBetween(a.x, a.z, o.x, o.z)) || o;
   }
+  /** Pick something up. What lies between furniture is taken from as close as it gets. */
+  grab(i) { return { at: () => i, near: navOf(this.sim.map).free(i.x, i.z) ? 0.4 : 0.8, act: ACT.INTERACT, ok: () => this.sim.items.includes(i) }; }
   use(o, extra = {}) {
     const at = this.front(o), station = this.sim.stations.indexOf(o);
     return { at: () => at, act: ACT.INTERACT, ok: () => true, ...(station >= 0 && { station }), ...extra };
@@ -98,7 +106,7 @@ export class Bot {
           g.z += g.fz * k;
           go -= k;
         }
-        if (!g.way.length && (g.st === S.GOING_RESTROOM || g.st === S.GOING_SMOKING)) Object.assign(g, { fx: sim.map[g.where].fx, fz: sim.map[g.where].fz });
+        if (!g.way.length && (g.st === S.GOING_RESTROOM || g.st === S.GOING_SMOKING)) Object.assign(g, { fx: sim.map[g.where].spots[g.at].fx, fz: sim.map[g.where].spots[g.at].fz });
         return false;
       });
     });
@@ -134,9 +142,11 @@ export class Bot {
   cook(want) {
     const { sim, p } = this, by = (list) => [...list].sort((a, b) => dist(a, p) - dist(b, p))[0], all = (kind) => sim.stations.filter((s) => s.kind === kind);
     const counters = all('plate'), boards = all('chop'), grills = all('grill'), proc = all('processor')[0], taken = new Set();
-    const others = [...sim.players.values()].filter((q) => q !== p && q.held).map((q) => q.held.k);
+    const others = [...sim.players.values()].filter((q) => q !== p && q.held).map((q) => q.held.k), crew = sim.bots.filter((b) => b !== this && b.job && !b.p.held);
+    const planned = new Set(crew.map((b) => sim.stations[b.job.station])); // where the others are heading
+    for (const s of planned) for (const [kind, k] of Object.values(BIN)) if (s?.kind === kind) others.push(k);
     const loose = sim.items.filter((i) => !i.fly && !isEvidence(i.k) && i.k !== K.BURNT);
-    const pick = (i) => ({ at: () => i, near: 0.4, act: ACT.INTERACT, ok: () => sim.items.includes(i) });
+    const pick = (i) => this.grab(i);
     for (const dish of want) {
       const need = RECIPES[dish].parts, whole = PLATE + need;
       if (others.includes(whole)) continue;
@@ -152,18 +162,20 @@ export class Bot {
       }
       for (const part of partsOf(need & ~have)) {
         if (others.some((k) => partOf(k) === part)) continue;
+        if ([...boards, ...grills].some((s) => planned.has(s) && s.item && partOf(s.item.k) === part)) continue;
         const ready = by([...boards, ...grills].filter((s) => s.item && partOf(s.item.k) === part)) || loose.find((i) => partOf(i.k) === part);
         if (ready) return ready.kind ? this.use(ready) : pick(ready);
         if (part === P.BUN) return this.use(by(all('bun')));
         const meat = part >= P.BOAR ? Math.log2(part / P.BOAR) : -1, raw = meat < 0 ? BIN[part][1] : K.RAW_BOAR + meat;
         const started = boards.find((s) => s.item && s.item.k === raw && ![...sim.players.values()].some((q) => q.work === sim.stations.indexOf(s)));
         if (started) return this.use(started);
-        if (others.includes(raw) || boards.some((s) => s.item?.k === raw) || others.includes(raw + 4)) continue;
-        if (meat >= 0) {
+        if (boards.some((s) => s.item?.k === raw) || others.includes(raw + 4)) continue;
+        if (meat >= 0) { // what is chopped goes on the grill first: somebody may be waiting for the board
           const cut = boards.find((s) => s.item?.k === raw + 4) || loose.find((i) => i.k === raw + 4);
           if (grills.some((s) => s.item?.k === raw + 4)) continue;
           if (cut) { if (grills.some((s) => !s.item)) return cut.kind ? this.use(cut) : pick(cut); continue; }
         }
+        if (others.includes(raw)) continue;
         if (!boards.some((s) => !s.item)) { // clear the board
           const full = boards.find((s) => !isChoppable(s.item.k) && !want.some((d) => RECIPES[d].parts & partOf(s.item.k))); // nobody needs it right now
           if (!full || (isCutMeat(full.item.k) && !grills.some((s) => !s.item))) continue;
@@ -179,6 +191,9 @@ export class Bot {
     // Every counter holds something that nobody asked for: throw one away.
     const wrong = want.length && counters.every((s) => s.item) && counters.find((s) => !want.some((d) => (mask(s) & RECIPES[d].parts) === mask(s)));
     if (wrong) { this.trash = wrong.item; return this.use(wrong); }
+    // Several cooks got in each other's way: every board holds something ready that fits nowhere.
+    const jam = want.length && sim.players.size > 1 && this.still <= 0 && !others.length && boards.every((s) => s.item && !isChoppable(s.item.k)) && boards.find((s) => !isCutMeat(s.item.k) && !planned.has(s) && !want.some((d) => counters.some((q) => q.item && isPlate(q.item.k) && (mask(q) & RECIPES[d].parts) === mask(q) && partOf(s.item.k) & RECIPES[d].parts & ~mask(q))));
+    if (jam) { this.trash = jam.item; return this.use(jam); }
     return null;
     function mask(s) { return s.item.k - PLATE; }
   }
@@ -229,11 +244,11 @@ export class Bot {
     if (witness && dist(witness, p) < 4) return { at: () => witness, near: 1.5, foe: witness, ok: () => sim.customers.includes(witness) };
     const body = by(sim.bodies.filter((b) => !b.hidden && !b.by)), clear = (o) => o.cart || !this.care || !this.risky(this.front(proc), o);
     if (body && ((procFree && (clear(body) || (sim.cart === 0 && inside(map.rooms.restroom, body)))) || spots.some((h) => dist(h, body) < 5) || (map.chute && inside(map.rooms.restroom, body)))) return { at: () => body, near: 1.1, act: ACT.INTERACT, ok: () => !body.by && !body.hidden };
-    const goo = by(sim.goos);
-    if (goo) return { at: () => goo, near: 1.2, act: ACT.BONK, ok: () => sim.goos.includes(goo) };
+    const goo = by(sim.goos.filter((g) => !sim.bots.some((b) => b !== this && b.p !== p && b.job?.goo === g)));
+    if (goo) return { goo, at: () => goo, near: 1.2, act: ACT.BONK, ok: () => sim.goos.includes(goo) };
     const clue = by(sim.items.filter((i) => isEvidence(i.k) && !i.fly));
     if (body && proc.item && boards.some((b) => !b.item)) return this.use(proc); // the body has to go in there
-    if (clue) return { at: () => clue, near: 0.4, act: ACT.INTERACT, ok: () => sim.items.includes(clue) };
+    if (clue) return this.grab(clue);
 
     // Before the doors open: one salad on every counter and a board with something ready.
     if (sim.state === 'prep') {
@@ -269,7 +284,7 @@ export class Bot {
     }
     if (next) return next;
     const soon = need >= 0 && !copNear && by(sim.customers.filter((c) => c.sp === need && (c.st === S.GOING_RESTROOM || c.st === S.GOING_SMOKING)));
-    if (soon) return { at: () => map[soon.where].spots[1], near: 0.6 };
+    if (soon) return { at: () => map[soon.where].mid, near: 0.6 };
     const spit = by(sim.splats);
     if (spit) return { at: () => spit, near: 0.9, act: ACT.BONK, ok: () => sim.splats.includes(spit) };
     if (need >= 0 && !copNear && sim.soda && one('soda') && seated.some((c) => c.sp === need && c.meat !== need) && procFree && this.think < 1) return this.use(one('soda'));

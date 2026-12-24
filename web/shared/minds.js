@@ -4,6 +4,7 @@
 //   3  they go and look for that neighbour, and a witness tells the others where to look
 // Everything a guest does here is announced (a question mark, a label, a turned head), so the chef can still react.
 import { S, dist } from './util.js';
+import { inside } from './world.js';
 
 const [GOLD, ORANGE, SKY, GREY] = ['#FFD23F', '#FF9B3D', '#7AE0FF', '#E8E0F0'];
 const GAZE = 2.2; // seconds a guest keeps looking where something was
@@ -40,12 +41,14 @@ export function wonder(sim, c) {
 function check(sim, c, q, text, where = '') {
   const { guests } = sim.map, to = { x: q.x, z: q.z };
   if (sim.lesson || c.st !== S.SEATED || c.wolf || c.love > 0 || c.chat > 0 || c.eat > 0 || sim.customers.some((o) => o.st === S.CHECKING)) return false;
+  const restroom = where === 'restroom' || inside(sim.map.rooms.restroom, to);
+  if (restroom && sim.taken(c)) return false; // one at a time in there
   const cell = guests.near(to);
   if (!cell || dist(cell, to) > 1.3 || !guests.path(c, cell)) return false;
   c.mind.calm = CHECK_AGAIN;
   sim.standUp(c);
   c.st = S.CHECKING;
-  c.where = where;
+  c.where = where || (restroom ? 'restroom' : '');
   c.look = CHECK_TIME;
   c.mind.look = to;
   sim.walk(c, cell);
@@ -72,8 +75,9 @@ export function mindful(sim, c, dt) {
   if (c.st !== S.SEATED || sim.lesson || c.wolf) return;
   if (m.miss > 0 && (m.miss -= dt) <= 0) {
     const place = sim.map[m.place];
-    if (brains >= 3 && place && check(sim, c, place.spots[place.spots.length - 1], 'Where are they?', m.place)) return;
     if (!place) return;
+    if (brains >= 3 && m.place === 'restroom' && sim.taken(c)) { m.miss = 1; return; } // waits until the door is free
+    if (brains >= 3 && check(sim, c, place.mid, 'Where are they?', m.place)) return;
     glance(m, place.door, 4);
     sim.addSusp(3);
     sim.sfx('huh');

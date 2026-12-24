@@ -1,7 +1,7 @@
 // What the night shop sells, see market.js. Three kinds of things:
 //   tool    kept for good, can be put away again
 //   treat   counts for the whole next shift and is used up when it starts
-//   gadget  waits on the supply shelf in the kitchen. A chef carries it like food and uses it up by hand.
+//   gadget  sits in the chef's pocket. One key picks which one is on top, another one uses it up, even with full hands.
 // `from` is the first level it is on sale for. `max`: how many of it fit into the bag.
 export const GEAR = {
   knife: { kind: 'tool', name: 'Sharper Knife', price: 350, from: 1, text: 'Chop meat and vegetables twice as fast.' },
@@ -23,12 +23,12 @@ export const GEAR = {
   candles: { kind: 'treat', name: 'Candlelight', price: 110, from: 2, max: 1, text: 'So romantic, so dark: guests see 20% less far.' },
   lawyer: { kind: 'treat', name: 'Space Lawyer', price: 180, from: 3, max: 1, text: 'The first time suspicion hits 100%, they talk it down to 50%.' },
 
-  cake: { kind: 'gadget', name: 'Cake on the House', price: 30, from: 1, max: 3, text: 'Serve it to a guest: all their patience is back, and they forget what they saw.' },
-  toy: { kind: 'gadget', name: 'Squeaky Toy', price: 35, from: 2, max: 3, text: 'Toss it. Everybody nearby stares at it for 6 seconds.' },
-  donut: { kind: 'gadget', name: 'Police Donut', price: 45, from: 5, max: 3, text: 'Toss it. An officer cannot resist and munches for 8 seconds.' },
-  smoke: { kind: 'gadget', name: 'Smoke Bomb', price: 50, from: 2, max: 3, text: 'Toss it. For 6 seconds nobody sees through the cloud.' },
-  sparkle: { kind: 'gadget', name: 'Sparkle Bomb', price: 55, from: 2, max: 3, text: 'Toss it. Goo, spit and lost hats around it are gone at once.' },
-  disguise: { kind: 'gadget', name: 'Party Disguise', price: 70, from: 3, max: 3, text: 'Use it on a body: for 25 seconds it is just a guest who had too much fun.' },
+  cake: { kind: 'gadget', name: 'Cake on the House', price: 30, from: 1, max: 3, text: 'Hand it to a guest beside you: all their patience is back, and they forget what they saw.' },
+  toy: { kind: 'gadget', name: 'Squeaky Toy', price: 35, from: 2, max: 3, text: 'Goes flying. Everybody nearby stares at it for 6 seconds.' },
+  donut: { kind: 'gadget', name: 'Police Donut', price: 45, from: 5, max: 3, text: 'Goes flying. An officer cannot resist and munches for 8 seconds.' },
+  smoke: { kind: 'gadget', name: 'Smoke Bomb', price: 50, from: 2, max: 3, text: 'Goes flying. For 6 seconds nobody sees through the cloud.' },
+  sparkle: { kind: 'gadget', name: 'Sparkle Bomb', price: 55, from: 2, max: 3, text: 'Goes flying. Goo, spit and lost hats around it are gone at once.' },
+  disguise: { kind: 'gadget', name: 'Party Disguise', price: 70, from: 3, max: 3, text: 'For a body beside you or in your hands: for 25 seconds it is just a guest who had too much fun.' },
 };
 export const kindOfGear = (kind) => Object.keys(GEAR).filter((id) => GEAR[id].kind === kind);
 /** The tools in `list` that exist, in shop order. */

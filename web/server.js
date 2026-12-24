@@ -8,14 +8,14 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { WebSocketServer } from 'ws';
-import { Sim, DT, MAX_PLAYERS } from './shared/sim.js';
+import { Sim, DT, ACT_MASK, MAX_PLAYERS } from './shared/sim.js';
 import { clampLevel } from './shared/levels.js';
 import { validGear, validKit } from './shared/gear.js';
 
 const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), 'dist');
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
-  '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.bin': 'application/octet-stream',
+  '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.bin': 'application/octet-stream', '.png': 'image/png', '.webmanifest': 'application/manifest+json',
 };
 const MAX_ROOMS = 200;
 const SNAP_EVERY = 3; // ticks -> 20 snapshots per second
@@ -28,7 +28,7 @@ async function loadFiles(rebuild) {
   const next = new Map();
   for (const name of await readdir(DIST)) {
     const body = await readFile(path.join(DIST, name)), type = TYPES[path.extname(name)];
-    const text = /html|css|js|svg/.test(path.extname(name));
+    const text = /html|css|js|svg|webmanifest/.test(path.extname(name));
     next.set(`/${name}`, {
       type, body,
       gzip: text && gzipSync(body),
@@ -40,13 +40,27 @@ async function loadFiles(rebuild) {
   files = next;
 }
 
+/** The address of this computer for phones on the same network, without the adapters of virtual machines. */
+function lanAddress() {
+  for (const [name, list] of Object.entries(networkInterfaces())) {
+    if (/vethernet|wsl|docker|virtual|vmware|hyper-v|vpn|tailscale|zerotier/i.test(name)) continue;
+    const a = list.find((q) => q.family === 'IPv4' && !q.internal && /^(192\.168|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(q.address));
+    if (a) return a.address;
+  }
+  return '';
+}
+
 const DEV = process.argv.includes('--dev');
 let rebuilding = null; // pages opened at the same moment share one rebuild
 async function serveFile(req, res) {
   let url;
   try { url = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400).end(); return; }
   // Lets the page find out whether online rooms exist here, also from another host (see COOP_SERVER in build.mjs).
-  if (url === '/online') { res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' }).end('{"rooms":true}'); return; }
+  if (url === '/online') {
+    const [, host, port = '80'] = /^(localhost|127\.0\.0\.1|\[::1\])(?::(\d+))?$/.exec(req.headers.host || '') || [], lan = host && lanAddress(); // an invite with "localhost" in it opens on no other device
+    res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' }).end(JSON.stringify({ rooms: true, ...(lan && { lan: `http://${lan}:${port}` }) }));
+    return;
+  }
   if (url === '/') url = '/index.html';
   if (DEV && url === '/index.html') {
     try { await (rebuilding ??= loadFiles(true).finally(() => { rebuilding = null; })); } catch (e) { res.writeHead(500, { 'content-type': 'text/plain' }).end(String(e.message)); return; }
@@ -102,7 +116,7 @@ class Room {
     if (!this.clients.size) this.emptySince = performance.now();
     this.lobby();
   }
-  /** Both chefs use what either of them owns. The sim takes from these bags whatever is used up, and tells the page of the owner. */
+  /** Everybody uses the tools that any of them owns. The sim takes from these bags whatever is used up, and tells the page of the owner. */
   shareBags() { this.sim.setBags([...this.clients.values()].map((c) => c.bag)); }
   lobby() {
     const m = { t: 'lobby', slots: [...this.clients.values()].map((c) => c.slot), started: this.started, level: this.sim.level };
@@ -166,7 +180,7 @@ function onMessage(ws, raw) {
     const c = room.clients.get(ws);
     for (const cmd of m.c.slice(0, 30)) {
       if (!Array.isArray(cmd) || !Number.isSafeInteger(cmd[0]) || c.queue.length >= 60) continue;
-      c.queue.push([cmd[0], num(cmd[1]), num(cmd[2]), cmd[3] & 15]);
+      c.queue.push([cmd[0], num(cmd[1]), num(cmd[2]), cmd[3] & ACT_MASK]);
     }
   } else if (m.t === 'gear' && room) {
     const c = room.clients.get(ws);

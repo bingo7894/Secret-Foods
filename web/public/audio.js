@@ -80,6 +80,9 @@ const SFX = {
   thud() { const t = now(); osc(150, t, 0.2, 0.8, { to: 45 }); air(t, 0.1, 0.35, { f: 900, to: 300 }); },
   chute() { const t = now(); air(t, 1.1, 0.3, { f: 1600, to: 380, q: 1.6, attack: 0.05 }); osc(900, t, 1.1, 0.16, { type: 'triangle', to: 190, attack: 0.03, wet: 0.5 }); },
   spit() { const t = now(); air(t, 0.12, 0.45, { f: 2600, to: 900, q: 1.2 }); osc(260, t + 0.26, 0.09, 0.35, { to: 110 }); air(t + 0.26, 0.07, 0.3, { f: 1100 }); },
+  bump() { const t = now(); osc(190, t, 0.13, 0.6, { to: 74 }); air(t, 0.05, 0.25, { f: 700, to: 300 }); osc(420, t + 0.02, 0.12, 0.13, { type: 'triangle', to: 250 }); },
+  flush() { const t = now(); air(t, 0.05, 0.35, { f: 2300, q: 2 }); air(t + 0.08, 1.5, 0.34, { f: 2100, to: 330, q: 0.9, attack: 0.12 }); air(t + 0.3, 1.1, 0.16, { f: 480, to: 190, q: 3, attack: 0.3 }); for (let i = 0; i < 5; i++) osc(420 - i * 45, t + 1.05 + i * 0.1, 0.09, 0.12, { to: 190 - i * 15 }); },
+  splash() { const t = now(); for (const d of [0, 0.17, 0.33]) { air(t + d, 0.13, 0.24, { f: 2600 + d * 2000, to: 900, q: 0.9, attack: 0.02 }); osc(700 + d * 900, t + d + 0.03, 0.06, 0.08, { to: 1500 }); } },
   shove() { const t = now(); osc(210, t, 0.16, 0.7, { to: 70 }); air(t, 0.08, 0.4, { f: 1500 }); notes([784, 622, 494], 0.07, 0.12, 0.14, { type: 'square' }); },
   // ---- the surprises of each level
   warn() { notes([587, 554, 587, 554], 0.13, 0.16, 0.14, { type: 'triangle', wet: 0.4 }); },
@@ -178,6 +181,9 @@ export function initAudio() {
   lfo.start();
   setInterval(sequence, 90);
 }
+
+/** Phones silence a page that was in the background, or during a call. Any tap brings the sound back. */
+export function wakeAudio() { if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {}); }
 
 export function sfx(name) {
   if (ctx?.state === 'running') SFX[name]?.();

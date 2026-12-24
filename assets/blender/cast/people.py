@@ -100,6 +100,7 @@ def cleaver(accent='Accent'):
 def chef():
     m = Model('Chef').bone('Body', (0, 0, 0.24)).bone('Head', (0, 0, 0.68), 'Body').bone('Top', (0, 0.02, 1.14), 'Head')
     m.bone('Head_A', (0, 0, 0.68), 'Head').bone('Head_B', (0, 0, 0.68), 'Head')
+    m.bone('Head_C', (0, 0, 0.68), 'Head').bone('Head_D', (0, 0, 0.68), 'Head')
     # Body: a white double-breasted coat, apron and neckerchief in the player's colour
     B, Cb = Blob([((0, 0, 0.41), (0.262, 0.228, 0.205)), ((0, 0.005, 0.57), (0.205, 0.175, 0.165))], 0.12), (0, 0, 0.45)
     coat = B.mesh(Cb, 11, 'Cloth')
@@ -142,6 +143,26 @@ def chef():
         m.add('Head_B', q.fade(0.80, 0.70, '#ff9a48'), ring((0.352 * s, 0.05, 0.905), 0.034, 0.020, '#ffffff', 'Accent', 12, 6, (0, 90, 0)))
         for (a, e) in ((13, -8), (19, -11), (17, -4)):
             m.add('Head_B', ball((0, 0, 0), (0.0095, 0.004, 0.0095), '#e0703f', 'Skin', 3).by(H.spot(C, a * s, e, 0.0)))
+    # C: an old hand with a big white beard. D: a black bob and round red glasses.
+    m.add('Head_C', ball((0, 0.066, 0.915), (0.335, 0.262, 0.250), '#f4f1ea', 'Hair', 9))
+    beard = Blob([((0, -0.175, 0.745), (0.195, 0.130, 0.105)), ((0.165, -0.140, 0.800), (0.120, 0.120, 0.100)), ((-0.165, -0.140, 0.800), (0.120, 0.120, 0.100)), ((0, -0.205, 0.665), (0.105, 0.080, 0.070))], 0.055).mesh((0, -0.17, 0.75), 11, 'Hair')
+    beard.c[:] = lin('#f7f4ee')
+    m.add('Head_C', beard.fade(0.74, 0.60, '#d9d6d8', 0.7))
+    for s in (-1, 1):
+        m.add('Head_C', tube([(0.004 * s, -0.330, 0.846), (0.070 * s, -0.346, 0.830), (0.140 * s, -0.312, 0.812), (0.190 * s, -0.255, 0.800)], [0.032, 0.046, 0.036, 0.008], '#ffffff', 'Hair', 9, 4))
+        q = Blob([((0.330 * s, 0.045, 0.985), (0.085, 0.120, 0.075)), ((0.345 * s, 0.070, 0.880), (0.070, 0.105, 0.075))], 0.04).mesh((0.335 * s, 0.055, 0.935), 7, 'Hair')
+        q.c[:] = lin('#f4f1ea')
+        m.add('Head_C', q)
+    bob = Blob([((0, 0.075, 0.955), (0.360, 0.280, 0.270)), ((0.290, 0.045, 0.820), (0.115, 0.165, 0.130)), ((-0.290, 0.045, 0.820), (0.115, 0.165, 0.130)), ((0, 0.200, 0.800), (0.260, 0.120, 0.130))], 0.07).mesh((0, 0.10, 0.90), 13, 'Hair')
+    bob.c[:] = lin('#332b47')
+    m.add('Head_D', bob.fade(0.95, 0.72, '#54467a', 0.6), smile((0, -0.318, 0.822), 0.050, '#8a3324'))
+    for i, x in enumerate((-0.235, -0.120, 0.0, 0.120, 0.235)):
+        y = -0.292 + abs(x) * 0.30
+        m.add('Head_D', tube([(x * 0.90, y + 0.075, 1.125), (x, y - 0.012, 1.085), (x * 1.06, y - 0.008, 1.022)], [0.060, 0.064, 0.020], '#3b3252' if i % 2 else '#332b47', 'Hair', 9, 3))
+    for s in (-1, 1):
+        m.add('Head_D', ring((0, 0, 0), 0.098, 0.0125, '#ff4f5e', 'Glossy', 26, 8, (90, 0, 0)).by(H.spot(C, 25 * s, 6, 0.030)))
+        m.add('Head_D', tube([(0.225 * s, -0.215, 0.955), (0.300 * s, -0.110, 0.955), (0.335 * s, 0.0, 0.945)], 0.0105, '#ff4f5e', 'Glossy', 7, 3))
+    m.add('Head_D', tube([(-0.040, -0.322, 0.955), (0, -0.338, 0.965), (0.040, -0.322, 0.955)], 0.0115, '#ff4f5e', 'Glossy', 7, 3))
     # Hat
     m.add('Top', lathe([(0.0, 1.10), (0.245, 1.11), (0.262, 1.125), (0.262, 1.215), (0.255, 1.225)], '#ffffff', 'Accent', 26).turn(x=-7, about=(0, 0, 1.15)))
     lobes = [((0, 0.03, 1.36), (0.20, 0.20, 0.135))] + [((math.sin(a) * 0.175, 0.03 - math.cos(a) * 0.170, 1.335), (0.142, 0.142, 0.122)) for a in (i * math.pi / 3 + 0.26 for i in range(6))]
@@ -161,7 +182,7 @@ def chef():
         m.add('Mop', tube([(g.x + math.cos(a) * 0.022, g.y - 0.21 + math.sin(a) * 0.02, g.z - 0.370), (g.x + math.cos(a) * 0.085, g.y - 0.23 + math.sin(a) * 0.075, g.z - 0.430)], [0.020, 0.026], '#fff6e6', 'Cloth', 6, 1))
     m.bone('Sheath', (0, 0.25, 0.50), 'Body')
     m.add('Sheath', [p.move(0, 0.18, 0).turn(y=90).turn(x=0, z=0).by(Matrix.Rotation(rad(-90), 4, 'X') @ Matrix.Rotation(rad(90), 4, 'Y')).turn(y=28).move(0, 0.268, 0.50) for p in cleaver()])
-    return m.shade(('ArmL', 'ArmR', 'Knife', 'Mop', 'Sheath', 'Open', 'KO', 'Head_A', 'Head_B'))
+    return m.shade(('ArmL', 'ArmR', 'Knife', 'Mop', 'Sheath', 'Open', 'KO', 'Head_A', 'Head_B', 'Head_C', 'Head_D'))
 
 
 # ------------------------------------------------------------------ guests

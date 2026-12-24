@@ -2,13 +2,13 @@
 import * as THREE from 'three';
 
 import {
-  S, K, SPECIES, PLATE, RECIPES, PART_NAMES, isChoppable, isCutMeat, isEvidence, isGadget, isGrilled, isPlate, dishOf, partOf, partsOf, itemName,
+  S, K, SPECIES, PLATE, RECIPES, PART_NAMES, isChoppable, isCutMeat, isEvidence, isGrilled, isPlate, dishOf, partOf, partsOf, itemName,
   putTarget, cartSpot, reachFor, processTime, chopTime, cookTime, sodaMax, VISION_HALF_ANGLE, BURN_TIME, WAKE_WARNING,
 } from '../shared/sim.js';
 import { COP_VISION } from '../shared/police.js';
 import { levelConfig, mapFor } from '../shared/levels.js';
 import { shopTarget } from '../shared/market.js';
-import { SMOKE_R, TOY_TIME, gadgetOf } from '../shared/gadgets.js';
+import { DRESS_REACH, GIVE_REACH, SMOKE_R, TOY_TIME, gadgetOf } from '../shared/gadgets.js';
 import { GEAR } from '../shared/gear.js';
 import { chatTarget, running } from '../shared/twists.js';
 import { loadModels } from './models.js';
@@ -20,7 +20,11 @@ import { BUILT, CHEFS_AT, Diner, makeEnvironment } from './diner.js';
 import { Particles, Post, GLOW, STAR, BUBBLE } from './fx.js';
 import { Party } from './twists.js';
 
-export const ACCENT = ['#3B7DD8', '#F26D5B'];
+/** One colour per chef: blue, coral, amber, green. The lighter ones are for name tags. */
+export const ACCENT = ['#3B7DD8', '#F26D5B', '#F2B735', '#4CB963'];
+const TAG = ['#8fc3ff', '#ff9d8c', '#ffd873', '#9be89a'];
+const HEADS = ['Head_A', 'Head_B', 'Head_C', 'Head_D'];
+const PRIVACY = 0.55; // no chef is drawn closer than this to somebody who is shown a moment late, see sync()
 const GOO = ['#B54CFF', '#36E0A8', '#FF5200', '#3FA9FF'];
 const CONE_SEGS = 40;
 const FOV = 32.5;
@@ -36,8 +40,6 @@ function lerpAngle(a, b, t) {
   return a + d * t;
 }
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
-/** What the toss key does with these in hand. */
-const THROWN = { toy: 'Toss the toy', donut: 'Toss the donut', smoke: 'Toss the smoke bomb', sparkle: 'Toss the sparkle bomb' };
 
 export class View {
   constructor(canvas, labelRoot, quality) {
@@ -48,6 +50,7 @@ export class View {
     this.labels = new Map();
     this.pops = [];
     this.swings = new Map();
+    this.thuds = new Map(); // when a chef last ran into another one
     this.time = 0;
     this.shake = 0;
     this.punch = 0;
@@ -60,7 +63,7 @@ export class View {
     this.shown = new Set(); // what was already built once: the second time goes faster
     this.sound = () => {}; // set by main.js
     this.tag = () => ['', '']; // text and style of the price tag of a ware, set by main.js
-    this.keyNames = [['E', 'Space', 'Q'], ['E', 'Space', 'Q']]; // use, bonk and toss, per chef
+    this.keyNames = [['E', 'Space', 'Q', 'F', 'R']]; // use, knife, toss, item and switch, per chef. Online there is only one list.
     this.quality = quality;
     this.sharp = 1; // resolution scale, lowered before quality is
     this.slow = this.frames = this.spent = this.futile = 0;
@@ -130,8 +133,12 @@ export class View {
     this.deep = (this.map?.rim.z1 ?? 5.25) - 4.25; // the camera was set up for a room that ended there
     this.mid = (x0 + x1) / 2 + 0.1;
     this.lift = this.camera.aspect < 0.7 ? h * 0.055 : 0;
-    this.half = Math.tan((FOV / 2) * (Math.PI / 180)) * Math.max((share < 0.9 ? 0.9 : 1) + 0.05 * this.deep, (1.74 * share) / this.camera.aspect);
-    this.labelPx = Math.max(9, (h / (2 * this.half * 17.3)) * 0.19);
+    // On a phone held sideways the tickets take the left edge and the buttons the right one: the diner goes in between.
+    const flat = h <= 480 && w > h, left = flat ? (parseFloat(getComputedStyle(document.getElementById('orders')).left) || 12) + 106 : 0, right = flat ? 52 : 0;
+    this.tiny = flat || w <= 500;
+    this.slide = (left - right) / 2;
+    this.half = Math.tan((FOV / 2) * (Math.PI / 180)) * Math.max((share < 0.9 ? 0.9 : 1) + 0.05 * this.deep, (1.74 * share * h) / (w - left - right));
+    this.labelPx = Math.max(this.tiny ? 10 : 9, (h / (2 * this.half * 17.3)) * 0.19);
     this.labelRoot.style.fontSize = `${this.labelPx}px`;
     for (const l of this.labels.values()) l.w = l.h = 0;
     this.top = 0;
@@ -218,7 +225,7 @@ export class View {
   buildShared() {
     const M = this.models, accent = (hex) => (name, c) => { if (name === 'Accent') c.set(hex); };
     this.kinds = {
-      chef: ACCENT.map((c, i) => carve(M.chef, { skip: [i ? 'Head_A' : 'Head_B'], recolor: accent(c) })),
+      chef: ACCENT.map((c, i) => carve(M.chef, { skip: HEADS.filter((_, j) => j !== i), recolor: accent(c) })),
       guest: [M.boar, M.deer, M.octo].map((m) => carve(m)),
       cop: ['Top_B', 'Top_A'].map((skip) => carve(M.officer, { skip: [skip] })),
     };
@@ -240,7 +247,7 @@ export class View {
       return m;
     };
     this.makeRing = ring;
-    this.spots = [ring(0.5, 0.6, GOLD, 1.2), ring(0.5, 0.6, GOLD, 1.2)];
+    this.spots = ACCENT.map(() => ring(0.5, 0.6, GOLD, 1.2));
     // Tutorial pointer
     this.guide = ring(0.42, 0.52, GOLD, 1.5);
     this.arrow = document.createElement('div');
@@ -428,8 +435,8 @@ export class View {
   /** Name the keys of whichever chef is closest to (x, z). */
   keyed(text, x, z) {
     if (!text.includes('[') || !this.chefs?.length) return text;
-    const c = this.chefs.reduce((m, q) => (Math.hypot(q.x - x, q.z - z) < Math.hypot(m.x - x, m.z - z) ? q : m)), k = this.keyNames[c.slot];
-    return text.replace('[E]', `[${k[0]}]`).replace('[Space]', `[${k[1]}]`).replace('[Q]', `[${k[2]}]`)
+    const c = this.chefs.reduce((m, q) => (Math.hypot(q.x - x, q.z - z) < Math.hypot(m.x - x, m.z - z) ? q : m)), k = this.keyNames[c.slot] || this.keyNames[0];
+    return text.replace('[E]', `[${k[0]}]`).replace('[Space]', `[${k[1]}]`).replace('[Q]', `[${k[2]}]`).replace('[F]', `[${k[3]}]`).replace('[R]', `[${k[4]}]`)
       .replace(/\[(\w+)\] \1\b/, '[$1]'); // on a phone the button already says Bonk
   }
   /** `[E]` in the text is drawn as a key cap. cls: '' plain tag, 'act' prompt, 'bad' danger, 'good', 'room'. */
@@ -516,9 +523,10 @@ export class View {
     for (const q of rest) if (q.r > 1) place(q);
   }
 
-  project(el, x, y, z, size = 1) {
-    const v = this.tmp.set(x, y, z).project(this.camera);
-    const px = ((v.x + 1) / 2) * innerWidth, py = ((1 - v.y) / 2) * innerHeight;
+  project(el, x, y, z, size = 1, half = 0) {
+    const v = this.tmp.set(x, y, z).project(this.camera), py = ((1 - v.y) / 2) * innerHeight;
+    let px = ((v.x + 1) / 2) * innerWidth;
+    if (half) px = Math.max(half + 4, Math.min(innerWidth - half - 4, px)); // words stay on the screen
     el.style.transform = `translate(${px.toFixed(1)}px,${py.toFixed(1)}px) translate(-50%,-50%) scale(${size.toFixed(2)})`;
   }
 
@@ -540,6 +548,27 @@ export class View {
       fx.emit({ n: 1, x: e.x, y: 0.95, z: e.z, kind: GLOW, size: 2.6, life: 0.16, color: '#fff3c8' });
       fx.emit({ n: 14, x: e.x, y: 0.5, z: e.z, spread: 0.2, vel: 3.4, up: 0.8, drag: 4.5, life: 0.6, size: 0.5, grow: 0.9, color: ['#fff6e2', '#e8dcc8'], alpha: 0.85 });
       fx.emit({ n: 16, x: e.x, y: 1.1, z: e.z, vel: 2.8, up: 3.4, g: 6, drag: 1, life: 0.9, size: 0.3, kind: STAR, color: [GOLD, '#fff1a8', '#ffffff'] });
+      return;
+    }
+    if (e.t === 'k') { // two chefs ran into each other
+      const [p, q] = [e.a, e.b].map((id) => this.chefs?.find((c) => c.id === id));
+      if (!p || !q) return;
+      this.thuds.set(e.a, this.time).set(e.b, this.time);
+      this.shake = Math.max(this.shake, 0.09);
+      const at = { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2 };
+      fx.emit({ ...at, y: 0.75, n: 7, vel: 1.9, up: 0.9, drag: 4, life: 0.45, size: 0.3, grow: 0.7, color: '#fff6e2', alpha: 0.85 });
+      fx.emit({ ...at, y: 1.35, n: 5, vel: 1.7, up: 1.9, g: 6, life: 0.6, size: 0.22, kind: STAR, color: [GOLD, '#ffffff'] });
+      return;
+    }
+    if (e.t === 'i') { // another thing is on top in somebody's pocket
+      const p = this.chefs?.find((c) => c.id === e.id);
+      if (!p) return;
+      for (const o of this.pops) if (o.who === e.id) o.age = 9;
+      const el = document.createElement('div');
+      el.className = 'pop ware';
+      el.innerHTML = e.k ? `${this.pictures.img(`ware:${e.k}`)}<span>${GEAR[e.k].name}</span>` : '<span>Pocket empty</span>';
+      this.labelRoot.append(el);
+      this.pops.push({ x: p.x, y: 2, z: p.z, el, age: 0, who: e.id });
       return;
     }
     if (e.t === 'z') { // spit flies in a low arc
@@ -639,6 +668,8 @@ export class View {
     for (const p of this.pops) p.el.remove();
     this.arrow.remove();
     this.pops = [];
+    this.thuds.clear();
+    this.swings.clear();
     this.party.reset();
     this.land();
     this.stage = '';
@@ -745,7 +776,7 @@ export class View {
       c.rotateZ(Math.sin(T * 61) * this.shake * 0.012);
     }
     c.fov = (2 * Math.atan(half) * 180) / Math.PI;
-    if (this.lift) c.setViewOffset(innerWidth, innerHeight, 0, this.lift * (1 - m), innerWidth, innerHeight); // room for the controls below
+    if (this.lift || this.slide) c.setViewOffset(innerWidth, innerHeight, -this.slide * (1 - m), this.lift * (1 - m), innerWidth, innerHeight); // room for the controls
     else if (c.view) c.clearViewOffset();
     c.updateProjectionMatrix();
     c.updateMatrixWorld();
@@ -754,6 +785,16 @@ export class View {
   sync(a, b, t, own, dt) {
     const T = this.time, fx = this.fx, { map, party } = this, event = running(b.twist);
     const chance = (perSecond) => Math.random() < perSecond * dt;
+    /** The others are shown a tenth of a second late, our own chef is not. So make room between them, or they would melt into each other. */
+    const mine = own && !(own.down > 0) && !(own.slip > 0) ? own : null;
+    const apart = (m, o) => {
+      if (!mine || o.slip > 0 || o.down > 0) return m;
+      const dx = m.x - mine.x, dz = m.z - mine.z, d = Math.hypot(dx, dz), late = PRIVACY - d;
+      if (late <= 0 || d < 0.01) return m;
+      m.x += (dx / d) * late;
+      m.z += (dz / d) * late;
+      return m;
+    };
     const mix = (list, o) => {
       const p = list.find((q) => q.id === o.id) || o;
       return { x: lerp(p.x, o.x, t), y: lerp(p.y ?? 0, o.y ?? 0, t), z: lerp(p.z, o.z, t), r: lerpAngle(p.r ?? 0, o.r ?? 0, t) };
@@ -770,7 +811,7 @@ export class View {
     // ---- chefs
     const chefs = this.chefs = [], byId = {}, done = b.state === 'win' || b.state === 'busted', shop = b.state === 'shop', { falling } = this;
     for (const p of b.players) {
-      const m = own && own.id === p.id ? own : { ...mix(a.players, p), mv: p.mv }, charge = m.charge ?? p.charge;
+      const m = own && own.id === p.id ? own : { ...apart(mix(a.players, p), p), mv: p.mv }, charge = m.charge ?? p.charge;
       chefs.push({ ...m, id: p.id, slot: p.slot, held: p.held, drag: p.drag, down: p.down, charge });
       byId[p.id] = m;
       const o = this.ent(`p${p.id}:${p.slot}`, () => this.makeChef(p.slot)), u = o.userData, sw = this.swings.get(p.id);
@@ -784,6 +825,8 @@ export class View {
         T, phase: u.phase, go: u.go, held: !!p.held, drag: !!p.drag && !cart, push: cart, charge, work: p.work >= 0, down: p.down,
         act: sw && { k: sw.k, t: T - sw.at }, happy: (done && b.won) || (shop && p.ready && !m.mv), sad: done && !b.won,
       });
+      const thud = (T - (this.thuds.get(p.id) ?? -9)) / 0.32;
+      if (thud < 1) u.pup.squash += Math.sin(thud * Math.PI) * 0.17;
       u.pup.settle(dt, rate);
       u.flat = lerp(u.flat || 0, p.down > 0.15 ? 1 : 0, Math.min(1, dt * (p.down > 0.15 ? 16 : 9))); // knocked over
       u.pup.mesh.rotation.x = -u.flat * 1.4;
@@ -806,18 +849,17 @@ export class View {
       }
       if (m.mv && event === 'tide' && chance(12)) fx.emit({ x: m.x, y: 0.2, z: m.z, spread: 0.2, vel: 0.8, up: 1.2, g: 6, life: 0.4, size: 0.14, color: ['#ffffff', '#9be8ff'], alpha: 0.9 });
       else if (m.mv && chance(9)) fx.emit({ x: m.x - Math.sin(m.r) * 0.2, y: 0.07, z: m.z - Math.cos(m.r) * 0.2, vel: 0.25, up: 0.35, life: 0.4, size: 0.2, grow: 0.8, color: '#e9dcc6', alpha: 0.35 });
-      if (b.players.length > 1) this.label(`p${p.id}`, `P${p.slot + 1}`, m.x, 2.05, m.z, { cls: 'who', color: p.slot ? '#ff9d8c' : '#8fc3ff' });
+      if (b.players.length > 1) this.label(`p${p.id}`, own && own.id === p.id ? 'You' : `P${p.slot + 1}`, m.x, 2.05, m.z, { cls: 'who', color: TAG[p.slot] });
       if (p.held) drawItem(p.held[0], p.held[1], m.x + Math.sin(m.r) * 0.6, 0.66 + Math.abs(Math.cos(u.phase)) * u.go * 0.05 + party.lift(p.slot, T), m.z + Math.cos(m.r) * 0.6, m.r, false);
-      const gadget = p.held ? gadgetOf(p.held[1]) : '';
-      if (THROWN[gadget]) this.label(`t${p.id}`, `[Q] ${THROWN[gadget]}`, m.x, 0.05, m.z + 0.85, { cls: 'act', size: 0.9 });
+      if (p.held && gadgetOf(p.held[1])) this.label(`t${p.id}`, '[Q] Toss the donut', m.x, 0.05, m.z + 0.85, { cls: 'act', size: 0.9 });
       if (p.work >= 0 && chance(16)) {
         const st = map.stations[p.work], k = b.stations[p.work].item?.[1];
         fx.emit({ x: st.x, y: st.itemY + 0.15, z: st.z, n: 2, spread: 0.1, vel: 1.1, up: 1.7, g: 9, life: 0.45, size: 0.09, color: { [K.LETTUCE]: '#8fe05a', [K.TOMATO]: '#ff5a48', [K.CARROT]: '#ff9d3a', [K.RAW_BOAR]: '#ff9db4', [K.RAW_DEER]: '#c8304c', [K.RAW_OCTO]: '#ff8a4e', [K.RAW_COP]: '#5fb0ff' }[k] || '#ffffff' });
       }
     }
     const near = (o, r) => chefs.some((c) => Math.hypot(c.x - o.x, c.z - o.z) <= r);
-    /** Is somebody with a gadget of this kind in reach? */
-    const brings = (o, k, r) => chefs.some((c) => c.held?.[1] === k && Math.hypot(c.x - o.x, c.z - o.z) < r);
+    /** Is this on top in the pocket of somebody close by? */
+    const offers = (o, id, r) => chefs.some((c, i) => b.players[i].pick === id && !(c.down > 0) && Math.hypot(c.x - o.x, c.z - o.z) < r);
 
     // What each chef would use if they pressed E now, by the same rules as the sim.
     /** What to do with the knife near `m`. */
@@ -837,13 +879,17 @@ export class View {
     this.spots.forEach((r, i) => {
       const q = !this.quiet && !this.hush && targets[i];
       r.visible = !!q;
-      if (q) { r.position.set(q.x, 0.035, q.z); r.scale.setScalar(1.12 + Math.sin(T * 5) * 0.04); }
+      if (!q) return;
+      r.position.set(q.x, 0.035, q.z);
+      r.scale.setScalar(1.12 + Math.sin(T * 5) * 0.04);
+      const c = chefs.length > 1 ? chefs[i].slot : -1;
+      if (r.userData.of !== c) r.material.color.set(c < 0 ? GOLD : ACCENT[r.userData.of = c]).multiplyScalar(1.3);
     });
     if (shop) this.market(b, wares, dt);
 
     // ---- customers
     for (const c of b.customers) {
-      const m = mix(a.customers, c), o = this.ent(`c${c.id}`, () => this.makeGuest(c.sp, c.id)), u = o.userData, panic = c.st === S.PANIC, seated = c.st === S.SEATED;
+      const panic = c.st === S.PANIC, seated = c.st === S.SEATED, m = seated ? mix(a.customers, c) : apart(mix(a.customers, c), c), o = this.ent(`c${c.id}`, () => this.makeGuest(c.sp, c.id)), u = o.userData;
       o.position.set(m.x, m.y, m.z);
       o.rotation.set(0, m.r, 0);
       u.phase += dt * (panic ? 21 : c.sp === 1 ? 12.5 : 10.5);
@@ -852,8 +898,10 @@ export class View {
       if (c.vip && !u.hat) party.dressCritic(u, c.sp);
       if (c.wolf && !u.fur) party.dressWolf(u, c.sp);
       party.hover(o, c.id, T);
-      const pose = c.stun ? 'stun' : event === 'disco' && !panic ? 'dance' : c.wolf && c.howl > 12.8 && !c.served && c.more ? 'howl' : shocked ? 'shock' : panic ? 'panic' : seated ? (c.eat ? 'eat' : 'sit') : c.st === S.IN_RESTROOM ? 'wash' : c.st === S.IN_SMOKING ? 'smoke' : (c.st === S.LOOKING || c.st === S.CHECKING) && still ? 'look' : c.st === S.LEAVING && c.served ? 'happy' : 'walk';
-      const rate = poseGuest(u.pup, { sp: c.sp, phase: u.phase, go: u.go, T, pose, seated, hurry: seated && !c.served ? 1 - c.left / c.max : 0, huh: c.huh, no: c.no, mad: !!c.rude || (c.wolf && !c.served) });
+      const spot = map.restroom.spots[c.at] || map.restroom.mid, facing = Math.sin(m.r) * spot.fx + Math.cos(m.r) * spot.fz > 0.6; // some look over their shoulder while they wash
+      const inside = c.mv ? 'walk' : c.at === 0 ? 'pee' : facing ? 'wash' : 'look';
+      const pose = c.stun ? 'stun' : event === 'disco' && !panic ? 'dance' : c.wolf && c.howl > 12.8 && !c.served && c.more ? 'howl' : shocked ? 'shock' : panic ? 'panic' : seated ? (c.eat ? 'eat' : 'sit') : c.st === S.IN_RESTROOM ? inside : c.st === S.IN_SMOKING ? 'smoke' : (c.st === S.LOOKING || c.st === S.CHECKING) && still ? 'look' : c.st === S.LEAVING && c.served ? 'happy' : 'walk';
+      const rate = poseGuest(u.pup, { sp: c.sp, phase: u.phase, go: u.go, T, pose, seated, hurry: seated && !c.served ? 1 - c.left / c.max : 0, huh: c.huh, no: c.no, urge: c.urge && !c.eat, mad: !!c.rude || (c.wolf && !c.served) });
       if (u.hat || u.fur) u.pup.show('Top', 0); // their own hat makes room
       if (c.wolf) {
         u.grow = Math.min(1, (u.grow || 0) + dt * 2);
@@ -879,13 +927,18 @@ export class View {
       if (c.stun && chance(12)) fx.emit({ x: m.x, y: 1.75, z: m.z, spread: 0.35, vel: 0.4, up: 0.5, life: 0.6, size: 0.24, kind: STAR, color: [GOLD, '#fff1a8'] });
       else if (panic && chance(14)) fx.emit({ x: m.x, y: 1.5, z: m.z, vel: 1.4, up: 1.6, g: 7, life: 0.5, size: 0.14, color: '#bfe8ff', alpha: 0.9 });
       else if (pose === 'smoke' && chance(1.6)) fx.emit({ x: m.x + Math.sin(m.r) * 0.35, y: 1.25, z: m.z + Math.cos(m.r) * 0.35, up: 0.5, vel: 0.15, drag: 0.6, life: 1.3, size: 0.24, grow: 1.4, color: '#f4efe6', alpha: 0.5 });
-      else if (pose === 'wash' && chance(3)) fx.emit({ x: m.x, y: 1.1, z: m.z, spread: 0.3, up: 0.7, life: 1, size: 0.14, kind: BUBBLE, color: ['#eafcff', '#bfeaff'] });
+      else if (pose === 'wash') {
+        const f = { x: m.x + spot.fx * 0.36, z: m.z + spot.fz * 0.36 };
+        if (chance(5)) fx.emit({ ...f, y: 1.15, spread: 0.18, up: 0.7, vel: 0.2, life: 1, size: 0.15, kind: BUBBLE, color: ['#eafcff', '#bfeaff'] });
+        if (chance(9)) fx.emit({ ...f, y: 1.05, spread: 0.12, vel: 0.9, up: 1.2, g: 7, life: 0.45, size: 0.09, color: ['#bfeaff', '#ffffff'], alpha: 0.9 });
+      } else if (pose === 'pee' && chance(1.3)) fx.emit({ x: m.x - spot.fz * 0.3, y: 1.75, z: m.z + spot.fx * 0.3, up: 0.45, vel: 0.12, life: 1.1, size: 0.2, kind: STAR, color: ['#ffffff', '#ffe9a0'] }); // whistles
       if (c.eat && c.table >= 0) { // the meal in front of them gets smaller with every bite
         const t = map.tables[c.table], q = this.ent(`d${c.id}`, () => this.makeItem(PLATE + RECIPES[c.dish].parts)), left = clamp(1 - q.userData.age / 7);
         q.position.set(t.x + Math.sign(m.x - t.x) * 0.16, 0.6, t.z + 0.04);
         q.scale.setScalar(0.75 + 0.35 * left);
         if (chance(5)) fx.emit({ x: q.position.x, y: 0.85, z: t.z, spread: 0.1, vel: 0.7, up: 1.3, g: 6, life: 0.4, size: 0.08, color: ['#ffd9a0', '#8fe05a', '#ffb26b'] });
       }
+      else if (seated && c.urge && chance(5)) fx.emit({ x: m.x, y: m.y + 1.6, z: m.z, vel: 1, up: 1.3, g: 7, life: 0.45, size: 0.12, color: '#bfe8ff', alpha: 0.9 });
       const y = m.y + 2.05;
       if (c.rude) {
         const q = this.ent(`x${c.id}`, () => new THREE.Mesh(this.angerGeo, this.angerMat));
@@ -917,12 +970,15 @@ export class View {
       else if (seated && !c.served) {
         const table = map.tables[c.table], high = table.z < -2, side = Math.sign(m.x - table.x); // along the back wall the suspicion meter would cover it
         const plates = chefs.filter((q) => q.held && dishOf(q.held[1])), fits = (q) => c.wolf || c.dish === dishOf(q.held[1]) || dishOf(q.held[1]) === 'special';
-        const waiter = plates.find((q) => Math.hypot(q.x - m.x, q.z - m.z) < 2.05), cake = !c.wolf && brings(m, K.CAKE, 2.05);
+        const waiter = plates.find((q) => Math.hypot(q.x - m.x, q.z - m.z) < 2.05), cake = !c.wolf && c.left < c.max * 0.7 && offers(m, 'cake', GIVE_REACH);
         this.bubble(`o${c.id}${c.wolf ? `w${c.more}` : ''}`, c.wolf ? `<b>x${c.more}</b>` : this.pictures.img(`dish:${c.dish}`), c.wolf ? c.more / 3 : c.left / c.max, high ? m.x + side * 0.85 : m.x + side * 0.16, (high ? m.y + 0.95 : y + 0.14) + (c.wolf || c.vip ? 0.35 : 0), m.z, c.wolf ? 'wolf' : '', plates.some(fits));
-        const tag = waiter ? (fits(waiter) ? '[E] Serve' : 'Not their order') : cake ? '[E] Serve cake' : talk ? '[E] Small talk' : c.wolf ? `The Howler, ${c.more} more` : c.vip ? 'Food critic' : c.love > 0 ? `In love! ${Math.ceil(c.love)}s` : c.chat ? 'Listening to you' : '';
-        if (tag) this.label(`c${c.id}`, tag, m.x + side * 0.3, m.y + 0.5, m.z + 0.35, { cls: waiter ? (fits(waiter) ? 'act' : 'bad') : talk || cake ? 'act' : c.wolf ? 'bad' : 'good', size: 0.92 });
+        const tag = waiter ? (fits(waiter) ? '[E] Serve' : 'Not their order') : cake ? '[F] Give them cake' : talk ? '[E] Small talk' : c.wolf ? `The Howler, ${c.more} more` : c.urge ? 'Waits for the restroom' : c.vip ? 'Food critic' : c.love > 0 ? `In love! ${Math.ceil(c.love)}s` : c.chat ? 'Listening to you' : '';
+        if (tag) this.label(`c${c.id}`, tag, m.x + side * 0.3, m.y + 0.5, m.z + 0.35, { cls: waiter ? (fits(waiter) ? 'act' : 'bad') : talk || cake ? 'act' : c.wolf || c.urge ? 'bad' : 'good', size: 0.92 });
       }
-      else if (c.st === S.IN_RESTROOM || c.st === S.IN_SMOKING) this.label(`c${c.id}`, wanted ? hold(m) : c.label, m.x, y, m.z, { cls: 'act' });
+      else if (c.st === S.IN_RESTROOM || c.st === S.IN_SMOKING) {
+        const wall = c.st === S.IN_RESTROOM && m.z < -2.6; // the suspicion meter would push the words down over their head, so they go beside it
+        this.label(`c${c.id}`, wanted ? hold(m) : c.label, wall ? m.x + (c.at ? -1.1 : 1.1) : m.x, wall ? m.y + 0.9 : y, m.z, { cls: 'act' });
+      }
       else if (c.rude && c.st === S.ENTERING && !c.served) this.label(`c${c.id}`, c.rude === 'spit' ? 'Spitter' : 'Shover', m.x, y, m.z, { cls: 'bad', size: 0.95 });
       else if (c.vip && c.st === S.ENTERING && !c.served) this.label(`c${c.id}`, 'Food critic', m.x, y + 0.3, m.z, { cls: 'good' });
       else if (c.st === S.CHECKING) this.label(`c${c.id}`, c.label, m.x, y, m.z, { cls: 'bad', size: 1 + 0.05 * Math.sin(T * 9) });
@@ -931,7 +987,7 @@ export class View {
 
     // ---- the officer
     if (b.cop) {
-      const c = b.cop, p = a.cop && a.cop.id === c.id ? a.cop : c, m = { x: lerp(p.x, c.x, t), z: lerp(p.z, c.z, t), r: lerpAngle(p.r, c.r, t) };
+      const c = b.cop, p = a.cop && a.cop.id === c.id ? a.cop : c, m = apart({ x: lerp(p.x, c.x, t), z: lerp(p.z, c.z, t), r: lerpAngle(p.r, c.r, t) }, {});
       const o = this.ent(`o${c.id}`, () => this.makeCop(c.helmet)), u = o.userData, stun = c.stun > 0, eat = c.eat > 0 && !stun, y = 2.2;
       o.position.set(m.x, 0, m.z);
       o.rotation.set(0, m.r, 0);
@@ -957,6 +1013,7 @@ export class View {
       if (stun) this.label('cop', `Dizzy, ${Math.ceil(c.stun)}s`, m.x, y, m.z, { cls: 'good' });
       else if (eat) this.label('cop', `Yum, a donut! ${Math.ceil(c.eat)}s`, m.x, y, m.z, { cls: 'good' });
       else if (c.call > 0) this.label('cop', `Calling it in: ${Math.max(1, Math.ceil(3 - c.call))}`, m.x, y, m.z, { cls: 'bad', size: 1.15 + 0.08 * Math.sin(T * 14) });
+      else if (c.st !== 'leave' && offers(m, 'donut', 4.5) && !b.items.some((i) => i.k === K.DONUT)) this.label('cop', '[F] Toss a donut', m.x, y, m.z, { cls: 'act', size: 0.95 });
       else if (c.st === 'leave') this.label('cop', 'All clear, bye!', m.x, y, m.z, { cls: 'good', size: 0.95 });
       else this.label('cop', at && !c.helmet && !c.used ? hold(m, 'Hold [Space] from behind') : c.helmet ? 'Officer with helmet' : 'Officer', m.x, y, m.z, { cls: at && !c.helmet && !c.used ? 'act' : 'bad', size: 0.95 });
     }
@@ -1001,7 +1058,7 @@ export class View {
         }
       }
       if (waking) this.label(`b${k.id}`, k.by ? `Wakes up in ${left}!` : k.snoozed ? `Wakes up in ${left}! [E] Drag` : `[Space] Snooze, ${left}s`, m.x, 1.35, m.z, { cls: 'bad', size: 1.1 + (beat ? 0.1 : 0) });
-      else if (!k.by && !dressed && brings(m, K.DISGUISE, 1.7)) this.label(`b${k.id}`, '[E] Dress them up', m.x, 1.25, m.z, { cls: 'act' });
+      else if (!dressed && !help && offers(m, 'disguise', DRESS_REACH) && !(k.by && targets.some((q) => q?.kind === 'processor'))) this.label(`b${k.id}`, k.by || !grab ? '[F] Party disguise' : '[E] Drag, or [F] disguise', m.x, 1.25, m.z, { cls: 'act' });
       else if (dressed && !k.by && !grab) this.label(`b${k.id}`, `Just a tired guest, ${Math.ceil(k.fancy)}s`, m.x, 0.05, m.z + 0.85, { cls: 'good', size: 0.9 });
       else this.label(`b${k.id}`, help ? 'Teamwork! Full speed' : k.by ? (grab ? '[E] Take the other end' : 'Hide it or feed the processor') : grab ? '[E] Drag' : 'Body!', m.x, 1.25, m.z, { cls: k.by || grab ? 'act' : 'bad' });
     }
@@ -1058,7 +1115,7 @@ export class View {
     if (b.duck && near(b.duck, 1.6)) this.label('duck', picks.some((p) => p?.kind === 'duck') ? '[E] Take the golden duck' : 'Quack?', b.duck.x, 1.05, b.duck.z, { cls: 'act' });
 
     // ---- stations. Names show for the first seconds of a shift, then only when you are close.
-    const prep = b.state === 'prep', intro = !done && !shop && T - this.openedAt < 9;
+    const prep = b.state === 'prep', intro = !done && !shop && T - this.openedAt < 9, names = (o) => intro && (!this.tiny || near(o, 2.4)); // on a phone all the names at once would hide the kitchen
     map.stations.forEach((def, n) => {
       const st = b.stations[n], item = st.item ? st.item[1] : -1, chopping = def.kind === 'chop' && isChoppable(item);
       let ratio = 0, col = '#ffc02e';
@@ -1086,16 +1143,12 @@ export class View {
       if (st.proc >= 0 && chance(16)) fx.emit({ x: def.x, y: 1.05, z: def.z, spread: 0.15, vel: 0.9, up: 1.6, g: 6, life: 0.5, size: 0.13, color: [GOO[st.proc], '#ffffff'], alpha: 0.9 });
 
       const who = chefs.filter((c, i) => targets[i] === def), close = who.length > 0;
-      if (!close && !intro && !(def.kind === 'plate' && item >= 0 && !dishOf(item))) return;
+      if (!close && !names(def) && !(def.kind === 'plate' && item >= 0 && !dishOf(item))) return;
       const free = who.some((c) => !c.held && !c.drag), held = who.find((c) => c.held)?.held[1] ?? -1, part = partOf(held), bin = { lettuce: K.LETTUCE, tomato: K.TOMATO, carrot: K.CARROT, bun: K.BUN }[def.kind];
       let text = def.title, act = close;
       if (!close && def.kind === 'plate' && item >= 0) { text = this.missing(b, item); act = false; }
       else if (def.kind === 'soda') text = !b.soda ? 'Soda machine is empty' : free ? `[E] Chili soda, ${b.soda} of ${sodaMax(b.gear)} left` : def.title;
-      else if (def.kind === 'shelf') {
-        const put = isGadget(held), more = put && Object.keys(b.shelf).some((id) => id !== gadgetOf(held));
-        act &&= put || (free && item >= 0);
-        text = !close ? def.title : put ? (more ? '[E] Swap for the next one' : '[E] Put it back') : item < 0 ? 'Empty. The night shop fills it' : free ? `[E] Take ${itemName(item).toLowerCase()}, ${b.shelf[gadgetOf(item)] || 1} left` : def.title;
-      } else if (st.proc >= 0) text = 'Processing';
+      else if (st.proc >= 0) text = 'Processing';
       else if (!close) act = false;
       else if (bin !== undefined) text = free ? `[E] ${def.title}` : held === bin ? '[E] Put it back' : def.title;
       else if (isPlate(held) && item >= 0 && partOf(item)) text = `[E] Add ${itemName(item)}`;
@@ -1130,7 +1183,7 @@ export class View {
       if (full && full.max && !b.lesson) this.bubble(`w${n}`, waking ? '<b>!</b>' : '<b>Zz</b>', full.left / full.max, def.x, 2.3, def.z, 'wake');
       if (full) this.label(`h${n}`, waking && !full.snoozed ? '[Space] Snooze' : close ? '[E] Take body out' : waking ? 'Waking up!' : 'Body hidden', def.x, 1.55, def.z, { cls: waking && !close ? 'bad' : close ? 'act' : 'good' });
       else if (drags) this.label(`h${n}`, close ? `[E] Hide in ${name.toLowerCase()}` : name, def.x, 1.6, def.z, { cls: 'act' });
-      else if (near(def, 1.7) || intro) this.label(`h${n}`, name, def.x, 1.6, def.z, { size: 0.88 });
+      else if (near(def, 1.7) || names(def)) this.label(`h${n}`, name, def.x, 1.6, def.z, { size: 0.88 });
     });
 
     if (map.cart) { // from the shop: parked, away, or with somebody under the cloth (drawn above)
@@ -1140,29 +1193,31 @@ export class View {
         cart.position.set(dock.x, 0, dock.z);
         cart.rotation.set(0, 0, 0);
         if (this.cartWas) fx.emit({ n: 10, x: dock.x, y: 0.4, z: dock.z, spread: 0.3, vel: 1.6, up: 0.6, drag: 4, life: 0.5, size: 0.4, grow: 0.8, color: '#fff6e2', alpha: 0.8 });
-        if (here || drags || intro || near(dock, 1.3)) this.label('cart', here ? '[E] Under the cloth' : 'Room service cart', dock.x, 1.5, dock.z, { cls: here || drags ? 'act' : '', size: here ? 1 : 0.88 });
+        if (here || drags || names(dock) || near(dock, 1.3)) this.label('cart', here ? '[E] Under the cloth' : 'Room service cart', dock.x, 1.5, dock.z, { cls: here || drags ? 'act' : '', size: here ? 1 : 0.88 });
       }
       this.cartWas = b.cart > 0;
     }
     if (map.chute) {
       const { chute } = map, here = picked('put', chute), drags = b.players.some((p) => p.drag);
       if (b.chute > 0) this.label('chute', 'Whee!', chute.x, 1.6, chute.z, { cls: 'good' });
-      else if (here || drags || intro || near(chute, 1.5)) this.label('chute', here ? '[E] Send to prep' : 'Laundry chute', chute.x, 1.6, chute.z, { cls: here || drags ? 'act' : '', size: here ? 1 : 0.88 });
+      else if (here || drags || names(chute) || near(chute, 1.5)) this.label('chute', here ? '[E] Send to prep' : 'Laundry chute', chute.x, 1.6, chute.z, { cls: here || drags ? 'act' : '', size: here ? 1 : 0.88 });
     }
+
+    if (b.customers.some((c) => c.urge) && !(b.wet > 0)) { const { door } = map.restroom; this.label('wc', 'Occupied!', door.x, 1.5, door.z, { cls: 'bad', size: 0.95 }); }
 
     // ---- wet floor sign, radio and belt
     if (map.sign) {
       const sp = b.wet > 0 ? map.sign.deploy : map.sign.dock, sn = picked('sign', map.sign.dock);
       this.diner.wetSign.position.set(sp.x, 0, sp.z);
       if (b.wet > 0) this.label('wet', `Restroom blocked, ${Math.ceil(b.wet)}s`, sp.x, 1.05, sp.z, { cls: 'good' });
-      else if (sn || intro) this.label('wet', sn ? '[E] Block the restroom' : 'Wet floor sign', sp.x, 1.05, sp.z, sn ? { cls: 'act' } : { size: 0.88 });
+      else if (sn || names(sp)) this.label('wet', sn ? '[E] Block the restroom' : 'Wet floor sign', sp.x, 1.05, sp.z, sn ? { cls: 'act' } : { size: 0.88 });
     }
     if (map.radio) {
       const { radio } = map, on = b.radio > 0, rn = picked('radio', radio), beat = on ? Math.abs(Math.sin(T * 9)) * 0.08 : 0;
       this.diner.radio.scale.set(1 + beat * 0.6, 1 - beat * 0.4, 1 + beat * 0.6);
       if (on && chance(5)) fx.emit({ x: radio.x, y: 1, z: radio.z, up: 0.7, vel: 0.5, life: 0.9, size: 0.3, grow: 1.6, kind: BUBBLE, color: ['#ffd23f', '#7fe6dc'], alpha: 0.8 });
       if (on) this.label('radio', `Luring boars, ${Math.ceil(b.radio)}s`, radio.x, 1.4, radio.z, { cls: 'good' });
-      else if (rn || intro) this.label('radio', rn ? '[E] Lure boars outside' : 'Radio', radio.x, 1.4, radio.z, rn ? { cls: 'act' } : { size: 0.88 });
+      else if (rn || names(radio)) this.label('radio', rn ? '[E] Lure boars outside' : 'Radio', radio.x, 1.4, radio.z, rn ? { cls: 'act' } : { size: 0.88 });
     }
 
     if (intro) for (const [id, r] of Object.entries(map.rooms)) this.label(`r${id}`, r.name, r.at[0], 0.05, r.at[1], { cls: 'room' });
@@ -1207,7 +1262,7 @@ export class View {
     const { exit } = map, out = at('exit'), ready = b.players.filter((p) => p.ready).length, to = b.goTo ? `To level ${b.goTo}` : 'Back to the levels';
     this.label('exit', ready ? `Ready: ${ready} of ${b.players.length}` : out ? `[E] ${to}` : to, exit.x - 0.1, 1.5, exit.z, { cls: ready ? 'good' : 'act', size: out ? 1.15 : 1 });
     const first = (kind) => map.stands.find((s) => GEAR[s.id].kind === kind);
-    for (const [kind, text, dz] of [['tool', 'Yours for good', 0.92], ['treat', 'For the next shift', 1.05], ['gadget', 'To carry and use once', 1.05]]) this.label(`m${kind}`, text, -0.35, 0.05, first(kind).z + dz, { cls: 'room', size: 0.75 });
+    for (const [kind, text, dz] of [['tool', 'Yours for good', 0.92], ['treat', 'For the next shift', 1.05], ['gadget', 'For your pocket, one use each', 1.05]]) this.label(`m${kind}`, text, -0.35, 0.05, first(kind).z + dz, { cls: 'room', size: 0.75 });
   }
 
   /**
@@ -1288,9 +1343,12 @@ export class View {
     this.pops = this.pops.filter((p) => {
       p.age += dt;
       if (p.age > 1.35) { p.el.remove(); return false; }
+      const c = p.who && this.chefs?.find((q) => q.id === p.who);
+      if (c) [p.x, p.z] = [c.x, c.z]; // stays with the chef
       p.el.style.opacity = Math.min(1, (1.35 - p.age) / 0.45);
       const s = p.age < 0.12 ? 0.5 + (p.age / 0.12) * 0.75 : Math.max(1, 1.25 - (p.age - 0.12) * 2.2);
-      this.project(p.el, p.x, p.y + 0.25 + ease(clamp(p.age / 1.2)) * 0.7, p.z, s);
+      p.half ||= Math.min(p.el.offsetWidth, innerWidth - 12) / 2;
+      this.project(p.el, p.x, p.y + 0.25 + ease(clamp(p.age / 1.2)) * 0.7, p.z, s, p.half);
       return true;
     });
   }

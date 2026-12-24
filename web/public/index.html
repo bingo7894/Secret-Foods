@@ -4,9 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <title>Bite &amp; Hide</title>
-<meta name="description" content="Serve aliens. Bonk aliens. Leave no evidence. A chaotic co-op alien diner you play in the browser.">
+<meta name="description" content="Serve aliens. Bonk aliens. Leave no evidence. A chaotic alien diner for one to four chefs, on a computer or a phone, right in the browser.">
 <meta name="theme-color" content="#3b1f3f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bite &amp; Hide">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
 <link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="app.webmanifest">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -14,6 +21,7 @@
 <div id="labels" aria-hidden="true"></div>
 
 <div id="hud" hidden>
+  <div id="zone"></div>
   <div id="orders"></div>
   <div id="police">
     <i class="dome red"></i>
@@ -40,6 +48,7 @@
     <button id="stop" class="panel" title="Pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
   </div>
   <div id="extras"></div>
+  <div id="pockets"></div>
   <div id="foot">
     <div id="keys"></div>
     <div id="tut" class="panel" hidden><b id="tutStep"></b><span id="tutText"></span><button id="skip" type="button">Skip lessons</button></div>
@@ -56,9 +65,10 @@
 <div id="touch" hidden>
   <div id="stick"><i></i></div>
   <div id="pads">
-    <button data-act="4">Toss</button>
-    <button data-act="2">Knife<small>hold, or mop</small></button>
-    <button data-act="1">Use<small>grab, serve</small></button>
+    <button data-act="4" type="button">Toss</button>
+    <div id="itemBox"><button id="item" data-act="16" type="button" aria-label="Use the item" hidden><img alt=""><b></b></button><button id="swap" data-act="32" type="button" aria-label="Switch the item" hidden><svg viewBox="0 0 24 24"><path d="M4 9h13l-4-4M20 15H7l4 4"/></svg></button></div>
+    <button data-act="2" type="button">Knife<small>hold, or mop</small></button>
+    <button data-act="1" type="button">Use<small>grab, serve</small></button>
   </div>
 </div>
 
@@ -67,9 +77,10 @@
     <h1 class="mark"></h1>
     <p class="sub">Serve aliens. Bonk aliens. Leave no evidence.</p>
     <div id="main">
+      <button id="invited" class="btn go" hidden><span></span><small>You are invited!</small></button>
       <button id="solo" class="btn go"><span>Play solo</span><small>1 chef</small></button>
-      <button id="local" class="btn"><span>Two chefs here</span><small>keys or gamepad</small></button>
-      <button id="create" class="btn teal" hidden><span>Create online room</span><small>2 screens</small></button>
+      <button id="local" class="btn"><span>Play together here</span><small>2 to 4 chefs</small></button>
+      <button id="create" class="btn teal" hidden><span>Create online room</span><small>2 to 4 screens</small></button>
       <form id="joinForm" class="btn" hidden>
         <label for="code">Join a room</label>
         <input id="code" maxlength="4" placeholder="Code" autocomplete="off" autocapitalize="characters" spellcheck="false">
@@ -77,15 +88,23 @@
       </form>
     </div>
     <div id="lobby" class="panel" hidden>
-      <p>Room code</p>
-      <div id="roomCode"></div>
-      <p id="roomLevel"></p>
-      <button id="start" class="btn go center">Start shift</button>
-      <button id="copy" class="btn teal center">Copy invite link</button>
-      <button id="back" class="btn plain center">Leave room</button>
+      <div id="invite"><div><p>Room code</p><div id="roomCode"></div><p id="roomLevel"></p></div><figure id="qr" hidden><div></div><figcaption>Scan to join</figcaption></figure></div>
+      <div id="roomSeats" class="seats small"></div>
       <p id="who"></p>
+      <button id="start" class="btn go center">Start shift</button>
+      <div class="row pair"><button id="copy" class="btn teal center">Copy invite link</button><button id="back" class="btn plain center">Leave room</button></div>
     </div>
     <p id="msg" role="status"></p>
+    <p id="tip" hidden></p>
+  </div>
+</div>
+
+<div id="crew" class="screen" hidden>
+  <div class="panel intro">
+    <h2>Who is cooking?</h2>
+    <p id="crewHint"></p>
+    <div id="crewSeats" class="seats"></div>
+    <div class="row pair"><button id="crewBack" class="btn plain center">Back</button><button id="crewGo" class="btn go center"></button></div>
   </div>
 </div>
 

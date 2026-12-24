@@ -1,6 +1,6 @@
 // Builds dist/: one minified script, one stylesheet, fonts and one packed model file. All links are
 // relative, so the folder can be uploaded as is to any static host (itch.io, GitHub Pages, Netlify).
-//   node build.mjs                                   solo and shared keyboard anywhere; online when server.js serves it
+//   node build.mjs                                   one to four chefs at one screen anywhere; online when server.js serves it
 //   COOP_SERVER=https://my-host node build.mjs       online co-op from a static host, using that server.js
 import { build as bundle } from 'esbuild';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -13,6 +13,7 @@ const MODELS = path.join(HERE, '../assets/models'); // props shared with the God
 const OWN = path.join(HERE, 'models'); // the cast, food and kitchen of this version: see ../assets/blender/cast
 const SKIP = /^(chef_|alien_|item_meat|item_plate|prop_starter)/; // replaced by files in models/
 export const DIST = path.join(HERE, 'dist');
+const ASIS = ['icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'app.webmanifest']; // for the browser tab and the home screen of a phone
 
 /**
  * Positions as int16, normals as int8, painted colours as sRGB bytes, no UVs. Vertices are sorted by first use and
@@ -106,7 +107,7 @@ export async function build({ minify = true } = {}) {
   await Promise.all([
     ...outputFiles.map((f) => writeFile(f.path, f.contents)),
     writeFile(path.join(DIST, 'index.html'), page),
-    readFile(path.join(HERE, 'public/icon.svg')).then((b) => writeFile(path.join(DIST, 'icon.svg'), b)),
+    ...ASIS.map((f) => readFile(path.join(HERE, 'public', f)).then((b) => writeFile(path.join(DIST, f), b))),
   ]);
   return outputFiles.map((f) => [path.basename(f.path), f.contents]);
 }

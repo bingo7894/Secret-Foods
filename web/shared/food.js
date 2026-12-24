@@ -9,7 +9,7 @@ export const K = {
   LETTUCE: 12, TOMATO: 13, CARROT: 14, BUN: 15,
   CUT_LETTUCE: 16, CUT_TOMATO: 17, CUT_CARROT: 18,
   BURNT: 19, SODA: 20, CAP: 21, ANTLER: 22, RADIO: 23,
-  CAKE: 24, TOY: 25, DONUT: 26, SMOKE: 27, SPARKLE: 28, DISGUISE: 29, // from the supply shelf, see gadgets.js
+  CAKE: 24, TOY: 25, DONUT: 26, SMOKE: 27, SPARKLE: 28, DISGUISE: 29, // out of a chef's pocket, see gadgets.js
 };
 /** What can lie on a plate, one bit each. A plate is the item kind PLATE + those bits. */
 export const P = { LETTUCE: 1, TOMATO: 2, CARROT: 4, BUN: 8, BOAR: 16, DEER: 32, OCTO: 64, COP: 128 };
@@ -57,11 +57,11 @@ export function fits(mask, part, menu) {
 }
 export const itemName = (k) => (isPlate(k) ? (dishOf(k) ? RECIPES[dishOf(k)].name : 'plate') : ITEM[k]);
 
-/** Everything that differs between species. `drag` is the solo drag speed, `yield` how many pieces the processor makes. */
+/** Everything that differs between species. `drag` is the solo drag speed, `yield` how many pieces the processor makes, `he` stands at the urinal. */
 export const SPECIES = [
-  { name: 'Boar', dish: 'boar', drag: 0.55, yield: 2, vision: 3.6, evidence: K.CAP, goo: [[0, 0]] },
+  { name: 'Boar', he: true, dish: 'boar', drag: 0.55, yield: 2, vision: 3.6, evidence: K.CAP, goo: [[0, 0]] },
   { name: 'Deer', dish: 'deer', drag: 0.65, yield: 1, vision: 4.2, evidence: K.ANTLER, goo: [[0, 0]] },
   // Octo-folk drop no item: their evidence is a second puddle.
-  { name: 'Octo', dish: 'octo', drag: 0.65, yield: 1, vision: 3.6, evidence: null, goo: [[-0.35, 0.1], [0.65, 0.4]] },
+  { name: 'Octo', he: true, dish: 'octo', drag: 0.65, yield: 1, vision: 3.6, evidence: null, goo: [[-0.35, 0.1], [0.65, 0.4]] },
   { name: 'Officer', dish: 'special', drag: 0.55, yield: 1, vision: 4.2, evidence: K.RADIO, goo: [[0, 0]] },
 ];

@@ -8,8 +8,8 @@ export const NEWS = {
   job: ['Salads first', 'Most guests just want a salad. Chop vegetables, put them on a plate, serve. You may prepare before you open.'],
   knife: ['The secret recipe', 'Some orders need meat. Follow a guest who is alone, hold the knife key until the blade is up, then let go.'],
   stall: ['Restroom stall', 'Hide a body here when somebody comes. It wakes up after about 25 seconds, even if you take it out again.'],
-  deer: ['Deer', 'They see further than boars and keep looking around. Their meat makes the Venison Burger.'],
-  soda: ['Chili soda', 'Three cans per shift. Serve one to a guest and they run to the restroom right away.'],
+  deer: ['Deer', 'They see further than boars and keep looking around, even while they wash their face. Their meat makes the Venison Burger.'],
+  soda: ['Chili soda', 'Three cans per shift. Serve one to a guest and they run to the restroom, or wait for their turn: only one fits in.'],
   rainbow: ['Rainbow Salad', 'Lettuce, tomato and carrot on one plate. Worth more than any other salad.'],
   alley: ['The alley is open', 'Guests now take breaks outside too, and the dumpster is a second place to hide a body.'],
   nosy: ['They get curious', 'Guests now get up to check what they saw for a moment, and they hate a raised knife. Work out of sight.'],
@@ -86,6 +86,8 @@ function scenes(view) {
     boar: () => [[guest(BOAR, 'happy'), 0, 0, 0, 0.35, 1]],
     cart: () => [[d.model('serving_cart'), 0.12, 0, 0.1, 0.6, 1], [chef({ push: true }), -0.36, 0, -0.62, 0.6, 1]],
     finale: () => [[chef({ happy: true, T: 0.2 }), -0.45, 0, 0, 0.35, 1], [chef({ happy: true, T: 0.4 }, 1), 0.45, 0, 0, -0.35, 1]],
+    crash: () => [[chef({ go: 1, held: true }, 0), -0.52, 0, 0, 0.9, 1], [chef({ go: 1, held: true }, 1), 0.52, 0, 0, -0.9, 1], [view.angerGeo, 0, 1.75, 0.3, 0, 1.6, 0, '#ffb01f']],
+    ...Object.fromEntries(kinds.chef.map((_, i) => [`chef${i}`, () => [[chef({ T: 0.6 + i }, i), 0, 0, 0, 0.3, 1]]])),
   };
 }
 /** Pictures of dishes ('dish:boar') and of what goes on a plate ('part:16'). Meat is shown raw, that tells the animal best. */
@@ -106,10 +108,11 @@ export class Pictures {
     return (this.scenes[key] || this.scenes.job)();
   }
 
-  get(key) {
-    if (this.done.has(key)) return this.done.get(key);
+  /** A picture as a data URL. `other`: another size than usual, not kept. */
+  get(key, other = 0) {
+    if (!other && this.done.has(key)) return this.done.get(key);
     const { view } = this, { renderer } = view, s = new THREE.Scene(), bounds = new THREE.Box3(), mat = uber({ rim: '#ffe2b0', rimPower: 0.6 });
-    const extra = [], food = /^(dish|part):/.test(key), size = food ? 128 : SIZE, night = key === 'blackout';
+    const extra = [], food = /^(dish|part):/.test(key), size = other || (food ? 128 : SIZE), night = key === 'blackout';
     s.environment = view.env;
     s.environmentIntensity = night ? 0.12 : 0.5;
     s.add(night ? new THREE.HemisphereLight('#6d82e8', '#2b2350', 0.9) : new THREE.HemisphereLight('#f2f4ff', '#d9a98a', 1.7));
@@ -159,7 +162,7 @@ export class Pictures {
     }
     ctx.putImageData(img, 0, 0);
     const url = canvas.toDataURL();
-    this.done.set(key, url);
+    if (!other) this.done.set(key, url);
     return url;
   }
 }

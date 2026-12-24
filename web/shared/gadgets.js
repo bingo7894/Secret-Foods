@@ -1,5 +1,6 @@
-// Things from the supply shelf that a chef carries and uses up by hand: smoke, toys, sparkles, donuts, a disguise and cake.
-// What is on the shelf is whatever the bags hold minus what is lying or being carried around, so nothing is lost before it is used.
+// Things from the night shop that a chef uses up during a shift: cake, toys, donuts, smoke, sparkles and a disguise.
+// They sit in the chef's pocket, not in the hands. One key picks which one is on top (swap), another one uses it
+// (useItem). Online everybody has a pocket of their own; chefs at one screen share what that screen has bought.
 import { K, isEvidence } from './food.js';
 import { kindOfGear } from './gear.js';
 import { S, dist } from './util.js';
@@ -12,93 +13,71 @@ export const TOY_TIME = 6;
 export const SPARKLE_R = 2.6;
 export const DISGUISE_TIME = 25;
 export const DONUT_TIME = 8;
+export const GIVE_REACH = 2.05; // to a guest at a table
+export const DRESS_REACH = 1.7; // to a body on the floor
 
 export const GADGET_ITEM = { cake: K.CAKE, toy: K.TOY, donut: K.DONUT, smoke: K.SMOKE, sparkle: K.SPARKLE, disguise: K.DISGUISE };
 const IDS = kindOfGear('gadget');
 export const gadgetOf = (k) => IDS.find((id) => GADGET_ITEM[id] === k) || '';
 const BURSTS = ['toy', 'smoke', 'sparkle']; // go off where they land
 
-/** How many of each are left on the shelf. */
-export function shelfStock(sim) {
-  const out = {}, away = [...sim.items, ...[...sim.players.values()].map((p) => p.held)].filter((i) => i && !i.spent);
-  if (sim.raccoon?.o?.held && !sim.raccoon.o.held.spent) away.push(sim.raccoon.o.held);
-  for (const id of IDS) {
-    const n = sim.bags.reduce((a, b) => a + (b.kit[id] || 0), 0) - away.filter((i) => i.k === GADGET_ITEM[id]).length;
-    if (n > 0) out[id] = n;
-  }
-  return out;
+const bagOf = (sim, p) => sim.bags.find((b) => b.who === p.id) || sim.bags.find((b) => b.who === '');
+/** What this chef has in the pocket: { smoke: 2 }, in shop order. */
+export function pocketOf(sim, p) {
+  const kit = bagOf(sim, p)?.kit || {};
+  return Object.fromEntries(IDS.filter((id) => kit[id] > 0).map((id) => [id, kit[id]]));
 }
-/** One of these is used up for good: out of the bag of whoever brought it. Their page hears about it. */
-export function spend(sim, id) {
-  const bag = sim.bags.find((b) => b.kit[id] > 0);
+/** The kind that comes after `id` in the pocket, or before it. */
+const beside = (kit, id, step) => { const n = IDS.length, at = IDS.indexOf(id); return IDS.map((_, i) => IDS[(at + step * (i + 1) + n * 2) % n]).find((k) => kit[k]) || ''; };
+/** What the item key would use now. When the last one of a kind is gone the next kind moves up. */
+export function picked(sim, p, kit = pocketOf(sim, p)) { return kit[p.pick] ? p.pick : p.pick ? beside(kit, p.pick, 1) : Object.keys(kit)[0] || ''; }
+
+/** One of these is used up for good. The page of whoever bought it hears about it. */
+export function spend(sim, id, bag = sim.bags.find((b) => b.kit[id] > 0)) {
   if (!bag) return;
   if (!--bag.kit[id]) delete bag.kit[id];
   sim.events.push({ t: 'u', who: bag.who, id });
 }
-function use(sim, item) {
-  if (!item.spent) spend(sim, gadgetOf(item.k));
-  item.spent = true;
+
+/** The switch key: the next kind in the pocket (step 1), or the one before (-1). */
+export function swap(sim, p, step = 1) {
+  const kit = pocketOf(sim, p), now = picked(sim, p, kit);
+  p.pick = now && beside(kit, now, step);
+  sim.sfx(p.pick ? 'pick' : 'sign');
+  sim.events.push({ t: 'i', id: p.id, k: p.pick });
 }
 
-/** The use key at the shelf: take what is on offer. With a gadget in hand it goes back and the next kind comes out. */
-export function shelfUse(sim, p, st) {
-  const held = p.held && gadgetOf(p.held.k), stock = shelfStock(sim);
-  if (p.held && (!held || p.held.spent)) return false;
-  if (held) { stock[held] = (stock[held] || 0) + 1; p.held = null; }
-  const order = held ? [...IDS.slice(IDS.indexOf(held) + 1), ...IDS.slice(0, IDS.indexOf(held))] : st.item ? [gadgetOf(st.item.k), ...IDS] : IDS, next = order.find((id) => stock[id]);
-  if (next) p.held = sim.makeItem(GADGET_ITEM[next]);
-  else if (!held) { sim.sfx('sign'); sim.popup(st, 1.6, 'EMPTY! THE NIGHT SHOP FILLS IT', GOLD); return true; }
-  sim.sfx('pick');
-  restock(sim);
-  return true;
-}
-/** Put something on the shelf for everybody to see. */
-export function restock(sim) {
-  const st = sim.stations.find((s) => s.kind === 'shelf');
-  if (!st) return;
-  const stock = shelfStock(sim), id = st.item && stock[gadgetOf(st.item.k)] ? gadgetOf(st.item.k) : IDS.find((i) => stock[i]);
-  st.item = !id ? null : st.item?.k === GADGET_ITEM[id] ? st.item : sim.makeItem(GADGET_ITEM[id]);
-}
-
-/** The use key with a gadget in hand. Returns true when it did something. */
-export function applyGadget(sim, p) {
-  const id = p.held && gadgetOf(p.held.k);
+/** The item key. Works with full hands and with a body in tow. Nothing is used up when there is nobody to use it on. */
+export function useItem(sim, p) {
+  const id = picked(sim, p), nope = (at, text) => { sim.sfx('sign'); sim.popup(at, 1.8, text, GOLD); };
+  if (!id) return nope(p, 'POCKETS EMPTY! TRY THE NIGHT SHOP');
   if (id === 'cake') {
-    const c = sim.nearest(sim.customers, p, 2.05, (q) => q.st === S.SEATED);
-    if (!c) return false;
-    if (c.wolf || c.served) { sim.sfx('sign'); sim.popup(c, 1.8, c.wolf ? 'IT WANTS A REAL MEAL!' : 'ALREADY FULL!', GOLD); return true; }
-    use(sim, p.held);
-    p.held = null;
+    const c = sim.nearest(sim.customers, p, GIVE_REACH, (q) => q.st === S.SEATED && !q.wolf && !q.served) || sim.nearest(sim.customers, p, GIVE_REACH, (q) => q.st === S.SEATED);
+    if (!c) return nope(p, 'CAKE? STAND BESIDE A GUEST!');
+    if (c.wolf || c.served) return nope(c, c.wolf ? 'IT WANTS A REAL MEAL!' : 'ALREADY FULL!');
     c.left = c.max;
     soothe(sim, c);
     sim.tally.cakes++;
     sim.sfx('love');
     sim.popup(c, 1.5, 'CAKE! ALL THE TIME IN THE WORLD!', PINK);
-    return true;
-  }
-  if (id === 'disguise') {
-    const b = sim.nearest(sim.bodies, p, 1.7, (q) => !q.hidden && !q.cart && !q.by);
-    if (!b) return false;
-    if (b.fancy > 0) { sim.popup(b, 1.5, 'ALREADY PERFECT!', GOLD); return true; }
-    use(sim, p.held);
-    p.held = null;
+  } else if (id === 'disguise') {
+    const b = p.drag || sim.nearest(sim.bodies, p, DRESS_REACH, (q) => !q.hidden && !q.cart && !(q.fancy > 0)) || sim.nearest(sim.bodies, p, DRESS_REACH, (q) => !q.hidden && !q.cart);
+    if (!b || b.cart) return nope(p, b ? 'NOBODY SEES IT UNDER THE CLOTH!' : 'STAND BESIDE A BODY!');
+    if (b.fancy > 0) return nope(b, 'ALREADY PERFECT!');
     b.fancy = DISGUISE_TIME;
     sim.tally.dressed++;
     sim.sfx('sign');
     sim.sfx('ready');
     sim.popup(b, 1.6, 'JUST A TIRED GUEST! 25s', GREEN);
-    return true;
-  }
-  return false;
+  } else sim.fling(p, sim.makeItem(GADGET_ITEM[id]));
+  p.pick = id;
+  spend(sim, id, bagOf(sim, p));
 }
 
-/** Something a chef tossed leaves their hands. */
-export function tossed(sim, it) { if (gadgetOf(it.k) === 'donut') use(sim, it); }
 /** Something came down at its place, or hit somebody on the way. */
 export function landed(sim, it) {
   const id = gadgetOf(it.k), at = { x: it.x, z: it.z };
   if (!BURSTS.includes(id)) return;
-  use(sim, it);
   sim.items = sim.items.filter((x) => x !== it);
   if (id === 'smoke') {
     sim.clouds.push({ id: sim.nextId++, ...at, left: SMOKE_TIME });

@@ -4,6 +4,7 @@
 //                      only goes CLANG, but something tossed at them stuns them for 2 s and interrupts the radio.
 import { COP, K, isEvidence } from './food.js';
 import { DONUT_TIME, hazy } from './gadgets.js';
+import { shoulder } from './crowd.js';
 import { VISION_HALF_ANGLE, dist, lerpAngle, r2, r3 } from './util.js';
 import { running } from './twists.js';
 
@@ -53,6 +54,10 @@ function arrive(sim) {
 export function endRaid(sim) { sim.raid = null; }
 
 export function updatePolice(sim, dt) {
+  beat(sim, dt);
+  if (sim.raid?.cop?.mv) shoulder(sim, sim.raid.cop);
+}
+function beat(sim, dt) {
   if (sim.beeper) { // a police radio calls for help until it burns
     const was = Math.ceil(sim.beeper.left);
     sim.beeper.left -= dt;

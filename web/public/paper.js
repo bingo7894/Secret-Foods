@@ -18,6 +18,7 @@ const STORIES = [
     [(t) => t.gone[3] > 0, 'Officer enters diner, never leaves', 'Colleagues miss them, but praise the new special. "Tastes strangely familiar," says the sergeant.', 'special'],
     [(t) => t.rude > 0, 'Rude guest finally learns manners', 'Nobody has heard a bad word since. Nobody has heard anything at all, in fact.', 'spitter'],
     [(t) => t.date > 0, 'Date vanishes before dessert', 'The partner was offered a free burger on the house and says it helped a lot.', 'pair'],
+    [(t) => t.bumps >= 20, 'Chefs collide, dinner delayed', 'Witnesses counted twenty crashes in one evening. "We call it teamwork," say the cooks, rubbing their heads.', 'crash'],
     [(t) => t.bumped > 0, 'Haunted trolley scares diners', 'A cloth fell, somebody shrieked. The chef blames the wind. The windows were closed.', 'cart'],
   ],
   [

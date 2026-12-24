@@ -23,6 +23,53 @@ function client(port) {
   };
 }
 
+test('four chefs fit in one room, each with a bag of their own', async (t) => {
+  const srv = await startServer(0);
+  t.after(() => srv.close());
+  const crew = Array.from({ length: 5 }, () => client(srv.port)), [a, b, c, d, e] = crew;
+  await Promise.all(crew.map((q) => q.open));
+  let w = a.next((m) => m.t === 'joined');
+  a.send({ t: 'create', level: 3, learned: [], kit: { smoke: 1, cake: 2 } });
+  const { code } = await w, ids = [(await w).id];
+  for (const [i, q] of [b, c, d].entries()) {
+    w = q.next((m) => m.t === 'joined');
+    q.send({ t: 'join', code, kit: [{ cake: 1 }, {}, { smoke: 99, nope: 1 }][i] });
+    const m = await w;
+    assert.equal(m.slot, i + 1);
+    ids.push(m.id);
+  }
+  w = e.next((m) => m.t === 'error');
+  e.send({ t: 'join', code });
+  assert.match((await w).msg, /full/);
+
+  w = d.next((m) => m.t === 'snap' && m.s.state === 'prep');
+  a.send({ t: 'start' });
+  a.send({ t: 'go' });
+  const { s } = await w, of = (m, i) => m.s.players.find((p) => p.id === ids[i]);
+  assert.equal(s.players.length, 4);
+  assert.deepEqual([of({ s }, 0).pocket, of({ s }, 1).pocket, of({ s }, 2).pocket], [{ smoke: 1, cake: 2 }, { cake: 1 }, {}]);
+  assert.ok(of({ s }, 3).pocket.smoke <= 3, 'nobody brings more than fits in a bag');
+
+  // Switching and using reaches the server, and takes from this pocket only.
+  const pick = of({ s }, 0).pick;
+  w = c.next((m) => m.t === 'snap' && of(m, 0).pick !== pick);
+  a.send({ t: 'in', c: [[1, 0, 0, 32], [2, 0, 0, 0]] });
+  const other = of(await w, 0).pick;
+  if (other !== 'smoke') { w = c.next((m) => m.t === 'snap' && of(m, 0).pick === 'smoke'); a.send({ t: 'in', c: [[3, 0, 0, 64], [4, 0, 0, 0]] }); await w; }
+  w = c.next((m) => m.t === 'snap' && !of(m, 0).pocket.smoke);
+  a.send({ t: 'in', c: [[5, 0, 0, 16], [6, 0, 0, 0]] });
+  const after = await w;
+  assert.deepEqual([of(after, 0).pocket, of(after, 1).pocket], [{ cake: 2 }, { cake: 1 }]);
+
+  // Whoever leaves makes room for somebody else.
+  w = a.next((m) => m.t === 'lobby' && m.slots.length === 3);
+  b.ws.close();
+  await w;
+  w = e.next((m) => m.t === 'joined');
+  e.send({ t: 'join', code });
+  assert.equal((await w).slot, 1);
+});
+
 test('two clients share one authoritative room', async (t) => {
   const srv = await startServer(0);
   t.after(() => srv.close());
@@ -35,9 +82,6 @@ test('two clients share one authoritative room', async (t) => {
   w = b.next((m) => m.t === 'joined');
   b.send({ t: 'join', code: code.toLowerCase(), gear: ['mop', 'nope', 3] });
   assert.equal((await w).slot, 1);
-  w = c.next((m) => m.t === 'error');
-  c.send({ t: 'join', code });
-  assert.match((await w).msg, /full/);
   w = c.next((m) => m.t === 'error');
   c.send({ t: 'join', code: '0000' });
   assert.match((await w).msg, /not found/);
@@ -104,7 +148,7 @@ test('the night shop online: each page pays for its own chef, everybody shares, 
   const other = (await w).id;
   w = b.next((m) => m.t === 'snap');
   a.send({ t: 'start' });
-  assert.deepEqual((await w).s.shelf, { cake: 5, smoke: 1 }); // more than three do not fit into a bag
+  assert.deepEqual((await w).s.players.map((p) => p.pocket), [{ cake: 2 }, { cake: 3, smoke: 1 }]); // more than three do not fit into a bag
 
   // Treats are used up when the shift begins, and only the page of their owner has to count.
   w = b.next((m) => m.t === 'snap' && m.e.some((e) => e.t === 'u'));
@@ -133,7 +177,7 @@ test('the night shop online: each page pays for its own chef, everybody shares, 
   w = b.next((m) => m.t === 'snap' && m.s.state === 'ready');
   press(a, 2);
   const { s } = await w;
-  assert.deepEqual([s.level, s.gear, s.shelf], [2, ['mop'], { cake: 5, smoke: 1 }]);
+  assert.deepEqual([s.level, s.gear, s.players.map((p) => p.pocket)], [2, ['mop'], [{ cake: 2 }, { cake: 3, smoke: 1 }]]);
 });
 
 test('static files are served and paths cannot escape', async (t) => {
@@ -150,6 +194,9 @@ test('static files are served and paths cannot escape', async (t) => {
   const js = await fetch(at(`/${links.find((l) => l.endsWith('.js'))}`));
   assert.match(js.headers.get('cache-control'), /immutable/);
   assert.ok(js.headers.get('content-encoding'));
-  assert.deepEqual(await (await fetch(at('/online'))).json(), { rooms: true });
+  const online = await (await fetch(at('/online'))).json();
+  assert.equal(online.rooms, true);
+  assert.match(online.lan || 'http://10.0.0.1:1', /^http:\/\/(10|172|192)\.[\d.]+:\d+$/); // for the invite; a computer without a network has none
+  for (const p of ['/app.webmanifest', '/icon-180.png', '/icon-512.png']) assert.equal(await get(p), 200, p);
   for (const p of ['/..%2fserver.js', '/..%2f..%2f.git%2fconfig', '/server.js', '/nope.js', '/%']) assert.notEqual(await get(p), 200, p);
 });

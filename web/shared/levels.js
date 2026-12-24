@@ -59,7 +59,10 @@ export const LEVELS = [
 
 export const clampLevel = (n) => Math.min(Math.max(Math.trunc(n) || 1, 1), LEVELS.length);
 export const levelConfig = (n) => LEVELS[clampLevel(n) - 1];
-/** The map of a level. The cart from the shop needs a place to park. */
-export const mapOf = (n, gear = []) => { const l = levelConfig(n); return makeMap(l.map, l.tables, gear.includes('cart') ? [...l.has, 'cart'] : l.has); };
+/** Star goals for one to four chefs. As many bots earn about 1.9, 2.5 and 2.8 times as much as one, people get in each other's way a little more. */
+const CREW = [1, 1.5, 1.9, 2.2];
+export const goalsFor = (n, crew = 1) => levelConfig(n).stars.map((v) => Math.round((v * CREW[Math.min(Math.max(crew, 1), CREW.length) - 1]) / 10) * 10);
+/** The map of a level. The cart from the shop needs a place to park, and many chefs need more than one board (`big`). */
+export const mapOf = (n, gear = [], big = false) => { const l = levelConfig(n); return makeMap(l.map, l.tables, [...new Set([...l.has, ...(big ? ['chop2', 'plate2', 'grill2'] : []), ...(gear.includes('cart') ? ['cart'] : [])])]); };
 /** Where the chefs of a snapshot are: at work or in the night shop. */
-export const mapFor = (s) => (s.state === 'shop' || s.state === 'left' ? shopMap() : mapOf(s.level, s.gear));
+export const mapFor = (s) => (s.state === 'shop' || s.state === 'left' ? shopMap() : mapOf(s.level, s.gear, s.big));

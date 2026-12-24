@@ -1,5 +1,5 @@
 // Helpers shared by the rule tests.
-import { Sim, S, ACT, BOAR, DT, RAISE_TIME } from '../shared/sim.js';
+import { Sim, S, ACT, BOAR, DT, RAISE_TIME, SPECIES } from '../shared/sim.js';
 import { Nav } from '../shared/world.js';
 
 /** A diner that is open, with nobody inside and nobody on the way unless `guests` is set. No surprises either, unless `twists` is. */
@@ -45,12 +45,13 @@ export function seat(sim, sp = BOAR, table = 1, opts = {}) {
   return c;
 }
 export function inRestroom(sim, sp = BOAR, table = 0) {
-  const c = sim.spawnCustomer(sp, table), { spots: [q], fx, fz } = sim.map.restroom;
-  return Object.assign(c, q, { st: S.IN_RESTROOM, where: 'restroom', way: [], secluded: 99, fx, fz });
+  const c = sim.spawnCustomer(sp, table), at = SPECIES[sp].he ? 0 : 1, q = sim.map.restroom.spots[at];
+  return Object.assign(c, q, { st: S.IN_RESTROOM, where: 'restroom', way: [], secluded: 99, at, r: Math.atan2(q.fx, q.fz) });
 }
+const q = (c) => ({ fx: Math.sin(c.r), fz: Math.cos(c.r) });
 export function knockOut(sim, p, sp = BOAR) {
   const c = inRestroom(sim, sp);
-  at(p, c.x, c.z - 0.6);
+  at(p, c.x - q(c).fx * 0.6, c.z - q(c).fz * 0.6, q(c).fx, q(c).fz); // from behind
   swing(sim, p);
   return c;
 }

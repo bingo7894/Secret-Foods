@@ -3,21 +3,25 @@
 import { Sim, DT, feetOf, moveChef, paceOf, towed } from '../shared/sim.js';
 import { groundOf } from '../shared/twists.js';
 import { mapFor } from '../shared/levels.js';
+import { jostle } from '../shared/crowd.js';
 import { enterShop } from '../shared/market.js';
 import { readSeat } from './input.js';
 
 /* global __COOP_SERVER__ -- set by build.mjs; empty means the host this page came from */
 const SERVER = __COOP_SERVER__ || location.origin;
-/** Static hosts have no co-op server, so the menu asks before offering online rooms. */
+/**
+ * Static hosts have no co-op server, so the menu asks before offering online rooms: { rooms, lan }. `lan` is the address of
+ * this computer for phones on the same network. Only a page that was opened on localhost gets to know it.
+ */
 export async function onlineAvailable() {
-  try { return (await (await fetch(`${SERVER}/online`, { signal: AbortSignal.timeout(5000) })).json()).rooms === true; } catch { return false; }
+  try { return await (await fetch(`${SERVER}/online`, { signal: AbortSignal.timeout(5000) })).json(); } catch { return { rooms: false }; }
 }
 
 /** Chefs can walk while preparing, during the shift and in the night shop. */
 const moving = (s) => s.state === 'active' || s.state === 'prep' || s.state === 'shop';
 const clampDt = (v) => Math.min(v, 0.25);
 
-/** Solo, or two players on one keyboard. Everything runs in this tab. */
+/** One to four chefs at one screen. Everything runs in this tab. */
 export class LocalGame {
   /** `shop`: a walk through the night shop that leads back to the level board. */
   constructor({ seats, level, learned, gear, kit, onEvent, shop = false }) {
@@ -48,13 +52,13 @@ export class LocalGame {
   setGear(gear, kit) { this.sim.setGear(gear, kit); }
   /** Does this player use the bag of this page? */
   mine() { return true; }
-  status() { return this.seats === 2 ? 'Two chefs' : 'Solo'; }
+  status() { return this.seats > 1 ? `${this.seats} chefs` : 'Solo'; }
   stop() {}
 }
 
 const DELAY = 0.1; // seconds other characters are shown in the past, to hide network jitter
 
-/** Online co-op. The server owns the rules; we only predict our own chef's movement. */
+/** Online co-op for up to four screens. The server owns the rules; we only predict our own chef's movement. */
 export class OnlineGame {
   constructor({ onEvent, onLobby, onStart, onError, onClose }) {
     Object.assign(this, { onEvent, onLobby, onStart, onError, onClose });
@@ -111,7 +115,8 @@ export class OnlineGame {
     if (me) {
       this.cmds = this.cmds.filter((c) => c[0] > ack);
       const old = this.me;
-      this.me = { id: me.id, x: me.x, z: me.z, r: me.r, fx: me.fx, fz: me.fz, mv: me.mv, down: me.down, charge: me.charge };
+      this.me = { id: me.id, x: me.x, z: me.z, r: me.r, fx: me.fx, fz: me.fz, mv: me.mv, down: me.down, charge: me.charge, press: me.press, slip: me.slip };
+      this.crowd = { players: s.players.map((p) => ({ ...p })), customers: s.customers.map((c) => ({ ...c })), cop: s.cop && { ...s.cop } }; // to bump into, see predict()
       const body = me.drag && s.bodies.find((b) => b.id === me.drag);
       this.dragged = towed(body);
       if (moving(s)) for (const c of this.cmds) this.predict(c);
@@ -126,8 +131,9 @@ export class OnlineGame {
 
   /** Move our own chef exactly as the server will. */
   predict([, mx, mz]) {
-    const { me, last } = this, map = mapFor(last), ground = groundOf(map, last.twist, me);
+    const { me, last } = this, map = mapFor(last), ground = groundOf(map, last.twist, me), from = { x: me.x, z: me.z };
     moveChef(map, me, mx, mz, paceOf(me, this.dragged, last.splats, ground, feetOf(last.gear, last.extras)), DT, ground.belt);
+    jostle(map, me, from, this.crowd, DT);
     me.down = Math.max(0, me.down - DT);
   }
 
@@ -165,9 +171,9 @@ export class OnlineGame {
   next(retry, shop) { this.send({ t: 'next', retry: !!retry, shop: !!shop }); }
   setGear(gear, kit) { this.send({ t: 'gear', gear, kit }); }
   mine(who) { return who === this.id; }
-  status() {
-    const n = this.slots?.length || 1;
-    return `Room ${this.code}, ${n === 2 ? `${Math.round(this.rtt)} ms` : 'waiting for P2'}`;
+  status(short) {
+    const n = this.slots?.length || 1, ms = `${Math.round(this.rtt)} ms`;
+    return short ? `${this.code}, ${ms}` : `Room ${this.code}, ${n > 1 ? `${n} chefs, ${ms}` : 'just you'}`;
   }
   stop() { this.closed = true; clearInterval(this.pinger); this.ws?.close(); }
 }

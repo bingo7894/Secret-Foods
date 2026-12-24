@@ -115,13 +115,13 @@ test('clever guests run around the chef instead of into their arms', () => {
     const { sim, p } = setup({ level }), c = sim.spawnCustomer(BOAR, 0);
     Object.assign(c, { x: -3, z: 0.6, st: S.ENTERING, way: [] });
     sim.panic(c, 'TEST');
-    let d = 9;
+    let near = 0;
     at(p, -2.65, 2.7);
-    for (let i = 0; i < 6 / DT && sim.customers.length; i++) { sim.step(); d = Math.min(d, Math.hypot(c.x - p.x, c.z - p.z)); }
+    for (let i = 0; i < 6 / DT && sim.customers.length; i++) { sim.step(); if (Math.hypot(c.x - p.x, c.z - p.z) < 0.6) near++; }
     assert.equal(sim.customers.length, 0);
-    return d;
+    return near; // ticks in arm's reach
   };
-  assert.ok(closest(4) > closest(3) + 0.1);
+  assert.ok(closest(4) < closest(3) * 0.8, `${closest(4)} and ${closest(3)}`);
 });
 
 test('the flow of guests: never an empty room for long, never more than the chef can take', () => {

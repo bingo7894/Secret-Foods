@@ -2,21 +2,27 @@ import { Sim, DT, S, P, PART_NAMES, RECIPES, SPECIES, isPlate, partsOf, PLATE, K
 import { LEVELS, WORLDS, levelConfig, mapFor } from '../shared/levels.js';
 import { View } from './view.js';
 import { LocalGame, OnlineGame, onlineAvailable } from './game.js';
-import { initInput, setTwoSeats, clearInput, padNames, pollPads, rumble } from './input.js';
-import { initAudio, sfx, toggleMusic, audioMood } from './audio.js';
+import { initInput, setSeats, clearInput, describe, namesOf, padsHere, pollPads, recentDevice, rumble } from './input.js';
+import { initAudio, sfx, toggleMusic, audioMood, wakeAudio } from './audio.js';
 import { bestOf, buy, dared, earn, freeShop, furthest, gearInUse, hurdle, isOpen, kitInBag, learn, learned, meetDare, owns, record, savings, starsOf, toggleGear, useUp } from './progress.js';
 import { GEAR } from '../shared/gear.js';
 import { shopTarget } from '../shared/market.js';
 import { DARE_PAY, dareState, daresOf, running, startTwist } from '../shared/twists.js';
 import { morningPaper } from './paper.js';
 import { NEWS } from './cards.js';
+import { armFull, goFull, phoneTip, stayAwake } from './phone.js';
+import { qrSvg } from './qr.js';
 import { wordmark } from './neon.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
-const touch = matchMedia('(pointer: coarse)').matches;
-document.body.classList.toggle('touch', touch);
-$('fallSkip').textContent = touch ? 'Tap to skip' : 'Any key to skip';
+let touch = matchMedia('(pointer: coarse)').matches;
+/** Buttons on the glass: on phones and tablets from the start, on a laptop with a touch screen once somebody taps it. */
+function touchUi() {
+  document.body.classList.toggle('touch', touch);
+  $('fallSkip').textContent = touch ? 'Tap to skip' : 'Any key to skip';
+}
+touchUi();
 
 let game = null;
 let view;
@@ -24,10 +30,11 @@ let overAt = 0, cardAt = 0;
 let keysOn = false;
 
 const k = (t) => `<kbd>${t}</kbd>`;
-/** What the buttons for use, knife and toss are called for a seat at this screen. */
-const keysOf = (seat) => padNames(seat) || (touch ? ['Use', 'Knife', 'Toss'] : seat ? ['Enter', 'Right Shift', '/'] : ['E', 'Space', 'Q']);
-/** Texts below name the buttons as {use}, {knife} and {toss}. */
-const keyed = (text) => text.replace(/\{(use|knife|toss)\}/g, (_, n) => k(keysOf(0)[['use', 'knife', 'toss'].indexOf(n)]));
+/** What the buttons for use, knife, toss, item and switch are called for a seat at this screen. */
+const keysOf = (seat) => namesOf(seat).names;
+const BUTTONS = ['use', 'knife', 'toss', 'item', 'swap'];
+/** Texts below name the buttons as {use}, {knife}, {toss}, {item} and {swap}. */
+const keyed = (text) => text.replace(/\{(use|knife|toss|item|swap)\}/g, (_, n) => k(keysOf(0)[BUTTONS.indexOf(n)]));
 const LESSONS = {
   chop: `Get ready before you open. Take a vegetable with {use}, put it on the board and stay there while you chop.`,
   salad: `Put lettuce and tomato on the plating counter. Together they are a Garden Salad.`,
@@ -59,7 +66,9 @@ const HINTS = [
   ['Food critic', (s) => s.customers.some((c) => c.vip && !c.served), 'The guest with the tall hat wants a Rainbow Salad, fast and correct. Keep everything clean around that table.'],
   ['The Howler', (s) => s.customers.some((c) => c.wolf && !c.served), 'Give it any three finished plates. Every howl makes the other guests less patient.'],
   ['Raccoon', (s) => !!s.raccoon, 'It takes whatever lies on the floor, hats and dinner alike. Press {knife} beside it and it drops its loot.'],
-  ['Teamwork', (s) => s.players.length === 2 && s.players.some((p) => p.drag) && s.players.some((p) => !p.drag && !p.held && !p.lift) && s.bodies.some((b) => b.by && !b.help && !b.cart), 'The other chef can take the other end with {use}. Together you drag as fast as you walk.'],
+  ['Teamwork', (s) => s.players.length > 1 && s.players.some((p) => p.drag) && s.players.some((p) => !p.drag && !p.held && !p.lift) && s.bodies.some((b) => b.by && !b.help && !b.cart), 'Another chef can take the other end with {use}. Together you drag as fast as you walk.'],
+  ['Mind the others', (s) => s.players.length > 1 && s.players.some((p) => p.press > 0.25), 'Nobody walks through anybody here. If you are stuck in a doorway, keep pushing and you squeeze past.'],
+  ['One at a time', (s) => s.customers.some((c) => c.urge), 'Only one guest fits into the restroom. The next one waits at the table and goes as soon as it is free.'],
   ['Witness!', (s) => s.customers.some((c) => c.st === S.PANIC), `Stop them before the door. Throw anything with {toss}, then use the knife.`],
   ['Burn that radio', (s) => s.beep > 0, 'It calls the whole station when the time runs out. Take it to the incinerator!'],
   ['Helmet', (s) => s.cop?.helmet, `The knife only goes clang. Throw something with {toss} to make them dizzy for two seconds.`],
@@ -67,7 +76,7 @@ const HINTS = [
   ['Waking up', (s) => s.hides.some((h) => h && h.max && h.left < 6) || s.bodies.some((b) => b.wake !== null && b.wake < 6), `Red stars: this body wakes up, even in your hands. {knife} beside it adds 15 seconds, once.`],
   ['Meat wanted', (s) => s.customers.some((c) => c.meat >= 0 && !c.served && c.st === S.SEATED && !stocked(s, c.meat)), 'Somebody ordered meat and the kitchen has none. The ticket shows which guest to follow when they leave the table alone.'],
   ['Not what they ordered', (s) => s.customers.some((c) => c.no), 'Guests only take exactly what is on their ticket. Carry a finished plate and the order of the right guest lights up.'],
-  ['Supply shelf', (s) => Object.keys(s.shelf).length > 0 && s.players.some((p) => !p.held && !p.drag), 'Your things from the night shop wait on the supply shelf in the kitchen. Take one with {use}. Most are tossed with {toss}, cake and disguises are used with {use}.'],
+  ['In your pocket', (s) => s.players.some((p) => game.mine(p.id) && p.pick), 'You carry what you bought in the night shop. {item} uses the item that is on top, even with full hands. {swap} switches to the next one.'],
   ['Curious guest', (s) => s.customers.some((c) => c.st === S.CHECKING), 'Somebody saw something odd and gets up to look. Take it out of sight before they are sure!'],
   ['Wrong plate?', (s) => s.players.some((p) => p.held && isPlate(p.held[1]) && !s.customers.some((c) => !c.served && c.dish && (RECIPES[c.dish].parts & (p.held[1] - PLATE)) === p.held[1] - PLATE)) && s.stations.filter((q) => q.item && isPlate(q.item[1])).length > 0, 'You can throw a plate that nobody wants into the incinerator.'],
   ['Room service', (s) => s.cart === 0 && s.players.some((p) => p.drag), `Bring the body to the cart in the restroom and press {use}. Under the cloth you can walk past everybody. Keep away from the tables!`],
@@ -87,10 +96,10 @@ let hint = null, hintUntil = 0;
 for (const el of document.querySelectorAll('.mark')) el.innerHTML = wordmark(['#ff5a48', '#ffc933', '#1fc7b8']);
 
 const say = (text) => { $('msg').textContent = text; };
-const SCREENS = ['pause', 'card', 'over', 'pick', 'menu']; // the first one that is open lies on top
+const SCREENS = ['pause', 'card', 'over', 'pick', 'crew', 'menu']; // the first one that is open lies on top
 const onTop = () => SCREENS.find((id) => !$(id).hidden);
 const playing = () => !!game && !onTop() && !view.falling;
-const RUMBLE = { bonk: [0.9, 140], clang: [0.6, 90], shove: [0.7, 160], thud: [0.3, 70], busted: [0.8, 400] };
+const RUMBLE = { bump: [0.35, 60], bonk: [0.9, 140], clang: [0.6, 90], shove: [0.7, 160], thud: [0.3, 70], busted: [0.8, 400] };
 const calm = matchMedia('(prefers-reduced-motion:reduce)');
 function onEvent(e) {
   if (e.t === 's') { sfx(e.n); if (RUMBLE[e.n] && !calm.matches) rumble(...RUMBLE[e.n]); }
@@ -124,12 +133,12 @@ function daresNow(s) {
 
 // ------------------------------------------------------------------ choosing a level
 const stars = (n) => `<span class="stars">${[0, 1, 2].map((i) => `<i${i < n ? ' class="got"' : ''}></i>`).join('')}</span>`;
-let onPick = null, pickSeats = 1;
-/** Show the level board; `then(level)` runs with the chosen one. `seats`: how many chefs of this screen would walk through the shop. */
-function pickLevel(then, seats = 1) {
+let onPick = null, pickSeats = ['all'];
+/** Show the level board; `then(level)` runs with the chosen one. `seats`: the devices of the chefs at this screen, see input.js. */
+function pickLevel(then, seats = ['all']) {
   onPick = then;
   pickSeats = seats;
-  $('menu').hidden = true;
+  $('menu').hidden = $('crew').hidden = true;
   $('pick').hidden = false;
   const last = furthest();
   $('worlds').replaceChildren(...WORLDS.map((name, w) => {
@@ -155,7 +164,7 @@ function pickLevel(then, seats = 1) {
 
 // ------------------------------------------------------------------ the night shop. The chefs walk through it, see shared/market.js
 const money = () => (freeShop ? 'Free' : `$${savings()}`);
-const KIND = { tool: 'Yours for good', treat: 'For the whole next shift', gadget: 'One use each' };
+const KIND = { tool: 'Yours for good', treat: 'For the whole next shift', gadget: 'For your pocket, one use each' };
 /** Is this not on sale yet? */
 const locked = (id) => !freeShop && GEAR[id].from > Math.max(furthest(), game?.last?.goTo || 0);
 /** The use key at a stand: pay, or put a tool on and off. */
@@ -181,9 +190,9 @@ function priceTag(id) {
   return [`${freeShop ? 'Free' : `$${price}`}${n ? `  x${n}` : ''}`, `tag${freeShop || savings() >= price ? '' : ' poor'}`];
 }
 /** What a chef is looking at, in words. */
-function offerHtml(p, seat, two) {
-  const t = shopTarget(p, mapFor(game.last)), use = k(keysOf(seat)[0]), who = two ? `<em class="p${p.slot}">P${p.slot + 1}</em>` : '';
-  if (t?.kind === 'exit') return `${who}<div><h3>${p.ready ? 'Ready!' : 'The way out'}</h3><p>${p.ready ? 'Waiting for the other chef.' : game.last.goTo ? `On to level ${game.last.goTo}: ${levelConfig(game.last.goTo).name}.` : 'Back to the level board.'}</p></div><b>${use} ${p.ready ? 'Not yet' : 'Leave'}</b>`;
+function offerHtml(p, seat, many) {
+  const t = shopTarget(p, mapFor(game.last)), use = k(keysOf(seat)[0]), who = many ? `<em class="p${p.slot}">P${p.slot + 1}</em>` : '';
+  if (t?.kind === 'exit') return `${who}<div><h3>${p.ready ? 'Ready!' : 'The way out'}</h3><p>${p.ready ? 'Waiting for everybody else.' : game.last.goTo ? `On to level ${game.last.goTo}: ${levelConfig(game.last.goTo).name}.` : 'Back to the level board.'}</p></div><b>${use} ${p.ready ? 'Not yet' : 'Leave'}</b>`;
   if (t?.kind !== 'stand') return `${who}<div><h3>Night shop</h3><p>Walk up to something to see what it does. The way out is on the right.</p></div>`;
   const { id } = t.o, g = GEAR[id], why = hurdle(id), n = kitInBag()[id] || 0;
   const act = owns(id) ? `${use} ${gearInUse().includes(id) ? 'Put it away' : 'Use it'}` : locked(id) ? `From level ${g.from}` : why === 'full' ? 'In the bag' : why === 'poor' ? `$${g.price - savings()} short` : `${use} ${freeShop ? 'Take it' : `Buy, $${g.price}`}`;
@@ -191,16 +200,17 @@ function offerHtml(p, seat, two) {
 }
 /** The purse, the bag and one offer for each chef at this screen. */
 function market(s) {
-  const mine = s.players.filter((p) => game.mine(p.id)), two = mine.length > 1, bag = Object.entries(kitInBag()), now = bag.map(([id, n]) => `${id}${n}`).join();
+  const mine = s.players.filter((p) => game.mine(p.id)), many = mine.length > 1, bag = Object.entries(kitInBag()), now = bag.map(([id, n]) => `${id}${n}`).join();
   put('savings', money());
   if (cache.bag !== now) {
     cache.bag = now;
     $('bag').innerHTML = bag.map(([id, n]) => `<span title="${GEAR[id].name}">${view.pictures.img(`ware:${id}`, GEAR[id].name)}${GEAR[id].max > 1 ? `<b>${n}</b>` : ''}</span>`).join('');
     $('bag').hidden = !bag.length;
   }
-  const html = mine.map((p, i) => offerHtml(p, i, two));
+  const html = mine.map((p, i) => offerHtml(p, i, many));
   if (cache.offers === html.join()) return;
   cache.offers = html.join();
+  $('offers').className = mine.length > 2 ? 'many' : '';
   $('offers').innerHTML = html.map((h) => `<div class="panel">${h}</div>`).join('');
 }
 /** Into the shop from the level board, and back to it. */
@@ -208,17 +218,26 @@ function visitShop() {
   const then = onPick, seats = pickSeats;
   initAudio();
   view.clear();
-  game = new LocalGame({ seats, level: furthest(), learned: learned(), gear: gearInUse(), kit: kitInBag(), onEvent, shop: true });
+  game = new LocalGame({ seats: seats.length, level: furthest(), learned: learned(), gear: gearInUse(), kit: kitInBag(), onEvent, shop: true });
   game.back = () => { toMenu(); pickLevel(then, seats); };
-  enterGame(seats === 2);
+  enterGame(seats);
 }
 const lessonsFor = () => ($('replay').checked ? [] : learned());
 
+/** Many chefs have to earn more, see goalsFor in shared/levels.js. Somebody may still walk in while the card is open. */
+function cardGoals(s) {
+  const now = `${s.level} ${s.goals}`;
+  if (cache.goals === now) return;
+  cache.goals = now;
+  $('cardWorld').textContent = `${WORLDS[levelConfig(s.level).world]}${s.players.length > 1 ? `, a shift for ${s.players.length} chefs` : ''}`;
+  $('cardGoals').innerHTML = s.goals.map((v, i) => `<span>${stars(i + 1)}<b>$${v}</b></span>`).join('');
+}
 /** The opening card: what is new tonight and how much each star costs. The shift waits until it is closed. */
 function openCard(s) {
   const cfg = levelConfig(s.level);
   cardAt = performance.now();
-  $('cardWorld').textContent = WORLDS[cfg.world];
+  cache.goals = null;
+  cardGoals(s);
   $('cardTitle').textContent = `Level ${s.level}: ${cfg.name}`;
   $('cardNews').replaceChildren(...cfg.news.map((id) => {
     const el = document.createElement('figure'), [title, text] = NEWS[id];
@@ -229,7 +248,6 @@ function openCard(s) {
     return el;
   }));
   $('cardMenu').innerHTML = cfg.menu.map((id) => `<div>${recipeHtml(id)}</div>`).join('');
-  $('cardGoals').innerHTML = cfg.stars.map((v, i) => `<span>${stars(i + 1)}<b>$${v}</b></span>`).join('');
   $('cardDares').innerHTML = daresHtml(s.level, (d) => (dared(s.level, d.key) ? 1 : 0), (d) => (dared(s.level, d.key) ? 'Done' : `$${DARE_PAY}`));
   standing = [];
   $('card').hidden = false;
@@ -239,11 +257,12 @@ function openCard(s) {
 const begin = () => { if (performance.now() - cardAt > 350) game?.begin(); };
 
 // ------------------------------------------------------------------ screens
-function enterGame(twoSeats) {
-  setTwoSeats(twoSeats);
-  $('menu').hidden = $('pick').hidden = true;
-  $('touch').hidden = !touch;
+function enterGame(devices = ['all']) {
+  setSeats(devices);
+  $('menu').hidden = $('crew').hidden = $('pick').hidden = true;
   document.activeElement?.blur();
+  if (touch) goFull();
+  stayAwake(true);
   showKeys();
   keysOn = false;
   hint = null;
@@ -251,26 +270,58 @@ function enterGame(twoSeats) {
   openedAt = null;
 }
 
+let glassSeat = -1; // whoever plays on the glass
 /** The key line and the prompts in the world follow the device that each seat used last. */
 function showKeys() {
   if (!view) return;
-  const two = game?.seats === 2, row = (seat, who, more = []) => {
-    const [use, knife, toss] = keysOf(seat), move = padNames(seat) ? 'Stick' : seat ? 'Arrows' : 'WASD';
-    return `<div>${[[move, who], [use, 'use'], [knife, 'hold: knife, tap: mop'], [toss, 'toss'], ...more].map(([key, what]) => `<span>${k(key)} ${what}</span>`).join('')}</div>`;
-  };
-  $('keys').innerHTML = two ? row(0, 'Player 1') + row(1, 'Player 2') : row(0, 'move', padNames(0) ? [['Start', 'pause']] : [['Esc', 'pause'], ['H', 'help']]);
-  view.keyNames = [keysOf(0), keysOf(two ? 1 : 0)];
-  cache.tut = null;
+  const n = game?.seats || 1, seats = Array.from({ length: n }, (_, i) => namesOf(i)), rows = new Map();
+  for (const [i, d] of seats.entries()) { const key = [d.move, ...d.names].join(); rows.set(key, { d, who: [...(rows.get(key)?.who || []), i] }); } // chefs with the same buttons share a line
+  if (n > 1) {
+    const line = ({ d, who }) => `<tr><td>${who.map((i) => `<em class="p${i}">P${i + 1}</em>`).join(' ')}</td>${[d.move, ...d.names].map((key) => `<td>${k(key)}</td>`).join('')}</tr>`;
+    $('keys').innerHTML = `<table><tr><th></th><th>move</th><th>use</th><th>knife, mop</th><th>toss</th><th>item</th><th>switch</th></tr>${[...rows.values()].map(line).join('')}</table>`;
+  } else {
+    const [d] = seats, [use, knife, toss, item, swap] = d.names, more = d.kind === 'pad' ? [['Start', 'pause']] : [['Esc', 'pause'], ['H', 'help']];
+    $('keys').innerHTML = `<div>${[[d.move, 'move'], [use, 'use'], [knife, 'hold: knife, tap: mop'], [toss, 'toss'], [item, 'item'], [swap, 'switch item'], ...more].map(([key, what]) => `<span>${k(key)} ${what}</span>`).join('')}</div>`;
+  }
+  view.keyNames = seats.map((d) => d.names);
+  glassSeat = seats.findIndex((d) => d.kind === 'touch');
+  $('touch').hidden = !touch || !game || !!view.falling;
+  $('touch').classList.toggle('idle', glassSeat < 0); // a gamepad or a keyboard is in use
+  cache.tut = cache.pockets = cache.offers = null;
 }
 
-// ---- pause. An online shift goes on behind the panel, the other chef is still cooking.
-function openPause() {
+/** What everybody has in the pocket, and the keys for it. On a phone that is the item button itself. */
+function pockets(s) {
+  const mine = s.players.filter((p) => game.mine(p.id)), now = mine.map((p) => `${p.pick}${Object.entries(p.pocket)}`).join('|');
+  if (cache.pockets === now) return;
+  const was = cache.pockets;
+  cache.pockets = now;
+  const many = mine.length > 1, pic = (id, n, cls = '') => `<span class="${cls}" title="${GEAR[id].name}">${view.pictures.img(`ware:${id}`, GEAR[id].name)}${n > 1 ? `<b>${n}</b>` : ''}</span>`;
+  $('pockets').innerHTML = mine.map((p, i) => {
+    const kinds = Object.keys(p.pocket);
+    if (!p.pick || i === glassSeat) return '';
+    const [, , , item, swap] = keysOf(i), list = many ? [p.pick] : kinds;
+    return `<div>${many ? `<em class="p${p.slot}">P${p.slot + 1}</em>` : ''}${list.map((id) => pic(id, p.pocket[id], id === p.pick ? 'top' : '')).join('')}<p>${many ? '' : `<strong>${GEAR[p.pick].name}</strong>`}<span>${k(item)} use</span>${kinds.length > 1 ? `<span>${k(swap)} ${many ? 'next' : 'switch'}</span>` : ''}</p></div>`;
+  }).join('');
+  const p = mine[glassSeat];
+  $('item').hidden = !p?.pick;
+  $('swap').hidden = !p || Object.keys(p.pocket).length < 2;
+  if (p?.pick) {
+    const img = $('item').querySelector('img'), src = view.pictures.get(`ware:${p.pick}`);
+    if (img.src !== src) { img.src = src; if (was) pulse($('item'), 'up'); }
+    $('item').querySelector('b').textContent = p.pocket[p.pick];
+    $('item').setAttribute('aria-label', `Use: ${GEAR[p.pick].name}, ${p.pocket[p.pick]} left`);
+  }
+}
+
+// ---- pause. An online shift goes on behind the panel, the others are still cooking.
+function openPause(note = '') {
   if (!playing()) return;
   const s = game.last, online = game instanceof OnlineGame;
   if (!s) return;
   $('pauseTitle').textContent = online ? `Room ${game.code}` : 'Paused';
   const shop = s.state === 'shop';
-  $('pauseNote').textContent = shop ? 'In the night shop' : online ? 'The shift goes on while this is open!' : `Level ${s.level}: ${levelConfig(s.level).name}`;
+  $('pauseNote').textContent = typeof note === 'string' && note ? note : shop ? 'In the night shop' : online ? 'The shift goes on while this is open!' : `Level ${s.level}: ${levelConfig(s.level).name}`;
   $('pauseDares').hidden = shop;
   $('pauseDares').innerHTML = daresHtml(s.level, (d, i) => dareState(d, s.dares[i], false), (d) => (dared(s.level, d.key) ? 'Paid' : `$${DARE_PAY}`));
   $('again').hidden = online || shop;
@@ -290,8 +341,9 @@ function toMenu(msg = '') {
   for (const el of tickets.values()) el.remove();
   tickets.clear();
   clearInput();
+  stayAwake(false);
   $('menu').hidden = $('main').hidden = false;
-  for (const id of ['pick', 'card', 'lobby', 'hud', 'over', 'market', 'fall', 'pause', 'touch']) $(id).hidden = true;
+  for (const id of ['crew', 'pick', 'card', 'lobby', 'hud', 'over', 'market', 'fall', 'pause', 'touch']) $(id).hidden = true;
   document.body.classList.remove('shopping');
   busy(false);
   say(msg);
@@ -299,14 +351,75 @@ function toMenu(msg = '') {
 
 function busy(v) { for (const b of $('main').querySelectorAll('button')) b.disabled = v; }
 
-function startLocal(seats, level) {
+// ------------------------------------------------------------------ who plays at this screen
+let crew = [], joinedAt = 0; // one device per chef, in the order they joined
+const JOIN = { keys: 'E', arrows: 'Enter' }, LEAVE = { keys: 'Q', arrows: '/' };
+const here = (d) => typeof d !== 'number' || padsHere().includes(d);
+function openCrew(first = recentDevice()) {
+  $('menu').hidden = $('pick').hidden = true;
+  $('crew').hidden = false;
+  crew = crew.filter(here);
+  if (!crew.length) crew = [first === 'touch' && !touch ? 'keys' : first];
+  joinedAt = performance.now();
+  drawCrew();
+}
+function drawCrew() {
+  const pads = padsHere(), free = [...(touch && !crew.includes('touch') ? [['touch', 'Tap here']] : []), ...['keys', 'arrows'].filter((d) => !crew.includes(d) && (!touch || crew.some((c) => JOIN[c]) || JOIN[recentDevice()])).map((d) => [d, k(JOIN[d])]), [0, k(pads.some((i) => describe(i).names[0] === 'Cross') ? 'Cross' : 'A')]];
+  const how = free.map(([, text]) => text).join(' ');
+  $('crewSeats').innerHTML = [0, 1, 2, 3].map((i) => {
+    const d = crew[i], pic = view.pictures.img(`chef${i}`);
+    if (d === undefined) return `<button type="button" class="p${i}" data-seat="${i}">${pic}<b>P${i + 1}</b><em>${i === crew.length ? 'Join in!' : 'Free'}</em><small>${i === crew.length ? how : ''}</small></button>`;
+    const { name } = describe(d);
+    return `<button type="button" class="p${i} on" data-seat="${i}" aria-label="P${i + 1}, ${name}. Press to leave">${pic}<b>P${i + 1}</b><em>${name}</em><small>${k(d === 'touch' ? 'Tap' : LEAVE[d] || describe(d).names[2])} leave</small></button>`;
+  }).join('');
+  const n = crew.length;
+  $('crewHint').textContent = touch ? 'Everybody else needs a gamepad or a keyboard. With one phone each, create an online room instead.' : 'Two chefs fit on one keyboard, up to four with gamepads. Press your button to join.';
+  $('crewGo').textContent = n > 1 ? `${n} chefs, let's go!` : 'Cook alone';
+}
+/** Somebody presses their use button: they are in. Once more, and everybody goes on. */
+function join(d) {
+  if (crew.includes(d)) { if (crew.length > 1 && performance.now() - joinedAt > 500) crewDone(); return; }
+  if (crew.length >= 4) return;
+  crew.push(d);
+  joinedAt = performance.now();
+  initAudio();
+  sfx('buy');
+  drawCrew();
+}
+function quit(d) {
+  if (!crew.includes(d)) return goBack();
+  crew = crew.filter((c) => c !== d);
+  sfx('sign');
+  if (crew.length) drawCrew(); else toMenu();
+}
+function crewDone() {
+  const devices = crew.length > 1 ? [...crew] : ['all'];
+  pickLevel((n) => startLocal(devices, n), devices);
+}
+$('crewSeats').onclick = (e) => {
+  const b = e.target.closest('[data-seat]');
+  if (!b) return;
+  const d = crew[Number(b.dataset.seat)];
+  if (d !== undefined) return quit(d);
+  const next = [...(touch ? ['touch'] : []), 'keys', 'arrows'].find((q) => !crew.includes(q) && (!touch || q === 'touch' || JOIN[recentDevice()])) ?? padsHere().find((q) => !crew.includes(q));
+  if (next !== undefined) join(next);
+};
+$('crewGo').onclick = crewDone;
+$('crewBack').onclick = () => toMenu();
+
+function startLocal(devices, level) {
   initAudio();
   say('');
   view.clear();
-  game = new LocalGame({ seats, level, learned: lessonsFor(), gear: gearInUse(), kit: kitInBag(), onEvent });
-  enterGame(seats === 2);
+  game = new LocalGame({ seats: devices.length, level, learned: lessonsFor(), gear: gearInUse(), kit: kitInBag(), onEvent });
+  game.devices = devices;
+  enterGame(devices);
 }
 
+let retries = 0, lan = ''; // lan: how other devices reach this computer when the page was opened on localhost
+const onThisComputer = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+const inviteLink = () => `${onThisComputer && lan ? lan : location.origin}${location.pathname}?room=${game.code}`;
+const joinRoom = (code) => goOnline({ t: 'join', code, gear: gearInUse(), kit: kitInBag() });
 function goOnline(hello) {
   initAudio();
   $('pick').hidden = true;
@@ -323,58 +436,70 @@ function goOnline(hello) {
       $('lobby').hidden = false;
       $('roomCode').textContent = g.code;
       $('roomLevel').textContent = `Level ${g.level}: ${levelConfig(g.level).name}`;
-      $('who').textContent = g.slots.length === 2 ? 'Both chefs are here!' : 'Waiting for your partner. You can also start now, they can join mid-shift.';
+      $('roomSeats').innerHTML = [0, 1, 2, 3].map((i) => `<div class="p${i}${g.slots.includes(i) ? ' on' : ''}">${view.pictures.img(`chef${i}`)}<b>${i === g.slot ? 'You' : `P${i + 1}`}</b></div>`).join('');
+      $('who').textContent = g.slots.length === 4 ? 'The kitchen is full!' : g.slots.length > 1 ? `${g.slots.length} chefs are here. There is room for ${4 - g.slots.length} more.` : 'Waiting for the others. You can also start now, they can walk in later.';
+      const link = inviteLink();
+      if (cache.qr !== link) { cache.qr = link; $('qr').firstElementChild.innerHTML = qrSvg(link); $('qr').hidden = link.includes('//localhost') || link.includes('//127.'); }
     },
-    onStart() { view.clear(); enterGame(false); },
+    onStart() { view.clear(); retries = 0; enterGame(); },
     onError(m) { toMenu(m); },
     onClose() {
-      if (g.code) $('code').value = g.code;
-      toMenu(g.code ? 'Connection lost. Press Join to try again.' : 'Could not reach the game server.');
+      const { code } = g;
+      if (code) $('code').value = code;
+      toMenu(code ? 'Connection lost. Press Join to try again.' : 'Could not reach the game server.');
+      if (code && retries++ < 3) { // a phone that was locked, or bad reception: walk back in
+        say('Connection lost. Walking back in...');
+        const again = () => { if (document.hidden) return document.addEventListener('visibilitychange', again, { once: true }); if (!game && $('code').value === code) joinRoom(code); };
+        setTimeout(again, 700 * retries);
+      }
     },
   });
   game = g;
   g.connect(hello);
 }
 
-$('solo').onclick = () => pickLevel((n) => startLocal(1, n));
-$('local').onclick = () => pickLevel((n) => startLocal(2, n), 2);
-$('local').hidden = touch;
+$('solo').onclick = () => pickLevel((n) => startLocal(['all'], n));
+$('local').onclick = () => openCrew();
 $('create').onclick = () => pickLevel((n) => goOnline({ t: 'create', level: n, learned: lessonsFor(), gear: gearInUse(), kit: kitInBag() }));
 $('joinForm').onsubmit = (e) => {
   e.preventDefault();
   const code = $('code').value.trim().toUpperCase();
   if (code.length !== 4) return say('Enter the 4-character room code.');
-  goOnline({ t: 'join', code, gear: gearInUse(), kit: kitInBag() });
+  document.activeElement?.blur(); // puts the keyboard of a phone away
+  retries = 0;
+  joinRoom(code);
 };
 $('start').onclick = () => game.start();
-$('back').onclick = $('pickBack').onclick = () => toMenu();
-$('stop').onclick = openPause;
+$('back').onclick = () => toMenu();
+$('pickBack').onclick = () => (pickSeats.length > 1 ? openCrew() : toMenu());
+$('stop').onclick = () => openPause();
 $('resume').onclick = closePause;
-$('again').onclick = () => { const { seats, last } = game; $('pause').hidden = true; startLocal(seats, last.level); };
+$('again').onclick = () => { const { devices, last } = game; $('pause').hidden = true; startLocal(devices, last.level); };
 $('leave').onclick = () => (game instanceof OnlineGame ? toMenu() : (game.back || toLevels)());
 document.addEventListener('visibilitychange', () => { if (document.hidden && game instanceof LocalGame) openPause(); });
+if (touch && navigator.share) $('copy').textContent = 'Send invite';
 $('copy').onclick = async () => {
-  const link = `${location.origin}${location.pathname}?room=${game.code}`;
-  const local = ['localhost', '127.0.0.1'].includes(location.hostname);
+  const url = inviteLink();
+  if (touch && navigator.share) { try { await navigator.share({ title: 'Bite & Hide', text: `Come and cook with me! Room ${game.code}`, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
   try {
-    await navigator.clipboard.writeText(link);
-    say(local ? 'Copied, but a localhost link only opens on this computer.' : 'Link copied!');
-  } catch { say(link); }
+    await navigator.clipboard.writeText(url);
+    say(!onThisComputer ? 'Link copied!' : lan ? 'Copied. It opens on every device in this network.' : 'Copied, but a localhost link only opens on this computer.');
+  } catch { say(url); }
 };
 $('music').onclick = () => { $('music').classList.toggle('off', toggleMusic()); $('music').blur(); };
 $('full').hidden = !document.fullscreenEnabled;
 $('full').onclick = () => {
   if (document.fullscreenElement) document.exitFullscreen();
-  else document.documentElement.requestFullscreen().catch(() => {});
+  else { armFull(); goFull(); }
   $('full').blur();
 };
 $('open').onclick = begin;
 $('skip').onclick = () => { game?.skip(); $('skip').blur(); };
 const next = (retry, shop = false) => { if (performance.now() - overAt > 600) game?.next(retry, shop); };
 const toLevels = () => {
-  const seats = game?.seats;
+  const devices = game?.devices;
   toMenu();
-  if (seats) pickLevel((n) => startLocal(seats, n), seats);
+  if (devices) pickLevel((n) => startLocal(devices, n), devices);
 };
 let mainAction = () => next(false), otherAction = mainAction;
 $('next').onclick = () => mainAction();
@@ -399,8 +524,13 @@ function moveFocus(dx, dy) {
   best?.focus();
   best?.scrollIntoView({ block: 'nearest' });
 }
-addEventListener('pointerdown', () => { document.body.classList.remove('nav'); view?.land(); });
-const goBack = () => ({ pause: closePause, pick: () => toMenu() })[onTop()]?.();
+addEventListener('pointerdown', (e) => {
+  document.body.classList.remove('nav');
+  view?.land();
+  if (e.pointerType === 'touch' && !touch) { touch = true; touchUi(); showKeys(); }
+});
+for (const n of ['pointerup', 'keydown']) addEventListener(n, wakeAudio);
+const goBack = () => ({ pause: closePause, pick: () => $('pickBack').onclick(), crew: () => toMenu() })[onTop()]?.();
 const STEP = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 
 initInput(playing, (e) => {
@@ -410,14 +540,22 @@ initInput(playing, (e) => {
   if (playing()) { if (e.code === 'Escape' || e.code === 'KeyP') openPause(); return; }
   const enter = e.code === 'Enter' || e.code === 'NumpadEnter', button = e.target.tagName === 'BUTTON', top = onTop();
   if (e.code === 'Escape') goBack();
+  else if (top === 'crew') {
+    const d = enter ? 'arrows' : e.code === 'KeyE' ? 'keys' : '', out = { KeyQ: 'keys', Slash: 'arrows' }[e.code];
+    if (d || out || e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+    if (d) join(d);
+    else if (out && crew.includes(out)) quit(out);
+    else if (e.code === 'Space') crewDone();
+  }
   else if (e.code.startsWith('Arrow')) { e.preventDefault(); moveFocus(...STEP[e.code.slice(5).toLowerCase()]); }
   else if (top === 'card' && (enter || e.code === 'KeyE' || e.code === 'Space')) { e.preventDefault(); begin(); }
   else if (top === 'over' && enter && !button) mainAction();
-}, showKeys);
+}, showKeys, (seat) => openPause(`P${seat + 1}, where is your gamepad? Press any button on it, or on another one.`));
 
-/** Gamepad buttons outside of a shift, see input.js. */
-function onPad(what) {
+/** Gamepad buttons outside of a shift, see input.js. `who`: index of the gamepad. */
+function onPad(what, who) {
   if (what === 'help') keysOn = !keysOn;
+  else if (onTop() === 'crew') { if (what === 'ok') join(who); else if (what === 'back') quit(who); else if (what === 'start') crewDone(); }
   else if (view?.falling) { if (['ok', 'back', 'start'].includes(what)) view.land(); }
   else if (what === 'start' && playing()) openPause();
   else if (what === 'back') goBack();
@@ -479,7 +617,7 @@ function orders(s) {
 }
 
 function results(s) {
-  const busted = s.state === 'busted', cfg = levelConfig(s.level), goal = cfg.stars.find((v) => s.cash < v), last = s.level === LEVELS.length, online = game instanceof OnlineGame, bust = BUST[s.why] || BUST.suspicion;
+  const busted = s.state === 'busted', cfg = levelConfig(s.level), goal = s.goals.find((v) => s.cash < v), last = s.level === LEVELS.length, online = game instanceof OnlineGame, bust = BUST[s.why] || BUST.suspicion;
   const news = s.won && !last && !isOpen(s.level + 1), best = record(s.level, s.stars, s.cash);
   const paid = daresOf(cfg).map((d, i) => (!busted && dareState(d, s.dares[i], true, s.won) === 1 ? meetDare(s.level, d.key) : 0));
   if (!busted) earn(s.cash);
@@ -499,7 +637,7 @@ function results(s) {
     return el;
   }));
   $('overStats').replaceChildren(stat('Meals served', s.served), stat('Guests knocked out', s.bonks), stat('Best streak', s.tally.best), stat(best ? 'Total, new best!' : 'Total', `$${s.cash}`));
-  $('overNote').textContent = busted ? bust[1] : !s.won ? `You needed $${cfg.stars[0]}. Serve faster for a bigger tip, and never let an order run out.` : news ? `Level ${s.level + 1} is open: ${levelConfig(s.level + 1).name}.` : goal ? `$${goal - s.cash} more earns the next star.` : 'A perfect shift. Nobody suspects a thing.';
+  $('overNote').textContent = busted ? bust[1] : !s.won ? `You needed $${s.goals[0]}. Serve faster for a bigger tip, and never let an order run out.` : news ? `Level ${s.level + 1} is open: ${levelConfig(s.level + 1).name}.` : goal ? `$${goal - s.cash} more earns the next star.` : 'A perfect shift. Nobody suspects a thing.';
   $('overDares').innerHTML = daresHtml(s.level, (d, i) => (busted ? -1 : dareState(d, s.dares[i], true, s.won)), (d, i) => (paid[i] ? `+$${paid[i]}` : dared(s.level, d.key) ? 'Paid' : ''));
   // After a good shift the way leads through the night shop, but nobody has to go in.
   mainAction = !s.won ? () => next(true) : !last ? () => next(false, true) : online ? () => next(false) : toLevels;
@@ -530,13 +668,14 @@ function banner(s) {
 }
 
 function hud(s) {
-  const cfg = levelConfig(s.level), prep = s.state === 'prep', sec = Math.ceil(prep ? s.prep : s.time), goals = cfg.stars, ready = s.state === 'ready';
+  const cfg = levelConfig(s.level), prep = s.state === 'prep', sec = Math.ceil(prep ? s.prep : s.time), { goals } = s, ready = s.state === 'ready';
   if (ready || prep) openedAt = null;
   else openedAt ??= s.time;
   const since = openedAt === null ? 0 : openedAt - s.time;
   // Online the picture is a moment behind the news, so cards and prices wait until the view has arrived there too.
   const falling = !!view.falling, shop = s.state === 'shop', card = ready && !falling && view.stage === `level ${s.level}`;
   if (card === $('card').hidden) { if (card) openCard(s); else $('card').hidden = true; }
+  if (card) cardGoals(s);
   if (falling === $('fall').hidden) {
     $('fall').hidden = !falling;
     $('touch').hidden = !touch || falling;
@@ -554,6 +693,7 @@ function hud(s) {
     if (shop) market(s);
     return;
   }
+  pockets(s);
   if (cache.extras !== s.extras.join()) {
     cache.extras = s.extras.join();
     $('extras').innerHTML = s.extras.map((id) => view.pictures.img(`ware:${id}`, `${GEAR[id].name}: ${GEAR[id].text}`)).join('');
@@ -583,7 +723,7 @@ function hud(s) {
   });
   const goal = goals.find((v) => s.cash < v);
   put('goalText', goal ? `$${goal - s.cash} to the next star` : 'All three stars!');
-  put('coop', game.status());
+  put('coop', game.status(view.tiny || innerWidth <= 1120));
   put('ev', s.ev ? `${s.ev} evidence left` : 'All clean');
   $('ev').className = s.ev ? 'dirty' : '';
   $('fill').style.width = `${s.susp}%`;
@@ -649,10 +789,18 @@ async function boot() {
   busy(false);
   say('');
   const code = (params.get('room') || '').slice(0, 4).toUpperCase();
-  onlineAvailable().then((ok) => {
-    $('create').hidden = $('joinForm').hidden = !ok;
-    if (code) { $('code').value = code; say(ok ? `Press Join to enter room ${code}.` : 'Online rooms are not available right now.'); }
+  onlineAvailable().then(({ rooms, lan: address }) => {
+    $('create').hidden = $('joinForm').hidden = !rooms;
+    lan = address || '';
+    if (!code) return;
+    $('code').value = code;
+    if (!rooms) return say('Online rooms are not available right now.');
+    $('invited').hidden = false;
+    $('invited').firstElementChild.textContent = `Join room ${code}`;
+    $('invited').onclick = () => { retries = 0; joinRoom(code); };
+    $('solo').classList.remove('go');
   });
+  phoneTip($('tip'), touch);
 
   let last = performance.now();
   view.renderer.setAnimationLoop((now) => {
@@ -660,6 +808,8 @@ async function boot() {
     last = now;
     // Hit-stop: hold a local game for a few frames on a bonk. Online the server keeps time.
     pollPads(playing, onPad);
+    const alone = touch && !padsHere().length && !JOIN[recentDevice()]; // several chefs on one phone need gamepads
+    if ($('local').hidden !== alone) $('local').hidden = alone;
     const held = game instanceof LocalGame && (view.freeze > 0 || !$('pause').hidden);
     const f = game && $('menu').hidden ? game.frame(held ? 0 : dt) : null;
     if (!f) { const s = attract(dt); return view.render(s, s, 1, dt, null, true); }

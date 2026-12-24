@@ -2,7 +2,7 @@
   "name": "bite-and-hide-web",
   "version": "1.0.0",
   "private": true,
-  "description": "Bite & Hide - browser version with local and online 2-player co-op",
+  "description": "Bite & Hide - browser version for 1 to 4 chefs, at one screen or online",
   "type": "module",
   "engines": {
     "node": ">=18"

@@ -309,9 +309,9 @@ test('nothing can be reached through a wall', () => {
 });
 
 test('the use key: what is close wins, and stations that can use what is held come first', () => {
-  const { sim, p, map } = setup({ level: 6 }), counter = station(sim, 'plate'), body = lay(sim, BOAR, -5.0, -2.2);
+  const { sim, p, map } = setup({ level: 6 }), counter = station(sim, 'plate'), body = lay(sim, BOAR, counter.x + 0.43, -2.2);
   counter.item = sim.makeItem(PLATE + P.LETTUCE);
-  at(p, -5.3, -2.6, 0, -1); // over the body, next to the counter with a plate
+  at(p, counter.x + 0.13, -2.6, 0, -1); // over the body, next to the counter with a plate
   assert.equal(reachFor(p, map, sim).hand?.o, body);
   at(p, counter.x, counter.z + 0.7, 0, -1);
   assert.equal(map.stations[reachFor(p, map, sim).station].kind, 'plate');
@@ -396,9 +396,8 @@ test('belt: carries bodies into the kitchen and pushes chefs along', () => {
   assert.ok(p.x > -0.3);
 });
 
-test('co-op: two chefs, toss pass, one owner per body, leaving drops what they carry', () => {
+test('co-op: toss pass, one owner per body, leaving drops what they carry', () => {
   const { sim, p } = setup(), q = sim.addPlayer('b');
-  assert.equal(sim.addPlayer('c'), null);
   p.held = sim.makeItem(K.RAW_DEER);
   at(p, -1.5, 3.4, 1, 0);
   press(sim, p, ACT.TOSS);
