@@ -12,7 +12,7 @@ const GLYPH = {
   D: [6.4, 'M0 0V10H2.2A4.2 5 0 0 0 2.2 0H0'],
   '&': [6.6, 'M6.6 10L1.7 3.6A2.05 2.05 0 1 1 4.7 3.2L1.3 5.6A2.5 2.5 0 1 0 5 8.9L6.4 6.4'],
 };
-const GAP = 2.1;
+const GAP = 2.7;
 
 /** @returns {{ w: number, strokes: { d: string, x: number, word: number }[] }} word: 0 BITE, 1 &, 2 HIDE */
 function layout() {
@@ -27,11 +27,12 @@ function layout() {
   return { w: x - GAP, strokes };
 }
 
-/** Inline SVG wordmark for the menus. */
+/** Inline SVG logo for the menu: every letter is stroked three times, dark edge, white rim, colour. */
 export function wordmark(colors) {
   const { w, strokes } = layout();
-  return `<svg viewBox="-1 -1 ${w + 2} 12" role="img" aria-label="Bite &amp; Hide" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${
-    strokes.map((s) => `<path transform="translate(${s.x} 0)" d="${s.d}" stroke="${colors[s.word]}"/>`).join('')}</svg>`;
+  const layer = (width, color) => `<g stroke-width="${width}">${strokes.map((s) => `<path transform="translate(${s.x} 0)" d="${s.d}" stroke="${color(s.word)}"/>`).join('')}</g>`;
+  return `<svg viewBox="-3 -3 ${w + 6} 16" role="img" aria-label="Bite &amp; Hide" fill="none" stroke-linecap="round" stroke-linejoin="round">${
+    layer(5.4, () => '#3b1f3f')}${layer(3.7, () => '#ffffff')}${layer(2.3, (i) => colors[i])}</svg>`;
 }
 
 /** Glass tubes. Returns one mesh per word so each can flicker on its own. */

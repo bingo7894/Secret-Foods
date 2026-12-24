@@ -1,4 +1,4 @@
-import { ACT } from '/shared/sim.js';
+import { ACT } from '../shared/sim.js';
 
 const down = new Set();
 const pending = [0, 0]; // action bits waiting for the next tick, per local seat

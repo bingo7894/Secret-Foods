@@ -1,39 +1,63 @@
-// Static files + authoritative co-op rooms. Run: npm start  (PORT env var, default 8080)
+// Serves dist/ and runs the authoritative co-op rooms. Run: npm start  (PORT env var, default 8080)
+// `node server.js --dev` rebuilds dist/ every time the page is loaded.
 import http from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { readFile, readdir } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { WebSocketServer } from 'ws';
 import { Sim, DT, MAX_PLAYERS } from './shared/sim.js';
+import { clampLevel } from './shared/levels.js';
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const MOUNTS = [
-  ['/shared/', path.join(HERE, 'shared')],
-  ['/three/', path.join(HERE, 'node_modules/three')],
-  ['/models/', path.join(HERE, '../assets/models')], // same .glb files the Godot build uses
-  ['/', path.join(HERE, 'public')],
-];
+const DIST = path.join(path.dirname(fileURLToPath(import.meta.url)), 'dist');
 const TYPES = {
-  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8', '.glb': 'model/gltf-binary', '.svg': 'image/svg+xml',
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.bin': 'application/octet-stream',
 };
 const MAX_ROOMS = 200;
 const SNAP_EVERY = 3; // ticks -> 20 snapshots per second
 const EMPTY_ROOM_MS = 60_000;
 
+/** Every servable file, compressed once and kept in memory. Nothing else on disk can be reached. */
+let files = new Map();
+async function loadFiles(rebuild) {
+  if (rebuild || !existsSync(path.join(DIST, 'index.html'))) await (await import('./build.mjs')).build({ minify: !rebuild });
+  const next = new Map();
+  for (const name of await readdir(DIST)) {
+    const body = await readFile(path.join(DIST, name)), type = TYPES[path.extname(name)];
+    const text = /html|css|js|svg/.test(path.extname(name));
+    next.set(`/${name}`, {
+      type, body,
+      gzip: text && gzipSync(body),
+      br: text && !rebuild && brotliCompressSync(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 10 } }),
+      // Names carry a content hash, so only the page itself ever needs to be checked again.
+      cache: /-[A-Z0-9]{8}\.\w+$/.test(name) ? 'public, max-age=31536000, immutable' : 'no-cache',
+    });
+  }
+  files = next;
+}
+
+const DEV = process.argv.includes('--dev');
+let rebuilding = null; // pages opened at the same moment share one rebuild
 async function serveFile(req, res) {
   let url;
   try { url = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400).end(); return; }
+  // Lets the page find out whether online rooms exist here, also from another host (see COOP_SERVER in build.mjs).
+  if (url === '/online') { res.writeHead(200, { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'cache-control': 'no-store' }).end('{"rooms":true}'); return; }
   if (url === '/') url = '/index.html';
-  const [prefix, root] = MOUNTS.find(([p]) => url.startsWith(p));
-  const file = path.resolve(root, url.slice(prefix.length));
-  const type = TYPES[path.extname(file)];
-  if (!file.startsWith(root + path.sep) || !type) { res.writeHead(404).end('Not found'); return; }
-  try {
-    const body = await readFile(file);
-    res.writeHead(200, { 'content-type': type, 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' }).end(body);
-  } catch { res.writeHead(404).end('Not found'); }
+  if (DEV && url === '/index.html') {
+    try { await (rebuilding ??= loadFiles(true).finally(() => { rebuilding = null; })); } catch (e) { res.writeHead(500, { 'content-type': 'text/plain' }).end(String(e.message)); return; }
+  }
+  const f = files.get(url);
+  if (!f?.type) { res.writeHead(404).end('Not found'); return; }
+  const ok = req.headers['accept-encoding'] || '', enc = f.br && /\bbr\b/.test(ok) ? 'br' : f.gzip && /\bgzip\b/.test(ok) ? 'gzip' : '';
+  const body = enc ? f[enc === 'br' ? 'br' : 'gzip'] : f.body;
+  res.writeHead(200, {
+    'content-type': f.type, 'content-length': body.length, 'cache-control': f.cache, vary: 'accept-encoding',
+    'x-content-type-options': 'nosniff', ...(enc && { 'content-encoding': enc }),
+  }).end(req.method === 'HEAD' ? undefined : body);
 }
 
 const rooms = new Map();
@@ -47,9 +71,9 @@ function newCode() {
 }
 
 class Room {
-  constructor(tutorial) {
+  constructor(level, learned) {
     this.code = newCode();
-    this.sim = new Sim({ tutorial });
+    this.sim = new Sim({ level, learned });
     this.clients = new Map(); // ws -> { id, queue, ack }
     this.started = false;
     this.nextPid = 1;
@@ -76,7 +100,7 @@ class Room {
     this.lobby();
   }
   lobby() {
-    const m = { t: 'lobby', slots: [...this.clients.values()].map((c) => c.slot), started: this.started };
+    const m = { t: 'lobby', slots: [...this.clients.values()].map((c) => c.slot), started: this.started, level: this.sim.level };
     for (const ws of this.clients.keys()) send(ws, m);
   }
   update(now) {
@@ -116,7 +140,8 @@ function onMessage(ws, raw) {
   const room = ws.room;
   if (m.t === 'create' && !room) {
     if (rooms.size >= MAX_ROOMS) return send(ws, { t: 'error', msg: 'Server is full, try again later.' });
-    const r = new Room(m.tutorial !== false);
+    const learned = Array.isArray(m.learned) ? m.learned.slice(0, 40).filter((l) => typeof l === 'string' && l.length < 12) : [];
+    const r = new Room(clampLevel(m.level), learned);
     rooms.set(r.code, r);
     ws.room = r;
     r.join(ws);
@@ -128,8 +153,10 @@ function onMessage(ws, raw) {
   } else if (m.t === 'start' && room && !room.started) {
     room.started = true;
     room.lobby();
-  } else if (m.t === 'next' && room) {
-    room.sim.nextNight();
+  } else if (m.t === 'go' && room?.started) room.sim.begin();
+  else if (m.t === 'skip' && room?.started) room.sim.skipLessons();
+  else if (m.t === 'next' && room) {
+    room.sim.advance(m.retry === true);
   } else if (m.t === 'in' && room && room.started && Array.isArray(m.c)) {
     const c = room.clients.get(ws);
     for (const cmd of m.c.slice(0, 30)) {
@@ -139,7 +166,8 @@ function onMessage(ws, raw) {
   } else if (m.t === 'ping') send(ws, { t: 'pong', at: Number(m.at) || 0 });
 }
 
-export function startServer(port = 8080) {
+export async function startServer(port = 8080) {
+  await loadFiles(DEV);
   const server = http.createServer(serveFile);
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8192 });
   wss.on('connection', (ws) => {

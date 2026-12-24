@@ -57,6 +57,13 @@ const SFX = {
   hide() { const t = now(); air(t, 0.22, 0.4, { f: 500, to: 180, attack: 0.03 }); osc(130, t + 0.14, 0.18, 0.6, { to: 62 }); air(t + 0.14, 0.05, 0.4, { f: 1800 }); },
   soda() { const t = now(); air(t, 0.7, 0.24, { f: 7000, to: 4200, type: 'highpass', attack: 0.03 }); for (let i = 0; i < 7; i++) osc(500 + Math.random() * 900, t + 0.1 + i * 0.07, 0.06, 0.09, { to: 1700 }); },
   radio() { air(now(), 0.25, 0.2, { f: 1800, to: 3600, q: 3 }); notes([392, 523, 440, 659, 523], 0.11, 0.2, 0.1, { type: 'square' }); },
+  stun() { const t = now(); osc(260, t, 0.12, 0.6, { to: 90 }); notes([1319, 1047, 1319, 1047], 0.09, 0.14, 0.13, { type: 'triangle', wet: 0.4 }); },
+  rattle() { const t = now(); for (let i = 0; i < 8; i++) { osc(150 + (i % 2) * 40, t + i * 0.06, 0.05, 0.4, { to: 80 }); air(t + i * 0.06, 0.03, 0.3, { f: 2400 }); } },
+  huh() { osc(330, now(), 0.16, 0.16, { type: 'triangle', to: 560, attack: 0.02 }); },
+  thud() { const t = now(); osc(150, t, 0.2, 0.8, { to: 45 }); air(t, 0.1, 0.35, { f: 900, to: 300 }); },
+  chute() { const t = now(); air(t, 1.1, 0.3, { f: 1600, to: 380, q: 1.6, attack: 0.05 }); osc(900, t, 1.1, 0.16, { type: 'triangle', to: 190, attack: 0.03, wet: 0.5 }); },
+  spit() { const t = now(); air(t, 0.12, 0.45, { f: 2600, to: 900, q: 1.2 }); osc(260, t + 0.26, 0.09, 0.35, { to: 110 }); air(t + 0.26, 0.07, 0.3, { f: 1100 }); },
+  shove() { const t = now(); osc(210, t, 0.16, 0.7, { to: 70 }); air(t, 0.08, 0.4, { f: 1500 }); notes([784, 622, 494], 0.07, 0.12, 0.14, { type: 'square' }); },
   sign() { const t = now(); osc(330, t, 0.09, 0.22, { type: 'triangle', to: 220 }); osc(247, t + 0.09, 0.13, 0.2, { type: 'triangle', to: 180 }); },
 };
 
@@ -137,7 +144,9 @@ export function audioMood(suspicion, grilling) {
   hiss.gain.setTargetAtTime(grilling ? 0.035 : 0, now(), 0.2);
   tense.gain.setTargetAtTime(Math.max(0, (suspicion - 45) / 55) * 0.34, now(), 0.5);
 }
+/** @returns {boolean} true when the music is now off */
 export function toggleMusic() {
   muted = !muted;
   music?.gain.setTargetAtTime(muted ? 0 : 0.5, now(), 0.05);
+  return muted;
 }

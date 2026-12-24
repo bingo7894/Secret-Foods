@@ -2,6 +2,7 @@
 .godot/
 *.translation
 export_presets.cfg
+build/
 
 # Blender backups
 *.blend1

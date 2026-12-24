@@ -30,7 +30,7 @@ test('two clients share one authoritative room', async (t) => {
   await Promise.all([a.open, b.open, c.open]);
 
   let w = a.next((m) => m.t === 'joined');
-  a.send({ t: 'create', tutorial: false });
+  a.send({ t: 'create', level: 9, learned: ['belt', 7, null] });
   const { code, id } = await w;
   w = b.next((m) => m.t === 'joined');
   b.send({ t: 'join', code: code.toLowerCase() });
@@ -44,7 +44,12 @@ test('two clients share one authoritative room', async (t) => {
 
   w = b.next((m) => m.t === 'snap');
   a.send({ t: 'start' });
-  const first = (await w).s.players.find((p) => p.id === id);
+  const card = (await w).s; // the opening card: everybody waits
+  assert.deepEqual([card.state, card.level, card.lesson], ['ready', 9, '']);
+  const first = card.players.find((p) => p.id === id);
+  w = a.next((m) => m.t === 'snap' && m.s.state === 'active');
+  b.send({ t: 'go' }); // either chef can open the doors
+  await w;
   w = b.next((m) => m.t === 'snap' && m.s.players.find((p) => p.id === id).x > first.x + 0.5);
   a.send({ t: 'in', c: Array.from({ length: 20 }, (_, i) => [i + 1, 1, 0, 0]) });
   await w;
@@ -57,10 +62,40 @@ test('two clients share one authoritative room', async (t) => {
   await w;
 });
 
+test('online lessons: taught to a new chef, skipped for both, and bad levels are corrected', async (t) => {
+  const srv = await startServer(0);
+  t.after(() => srv.close());
+  const a = client(srv.port), b = client(srv.port);
+  await Promise.all([a.open, b.open]);
+  a.send({ t: 'create', level: 'x', learned: 'nope' });
+  b.send({ t: 'create', level: 999 });
+  assert.equal((await b.next((m) => m.t === 'lobby')).level, 10);
+  let w = a.next((m) => m.t === 'snap');
+  a.send({ t: 'start' });
+  const { s } = await w;
+  assert.deepEqual([s.level, s.lesson, s.steps], [1, 'cook', 4]);
+  w = a.next((m) => m.t === 'snap' && m.s.state === 'active' && !m.s.lesson && m.e.some((e) => e.t === 'l'));
+  a.send({ t: 'go' });
+  a.send({ t: 'skip' });
+  await w;
+  a.send({ t: 'next', retry: true }); // ignored in the middle of a shift
+  assert.equal((await a.next((m) => m.t === 'snap')).s.state, 'active');
+});
+
 test('static files are served and paths cannot escape', async (t) => {
   const srv = await startServer(0);
   t.after(() => srv.close());
-  const get = async (p) => (await fetch(`http://localhost:${srv.port}${p}`)).status;
-  for (const p of ['/', '/shared/sim.js', '/models/chef_player.glb', '/three/build/three.module.js']) assert.equal(await get(p), 200, p);
-  for (const p of ['/shared/..%2fserver.js', '/shared/..%2f..%2f.git%2fconfig', '/nope.js', '/%']) assert.notEqual(await get(p), 200, p);
+  const at = (p) => `http://localhost:${srv.port}${p}`, get = async (p) => (await fetch(at(p))).status;
+  const page = await (await fetch(at('/'))).text();
+  const links = [...page.matchAll(/(?:src|href)="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(links.some((l) => l.endsWith('.js')) && links.some((l) => l.endsWith('.css')) && links.some((l) => l.endsWith('.bin')));
+  for (const l of links) {
+    assert.ok(!/^(\/|https?:)/.test(l), `${l} must be relative so dist/ works in any folder`);
+    assert.equal(await get(`/${l}`), 200, l);
+  }
+  const js = await fetch(at(`/${links.find((l) => l.endsWith('.js'))}`));
+  assert.match(js.headers.get('cache-control'), /immutable/);
+  assert.ok(js.headers.get('content-encoding'));
+  assert.deepEqual(await (await fetch(at('/online'))).json(), { rooms: true });
+  for (const p of ['/..%2fserver.js', '/..%2f..%2f.git%2fconfig', '/server.js', '/nope.js', '/%']) assert.notEqual(await get(p), 200, p);
 });

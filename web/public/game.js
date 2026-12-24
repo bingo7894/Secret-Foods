@@ -1,16 +1,24 @@
 // The two ways to play. Both expose the same interface to main.js:
-//   frame(dt) -> { a, b, t, own } for the view, `last` snapshot for the HUD, next(), stop().
-import { Sim, DT, moveChef } from '/shared/sim.js';
+//   frame(dt) -> { a, b, t, own } for the view, `last` snapshot for the HUD, begin(), skip(), next(retry), stop().
+import { Sim, DT, moveChef, paceOf } from '../shared/sim.js';
+import { mapOf } from '../shared/levels.js';
 import { readSeat } from './input.js';
+
+/* global __COOP_SERVER__ -- set by build.mjs; empty means the host this page came from */
+const SERVER = __COOP_SERVER__ || location.origin;
+/** Static hosts have no co-op server, so the menu asks before offering online rooms. */
+export async function onlineAvailable() {
+  try { return (await (await fetch(`${SERVER}/online`, { signal: AbortSignal.timeout(5000) })).json()).rooms === true; } catch { return false; }
+}
 
 const clampDt = (v) => Math.min(v, 0.25);
 
 /** Solo, or two players on one keyboard. Everything runs in this tab. */
 export class LocalGame {
-  constructor({ seats, tutorial, onEvent }) {
+  constructor({ seats, level, learned, onEvent }) {
     this.seats = seats;
     this.onEvent = onEvent;
-    this.sim = new Sim({ tutorial });
+    this.sim = new Sim({ level, learned });
     for (let i = 0; i < seats; i++) this.sim.addPlayer(`p${i + 1}`);
     this.prev = this.last = this.sim.snapshot();
     this.acc = 0;
@@ -27,7 +35,9 @@ export class LocalGame {
     }
     return { a: this.prev, b: this.last, t: this.acc / DT };
   }
-  next() { this.sim.nextNight(); }
+  begin() { this.sim.begin(); }
+  skip() { this.sim.skipLessons(); }
+  next(retry) { this.sim.advance(retry); }
   status() { return this.seats === 2 ? 'P1 + P2 on this keyboard' : 'Solo'; }
   stop() {}
 }
@@ -52,7 +62,7 @@ export class OnlineGame {
   }
 
   connect(hello) {
-    const ws = (this.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`));
+    const ws = (this.ws = new WebSocket(`${SERVER.replace(/^http/, 'ws')}/ws`));
     ws.onopen = () => {
       this.send(hello);
       this.pinger = setInterval(() => this.send({ t: 'ping', at: performance.now() }), 2000);
@@ -69,6 +79,7 @@ export class OnlineGame {
     if (m.t === 'joined') { this.code = m.code; this.id = m.id; this.slot = m.slot; }
     else if (m.t === 'lobby') {
       this.slots = m.slots;
+      this.level = m.level;
       if (m.started && !this.started) { this.started = true; this.onStart(); }
       this.onLobby();
     } else if (m.t === 'error') this.onError(m.msg);
@@ -90,9 +101,10 @@ export class OnlineGame {
     if (me) {
       this.cmds = this.cmds.filter((c) => c[0] > ack);
       const old = this.me;
-      this.me = { id: me.id, x: me.x, z: me.z, r: me.r, fx: me.fx, fz: me.fz, mv: me.mv };
-      this.dragging = !!me.drag;
-      if (s.state === 'active') for (const c of this.cmds) moveChef(this.me, c[1], c[2], this.dragging);
+      this.me = { id: me.id, x: me.x, z: me.z, r: me.r, fx: me.fx, fz: me.fz, mv: me.mv, down: me.down };
+      const body = me.drag && s.bodies.find((b) => b.id === me.drag);
+      this.dragged = body ? body.sp : null;
+      if (s.state === 'active') for (const c of this.cmds) this.predict(c);
       if (old) {
         this.err.x += old.x - this.me.x;
         this.err.z += old.z - this.me.z;
@@ -100,6 +112,13 @@ export class OnlineGame {
       }
     }
     for (const ev of e) this.onEvent(ev);
+  }
+
+  /** Move our own chef exactly as the server will. */
+  predict([, mx, mz]) {
+    const me = this.me;
+    moveChef(mapOf(this.last.level), me, mx, mz, paceOf(me, this.dragged, this.last.splats));
+    me.down = Math.max(0, me.down - DT);
   }
 
   frame(dt) {
@@ -112,7 +131,7 @@ export class OnlineGame {
       this.cmds.push(c);
       if (this.cmds.length > 120) this.cmds.shift();
       this.out.push(c);
-      if (this.last.state === 'active') moveChef(this.me, c[1], c[2], this.dragging);
+      if (this.last.state === 'active') this.predict(c);
     }
     if (this.out.length >= 2) {
       this.send({ t: 'in', c: this.out.slice(-30) });
@@ -131,7 +150,9 @@ export class OnlineGame {
     return { a, b, t, own: { ...this.me, x: this.me.x + this.err.x, z: this.me.z + this.err.z } };
   }
   start() { this.send({ t: 'start' }); }
-  next() { this.send({ t: 'next' }); }
+  begin() { this.send({ t: 'go' }); }
+  skip() { this.send({ t: 'skip' }); }
+  next(retry) { this.send({ t: 'next', retry: !!retry }); }
   status() {
     const n = this.slots?.length || 1;
     return `Room ${this.code}, ${n === 2 ? `${Math.round(this.rtt)} ms` : 'waiting for P2'}`;

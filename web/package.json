@@ -8,10 +8,17 @@
     "node": ">=18"
   },
   "scripts": {
+    "build": "node build.mjs",
+    "prestart": "node build.mjs",
     "start": "node server.js",
+    "dev": "node server.js --dev",
+    "pretest": "node build.mjs",
     "test": "node --test"
   },
   "dependencies": {
+    "@fontsource/lilita-one": "^5.3.1",
+    "@fontsource/nunito": "^5.3.1",
+    "esbuild": "^0.28.2",
     "three": "^0.188.0",
     "ws": "^8.23.4"
   }

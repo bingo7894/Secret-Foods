@@ -87,8 +87,10 @@ const pass = (uniforms, fragmentShader, extra) => new FullScreenQuad(new THREE.S
 export class Post {
   constructor(renderer, scene, camera) {
     Object.assign(this, { renderer, scene, camera });
-    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
-    this.mips = [0, 1, 2, 3, 4].map(() => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false }));
+    // 32-bit HDR: half the memory traffic of RGBA16F, and nothing here needs alpha.
+    const hdr = renderer.extensions.has('EXT_color_buffer_float') ? { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat } : { type: THREE.HalfFloatType };
+    this.rt = new THREE.WebGLRenderTarget(4, 4, hdr);
+    this.mips = [0, 1, 2, 3].map(() => new THREE.WebGLRenderTarget(4, 4, { ...hdr, depthBuffer: false }));
     this.down = pass({ t: null, px: new THREE.Vector2(), cut: 0 }, `uniform sampler2D t; uniform vec2 px; uniform float cut;
       void main() {
         vec3 c = min((texture2D(t, vUv + px * vec2(-1.0, -1.0)).rgb + texture2D(t, vUv + px * vec2(1.0, -1.0)).rgb
@@ -102,35 +104,36 @@ export class Post {
         for (int i = 0; i < 6; i++) { float a = float(i) * 1.0472; c += texture2D(t, vUv + vec2(cos(a), sin(a)) * px * 1.4).rgb * 0.125; }
         gl_FragColor = vec4(c, 1.0);
       }`, { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor });
-    this.final = pass({ t: null, b: null, uTime: 0, uDanger: 0, uTilt: 1, uPx: new THREE.Vector2() }, `
-      uniform sampler2D t, b; uniform float uTime, uDanger, uTilt; uniform vec2 uPx;
-      vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
-      vec3 at(vec2 o) { return aces(texture2D(t, vUv + o * uPx).rgb); }
-      float lum(vec3 c) { return sqrt(dot(c, vec3(0.299, 0.587, 0.114))); }
+    this.final = pass({ t: null, b: null, uTime: 0, uDanger: 0, uPx: new THREE.Vector2() }, `
+      uniform sampler2D t, b; uniform float uTime, uDanger; uniform vec2 uPx;
+      // Khronos neutral tone curve: paint colours stay as saturated as they were mixed.
+      vec3 tone(vec3 c) {
+        float x = min(c.r, min(c.g, c.b)); c -= x < 0.08 ? x - 6.25 * x * x : 0.04;
+        float p = max(c.r, max(c.g, c.b)); if (p < 0.76) return c;
+        float n = 1.0 - 0.0576 / (p - 0.52); return mix(c * n / p, vec3(n), 1.0 - 1.0 / (0.15 * (p - n) + 1.0));
+      }
+      vec3 raw(vec2 o) { return texture2D(t, vUv + o * uPx).rgb; }
+      // Edges are found on a cheap brightness estimate; only pixels on an edge pay for the blend.
+      float lum(vec3 c) { float l = dot(c, vec3(0.299, 0.587, 0.114)); return sqrt(l / (l + 0.6)); }
       void main() {
-        vec3 c = at(vec2(0.0)), n0 = at(vec2(-0.5, -0.5)), n1 = at(vec2(0.5, -0.5)), n2 = at(vec2(-0.5, 0.5)), n3 = at(vec2(0.5, 0.5));
-        float m = lum(c), a = lum(n0), d = lum(n1), e = lum(n2), f = lum(n3);
+        vec3 c = raw(vec2(0.0));
+        float m = lum(c), a = lum(raw(vec2(-0.5, -0.5))), d = lum(raw(vec2(0.5, -0.5))), e = lum(raw(vec2(-0.5, 0.5))), f = lum(raw(vec2(0.5, 0.5)));
         float lo = min(m, min(min(a, d), min(e, f))), hi = max(m, max(max(a, d), max(e, f)));
-        if (hi - lo > max(0.025, hi * 0.08)) {
+        c = tone(c);
+        if (hi - lo > max(0.02, hi * 0.07)) {
           vec2 dir = vec2(-((a + d) - (e + f)), (a + e) - (d + f));
           dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + max((a + d + e + f) * 0.03, 0.008)), -8.0, 8.0);
-          vec3 r1 = 0.5 * (at(dir * -0.1667) + at(dir * 0.1667)), r2 = r1 * 0.5 + 0.25 * (at(dir * -0.5) + at(dir * 0.5));
-          float l = lum(r2);
-          c = l < lo || l > hi ? r1 : r2;
+          vec3 r1 = 0.5 * (tone(raw(dir * -0.1667)) + tone(raw(dir * 0.1667))), r2 = r1 * 0.5 + 0.25 * (tone(raw(dir * -0.5)) + tone(raw(dir * 0.5)));
+          float l = dot(r2, vec3(0.333)), x = dot(r1, vec3(0.333));
+          c = abs(l - x) > 0.12 ? r1 : r2;
         }
-        // Tilt-shift: only the far edges go soft, which makes the diner read as a miniature.
-        float s = uTilt * max(smoothstep(0.1, 0.0, vUv.y), smoothstep(0.93, 1.0, vUv.y));
-        if (s > 0.01) {
-          for (int i = 0; i < 10; i++) { float q = float(i) * 2.39996, r = sqrt(float(i) + 0.5) * 1.9 * s; c += at(vec2(cos(q), sin(q)) * r); }
-          c /= 11.0;
-        }
-        vec3 g = aces(texture2D(b, vUv).rgb * 0.17);
+        vec3 g = min(texture2D(b, vUv).rgb * 0.12, vec3(1.0));
         c = c + g - c * g;
         float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-        c = max(mix(vec3(l), c, 1.1), 0.0);
-        c += vec3(0.010, 0.014, 0.036) * (1.0 - l);
+        c = max(mix(vec3(l), c, 1.12), 0.0);
+        c += vec3(0.012, 0.006, 0.030) * (1.0 - l);
         vec2 q = vUv - 0.5;
-        c *= 1.0 - smoothstep(0.42, 0.86, length(q * vec2(1.0, 0.92))) * 0.5;
+        c *= 1.0 - smoothstep(0.5, 0.95, length(q * vec2(1.0, 0.92))) * 0.35;
         // Police lights leak in from both sides as suspicion climbs.
         if (uDanger > 0.0) {
           float beat = 0.5 + 0.5 * sin(uTime * 7.0), k = smoothstep(0.3, 0.52, abs(q.x)) * uDanger * 0.55;
@@ -149,7 +152,7 @@ export class Post {
     this.final.material.uniforms.uPx.value.set(1 / W, 1 / H);
   }
 
-  render(time, danger, tilt) {
+  render(time, danger) {
     const r = this.renderer, d = this.down.material.uniforms, u = this.up.material.uniforms, f = this.final.material.uniforms, auto = r.autoClear;
     r.setRenderTarget(this.rt);
     r.render(this.scene, this.camera);
@@ -157,7 +160,7 @@ export class Post {
     this.mips.forEach((m, i) => {
       d.t.value = src.texture;
       d.px.value.set(1 / src.width, 1 / src.height);
-      d.cut.value = i ? 0 : 1.15;
+      d.cut.value = i ? 0 : 1.5;
       r.setRenderTarget(m);
       this.down.render(r);
       src = m;
@@ -174,7 +177,6 @@ export class Post {
     f.b.value = this.mips[0].texture;
     f.uTime.value = time;
     f.uDanger.value = danger;
-    f.uTilt.value = tilt;
     r.setRenderTarget(null);
     this.final.render(r);
   }

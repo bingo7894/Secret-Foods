@@ -1,4 +1,5 @@
-// Procedural PBR surfaces and the "uber" material, so the game needs no texture downloads.
+// Painted toy surfaces and the "uber" material, so the game needs no texture downloads.
+// House style: clean flat colour, big shapes, soft bevels. No grain or dirt, they turn to noise at play distance.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -32,16 +33,17 @@ function surface(size, metres, bump, fn, extra = {}) {
     const ctx = c.getContext('2d');
     return { c, ctx, img: ctx.createImageData(size, size) };
   };
-  const col = make(), nor = make(), rou = make(), h = new Float32Array(size * size);
+  const col = make(), h = new Float32Array(size * size);
+  let rough = 1; // one value per surface: the shiniest part, which is the tile face
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     const i = y * size + x, [c, sh, ht, r] = fn(x / size, y / size);
     h[i] = ht;
     for (let k = 0; k < 3; k++) col.img.data[i * 4 + k] = c[k] * sh;
-    rou.img.data[i * 4 + 1] = r * 255;
-    col.img.data[i * 4 + 3] = rou.img.data[i * 4 + 3] = 255;
+    rough = Math.min(rough, r);
+    col.img.data[i * 4 + 3] = 255;
   }
-  const at = (x, y) => h[((y + size) % size) * size + ((x + size) % size)];
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+  const nor = bump && make(), at = (x, y) => h[((y + size) % size) * size + ((x + size) % size)];
+  if (bump) for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     const i = (y * size + x) * 4;
     const dx = (at(x - 1, y) - at(x + 1, y)) * bump, dy = (at(x, y + 1) - at(x, y - 1)) * bump, l = Math.hypot(dx, dy, 1);
     nor.img.data[i] = (dx / l) * 127 + 128;
@@ -58,57 +60,64 @@ function surface(size, metres, bump, fn, extra = {}) {
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
     return t;
   };
-  return new THREE.MeshStandardMaterial({ map: tex(col, true), normalMap: tex(nor), roughnessMap: tex(rou), ...extra });
+  return new THREE.MeshStandardMaterial({ map: tex(col, true), normalMap: nor ? tex(nor) : null, roughness: rough, ...extra });
 }
 
-/** Square tiles with grout, glaze wear and slight per-tile colour drift. */
-function tiles(n, colors, { grout = '#8d8578', gap = 0.035, gloss = 0.2, seed = 1, brickOffset = 0, rows = n } = {}) {
-  const cs = colors.map(rgb), g = rgb(grout);
+/**
+ * Rounded tiles with a painted bevel: light along the far edge, shade along the near one.
+ * `rows` differs from `n` for bricks; `drift` is how much neighbouring tiles vary in brightness.
+ */
+function tiles(n, colors, { grout = '#8d8578', gap = 0.03, round = 0.1, gloss = 0.4, seed = 1, brickOffset = 0, rows = n, drift = 0.07 } = {}) {
+  const cs = colors.map(rgb), g = rgb(grout), k = rows / n; // k: tile height in tile widths is 1 / k
   return (u, v) => {
     const row = Math.floor(v * rows), uu = u * n + (row % 2) * brickOffset, ix = ((Math.floor(uu) % n) + n) % n;
-    const fx = uu - Math.floor(uu), fy = v * rows - row, k = n / rows;
-    const edge = Math.min(fx, 1 - fx, Math.min(fy, 1 - fy) / k);
-    const t = step(gap * 0.5, gap, edge), id = hash(ix, row, seed);
-    const c = cs[cs.length === 2 ? (ix + row) % 2 : Math.floor(id * cs.length)];
-    const wear = fbm(u, v, 6, seed + 5), dirt = 1 - (1 - step(gap, gap + 0.12, edge)) * 0.1;
-    return t > 0.5
-      ? [c, (0.93 + id * 0.1) * dirt * (0.96 + wear * 0.06), t * 0.92 + id * 0.05, gloss + step(0.45, 0.8, wear) * 0.22]
-      : [g, 0.8 + wear * 0.25, 0, 0.9];
+    const px = Math.abs(uu - Math.floor(uu) - 0.5), py = Math.abs(v * rows - row - 0.5) / k, hx = 0.5 - gap / 2 - round, hy = 0.5 / k - gap / 2 - round;
+    const qx = px - hx, qy = py - hy, d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - round; // < 0 inside
+    if (d > 0) return [g, 1, 0, 0.9];
+    const id = hash(ix, row, seed), c = cs[cs.length === 2 ? (ix + row) % 2 : Math.floor(id * cs.length)];
+    const side = (v * rows - row - 0.5) * 2, bevel = 1 - step(0, 0.07, -d); // canvas v runs downwards
+    return [c, 1 - drift / 2 + id * drift + (0.5 - v * rows + row) * 0.05 - bevel * side * 0.13, step(0, 0.06, -d), gloss];
   };
 }
-
+/** Two or three flat tones in big soft-edged patches, like gouache. */
+const patches = (colors, n, seed, edge = 0.03) => {
+  const cs = colors.map(rgb);
+  return (u, v) => {
+    const p = fbm(u, v, n, seed), t = p * 1.5 - 0.25, i = clamp(Math.floor(t * cs.length), 0, cs.length - 1), f = step(1 - edge * cs.length, 1, t * cs.length - i);
+    const a = cs[i], b = cs[Math.min(i + 1, cs.length - 1)];
+    return [a.map((x, k) => mix(x, b[k], f)), 1, 0, 0.85];
+  };
+};
 const matte = (m) => new THREE.MeshLambertMaterial({ map: m.map });
 
+const PAINT = {
+  dining: () => surface(512, 3, 1.6, tiles(4, ['#7fd3bd', '#fff3da'], { grout: '#d9c9a8', gap: 0.022, round: 0.06, gloss: 0.3, seed: 3 })),
+  restroom: () => surface(512, 2, 1.6, tiles(4, ['#6fc3ec', '#eefaff'], { grout: '#b4d6e4', gap: 0.03, round: 0.07, gloss: 0.26, seed: 8 })),
+  kitchen: () => surface(512, 2.4, 1.6, tiles(4, ['#e58a5a', '#dc7d50', '#eb9665', '#e2834f'], { grout: '#b05f3f', gap: 0.035, round: 0.08, gloss: 0.42, seed: 14 })),
+  wall: () => surface(512, 1.6, 1.8, tiles(4, ['#fff0d2', '#ffecc8', '#fff4dc'], { grout: '#e0c697', gap: 0.035, round: 0.07, gloss: 0.4, seed: 21, rows: 8, brickOffset: 0.5, drift: 0.05 })),
+  brick: () => surface(512, 2, 2.6, tiles(4, ['#d9694c', '#c95a42', '#e27a58', '#cf6247'], { grout: '#f0c9a4', gap: 0.05, round: 0.09, gloss: 0.8, seed: 33, rows: 8, brickOffset: 0.5, drift: 0.1 })),
+  alley: () => surface(512, 4, 1.8, tiles(4, ['#7b7a9c', '#8584a8', '#737294', '#8d8bb0'], { grout: '#56557a', gap: 0.045, round: 0.13, gloss: 0.8, seed: 51, rows: 6, brickOffset: 0.5, drift: 0.08 })),
+  walk: () => surface(256, 1.5, 1.6, tiles(1, ['#d8cdbf'], { grout: '#a99c90', gap: 0.03, round: 0.05, gloss: 0.85, seed: 70 })),
+  // Ground fills a third of the screen, so it gets the cheap material.
+  street: () => matte(surface(256, 9, 0, patches(['#5c5f7e', '#626585', '#696c8c'], 3, 61))),
+  grass: () => matte(surface(256, 7, 0, patches(['#5fb64a', '#6dc452', '#7fd05c'], 4, 81))),
+  dirt: () => matte(surface(256, 5, 0, patches(['#b98a5c', '#c69668', '#ab7c50'], 4, 84))),
+  // Seaside
+  diningBeach: () => surface(512, 3, 1.6, tiles(4, ['#ffcf86', '#fff7e4'], { grout: '#e8cfa0', gap: 0.022, round: 0.06, gloss: 0.32, seed: 5 })),
+  wallBeach: () => surface(512, 1.6, 1.8, tiles(4, ['#ffffff', '#f3fbff', '#fffaf0'], { grout: '#c9e2ea', gap: 0.035, round: 0.07, gloss: 0.4, seed: 23, rows: 8, brickOffset: 0.5, drift: 0.05 })),
+  deck: () => surface(512, 2.4, 1.8, tiles(2, ['#dba46a', '#cf965c', '#e6b27a', '#c98e56'], { grout: '#8a5a38', gap: 0.014, round: 0.025, gloss: 0.7, seed: 40, rows: 12, brickOffset: 0.5, drift: 0.09 })),
+  sand: () => matte(surface(256, 7, 0, patches(['#f0d193', '#f5dca4', '#f9e6b8'], 4, 91))),
+  sea: () => matte(surface(256, 8, 0, patches(['#22a7c4', '#2fb8cf', '#49cbd9'], 4, 95))),
+  // Moon
+  diningMoon: () => surface(512, 3, 1.6, tiles(4, ['#a898e6', '#efe8ff'], { grout: '#8678bd', gap: 0.022, round: 0.06, gloss: 0.26, seed: 6 })),
+  kitchenMoon: () => surface(512, 2.4, 1.6, tiles(4, ['#6f83c6', '#6779ba', '#7a90d2', '#6c80c2'], { grout: '#465290', gap: 0.035, round: 0.08, gloss: 0.34, seed: 16 })),
+  panel: () => surface(512, 2.4, 1.8, tiles(2, ['#e9e4fb', '#ded6f5', '#f2eeff'], { grout: '#a398cc', gap: 0.02, round: 0.05, gloss: 0.35, seed: 27, rows: 5, brickOffset: 0.5, drift: 0.05 })),
+  moon: () => matte(surface(256, 7, 0, patches(['#837da0', '#918bae', '#9f99ba'], 4, 99))),
+};
+/** Each surface is painted on first use and then kept, so a world only pays for its own floors. */
 export function makeSurfaces() {
-  return {
-    dining: surface(512, 2.4, 2.2, tiles(4, ['#8fbfae', '#efe3c8'], { grout: '#7c7466', gap: 0.026, gloss: 0.17, seed: 3 }), { envMapIntensity: 0.9 }),
-    restroom: surface(512, 2, 2.4, tiles(8, ['#7db4cf', '#dcebf0'], { grout: '#b9c4c6', gap: 0.05, gloss: 0.14, seed: 8 })),
-    kitchen: surface(512, 1.8, 2.4, tiles(4, ['#95604a', '#8a5743', '#a06b54', '#7f4f3e'], { grout: '#5d4a3f', gap: 0.05, gloss: 0.32, seed: 14 })),
-    subway: surface(512, 1.2, 3, tiles(4, ['#f0e6d0', '#ece0c8', '#f4ecd9'], { grout: '#a89c88', gap: 0.03, gloss: 0.13, seed: 21, rows: 8, brickOffset: 0.5 })),
-    brick: surface(512, 1.28, 5, (() => {
-      const f = tiles(4, ['#8a3f31', '#9b4a38', '#7a362b', '#a5563f'], { grout: '#5b5049', gap: 0.05, gloss: 0.78, seed: 33, rows: 12, brickOffset: 0.5 });
-      return (u, v) => { const r = f(u, v), n = fbm(u, v, 24, 40); r[1] *= 0.8 + n * 0.4; r[2] = r[2] * 0.85 + n * 0.15; return r; };
-    })()),
-    alley: surface(512, 4, 1.7, (u, v) => {
-      const big = fbm(u, v, 4, 51), grit = noise(u, v, 128, 52), wet = step(0.5, 0.72, big);
-      return [rgb('#5a5a64'), (0.76 + grit * 0.34) * (1 - wet * 0.26), (0.35 + grit * 0.5) * (1 - wet), mix(0.86, 0.2, wet)];
-    }),
-    street: surface(512, 5, 1.3, (u, v) => {
-      const big = fbm(u, v, 3, 61), grit = noise(u, v, 128, 62), wet = step(0.46, 0.7, big);
-      return [rgb('#3f424e'), (0.76 + grit * 0.34) * (1 - wet * 0.2), grit * 0.8 * (1 - wet), mix(0.8, 0.14, wet)];
-    }),
-    walk: surface(256, 1.5, 2, tiles(1, ['#8c8a88'], { grout: '#4c4a4a', gap: 0.03, gloss: 0.8, seed: 70 })),
-    // Grass fills a third of the screen, so it gets the cheap material.
-    grass: matte(surface(256, 1.6, 4, (u, v) => {
-      const b = noise(u, v, 64, 80), p = fbm(u, v, 5, 81);
-      return [[mix(38, 62, p), mix(72, 104, p), mix(48, 52, p)], 0.55 + b * 0.6, b, 0.95];
-    })),
-    wood: surface(256, 0.9, 0.7, (u, v) => {
-      const g = noise(u, v * 0.999, 4, 90) * 0.6 + noise(u * 0.999, v, 32, 91) * 0.12, l = (Math.sin((v * 14 + g * 3.2) * Math.PI * 2) + 1) / 2;
-      return [[mix(88, 112, l), mix(53, 68, l), mix(34, 43, l)], 0.92 + g * 0.16, l * 0.4, 0.42 + l * 0.12];
-    }),
-    chrome: new THREE.MeshStandardMaterial({ color: '#dfe6ec', metalness: 1, roughness: 0.13 }),
-  };
+  const made = {};
+  return new Proxy(made, { get: (_, name) => (made[name] ??= PAINT[name]()) });
 }
 
 /** UVs in metres taken from world position, so tiles line up across every wall and floor. */
@@ -128,7 +137,7 @@ export function worldUV(geo) {
  * Contact shadows plus light pools for the whole map in one texture. Drawn as a 2x multiply
  * overlay, it replaces many real lights and an ambient-occlusion pass.
  */
-export function bakeFloorLight(rect, boxes, lights, clearFraction) {
+export function bakeFloorLight(rect, boxes, lights, clearFraction, base) {
   const S = 14, w = Math.round(rect.w * S), d = Math.round(rect.d * S);
   let occ = new Float32Array(w * d);
   for (const b of boxes) {
@@ -152,7 +161,7 @@ export function bakeFloorLight(rect, boxes, lights, clearFraction) {
   const data = new Uint8Array(w * d * 4);
   for (let z = 0; z < d; z++) for (let x = 0; x < w; x++) {
     const i = z * w + x, px = rect.x + (x + 0.5) / S, pz = rect.z + (z + 0.5) / S;
-    const l = [0.6, 0.62, 0.78]; // moonlit night
+    const l = [...base];
     for (const L of lights) {
       const q = ((px - L.x) ** 2 + (pz - L.z) ** 2) / (L.r * L.r);
       if (q > 4) continue;
@@ -192,14 +201,14 @@ export function bakeFloorLight(rect, boxes, lights, clearFraction) {
 const T = { plain: 0, fur: 1, wood: 2, metal: 3, cloth: 4, meat: 5 };
 function look(name, m) {
   const r = m.roughness, k = m.metalness;
-  if (/Fur|Cream$|Snout/.test(name)) return [0.86, 0, 0, T.fur];
-  if (/Wood|Butcher|Crate/.test(name)) return [0.5, 0, 0, T.wood];
-  if (/Chrome/.test(name)) return [0.1, 1, 0, T.plain];
-  if (/Steel|PanIron/.test(name)) return [Math.max(r, 0.3), 0.92, 0, T.metal];
+  if (/Fur|Cream$|Snout/.test(name)) return [0.7, 0, 0, T.fur];
+  if (/Wood|Butcher|Crate/.test(name)) return [0.6, 0, 0, T.wood];
+  if (/Chrome/.test(name)) return [0.2, 0.85, 0, T.plain];
+  if (/Steel|PanIron/.test(name)) return [Math.max(r, 0.38), 0.6, 0, T.metal];
   if (/Gold$/.test(name) && !/Ember/.test(name)) return [0.24, 1, 0, T.plain];
-  if (/FireGlow/.test(name)) return [0.5, 0, 2.6, T.plain];
+  if (/FireGlow/.test(name)) return [0.5, 0, 1.7, T.plain];
   if (/EmberGold|AlienGlow|AlienGem/.test(name)) return [0.3, 0, 1.5, T.plain];
-  if (/Suit|Jacket|Sleeve|Coat|Pants|Cap$|Accent/.test(name)) return [0.8, 0, 0, T.cloth];
+  if (/Suit|Jacket|Sleeve|Coat|Pants|Cap$|Accent/.test(name)) return [0.66, 0, 0, T.cloth];
   if (/Meat|Steak/.test(name)) return [0.34, 0, 0, T.meat];
   if (/Vinyl/.test(name)) return [0.24, 0, 0, T.plain];
   if (/Ceramic|PlateWhite/.test(name)) return [0.12, 0, 0, T.plain];
@@ -228,47 +237,44 @@ export function bakeModel(root, { recolor, only, skip } = {}) {
     if (!o.isMesh || (only && !inside(o, only)) || (skip && inside(o, skip))) return;
     const g = o.geometry.clone().applyMatrix4(base.clone().multiply(o.matrixWorld));
     const c = o.material.color.clone();
+    if (/FireGlow/.test(o.material.name)) c.set('#ff7a1a');
     recolor?.(o.material.name, c);
     out.push(part(g, c, ...look(o.material.name, o.material)));
   });
   return merge(out);
 }
 
+/** Characters are drawn larger than their collision size: big heads and hands read better from the play camera. */
+export const BODY_SCALE = 1.2;
 const VERT = `
+#define BODY_SCALE ${BODY_SCALE.toFixed(2)}
 attribute vec4 aMat; varying vec4 vMat; varying vec3 vObj;
 uniform vec4 uWalk; // step phase, stride, breath phase, shiver
 `;
 const DEFORM = `
-vMat = aMat; vObj = position;
+vMat = aMat; vObj = position; float mY = position.y / BODY_SCALE;
 if (uWalk.y + uWalk.w > 0.0 || uWalk.z > 0.0) {
-  float leg = 1.0 - smoothstep(0.08, 0.40, position.y);
+  float leg = 1.0 - smoothstep(0.08, 0.40, mY);
   float side = clamp(position.x * 14.0, -1.0, 1.0) * 1.5708;
   transformed.z += sin(uWalk.x + side) * uWalk.y * leg;
   transformed.y += max(0.0, cos(uWalk.x + side)) * uWalk.y * 0.55 * leg;
-  float chest = smoothstep(0.28, 0.55, position.y) * (1.0 - smoothstep(0.75, 1.0, position.y));
+  float chest = smoothstep(0.28, 0.55, mY) * (1.0 - smoothstep(0.75, 1.0, mY));
   transformed.xz *= 1.0 + 0.022 * sin(uWalk.z) * chest;
-  float head = smoothstep(0.72, 1.05, position.y);
+  float head = smoothstep(0.72, 1.05, mY);
   transformed.x += sin(uWalk.x) * uWalk.y * 0.16 * head + sin(uWalk.z * 9.0) * uWalk.w * (0.3 + head);
   transformed.y += sin(uWalk.z) * 0.008 * head;
 }
 `;
 const FRAG = `
 varying vec4 vMat; varying vec3 vObj; uniform vec3 uRim; uniform vec4 uFlash;
-float h3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-float n3(vec3 x) {
-  vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
-             mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z);
-}
 `;
+// Hand-painted look: everything is a little darker and cooler near the ground, wood gets a few broad grain bands.
 const DETAIL = `
-float dT = vMat.w, dN = 0.5;
-if (dT > 0.5) {
-  if (dT < 1.5) { dN = n3(vObj * vec3(90.0, 26.0, 90.0)); diffuseColor.rgb *= 0.78 + 0.44 * dN; }
-  else if (dT < 2.5) { dN = 0.5 + 0.5 * sin((vObj.y * 9.0 + vObj.z * 26.0 + n3(vObj * vec3(5.0, 9.0, 9.0)) * 4.0) * 3.0); diffuseColor.rgb *= 0.8 + 0.3 * dN; }
-  else if (dT < 3.5) { dN = n3(vObj * vec3(8.0, 120.0, 8.0)); }
-  else if (dT < 4.5) { dN = n3(vObj * 110.0); diffuseColor.rgb *= 0.88 + 0.2 * dN; }
-  else { dN = n3(vObj * vec3(16.0, 30.0, 44.0)); diffuseColor.rgb = mix(diffuseColor.rgb * 0.75, diffuseColor.rgb * 1.3 + 0.03, dN); }
+float dT = vMat.w;
+diffuseColor.rgb *= mix(vec3(0.74, 0.72, 0.82), vec3(1.0), smoothstep(0.0, 0.55, vObj.y));
+if (dT > 1.5 && dT < 2.5) {
+  float g = vObj.y * 7.0 + sin(vObj.x * 5.0 + vObj.z * 3.0) * 0.35;
+  diffuseColor.rgb *= 0.93 + 0.1 * smoothstep(0.35, 0.5, abs(fract(g) - 0.5));
 }
 `;
 
@@ -285,10 +291,8 @@ export function uber({ rim = '#000000', rimPower = 1 } = {}) {
     sh.vertexShader = VERT + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${DEFORM}`);
     sh.fragmentShader = FRAG + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>\n${DETAIL}`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vMat.x + (dT > 2.5 && dT < 3.5 ? (dN - 0.5) * 0.3 : 0.0), 0.04, 1.0);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vMat.x, 0.04, 1.0);')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMat.y;')
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        if (dT > 0.5) normal = normalize(normal + (dN - 0.5) * vec3(0.22, 0.3, 0.0));`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vMat.z;')
       .replace('#include <opaque_fragment>', `
         float fr = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);

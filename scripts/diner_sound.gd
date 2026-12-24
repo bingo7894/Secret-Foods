@@ -53,7 +53,16 @@ func _ready() -> void:
 	bgm.loop_end = bgm.data.size() / 2
 	_bgm_player.stream = bgm
 	add_child(_bgm_player)
-	_bgm_player.play()
+	if not OS.has_feature("web"):
+		_bgm_player.play()
+
+
+func _input(event: InputEvent) -> void:
+	if _bgm_player == null or bgm_muted:
+		return
+	if not _bgm_player.playing and (event is InputEventKey or event is InputEventMouseButton):
+		if event.is_pressed():
+			_bgm_player.play()
 
 
 func play_bonk() -> void: _play(_w_bonk, 1.0, -2.5)
