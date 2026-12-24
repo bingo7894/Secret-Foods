@@ -24,7 +24,8 @@ test('level table: sane numbers, and nothing is used before it exists', () => {
     for (const id of l.menu) for (const part of partsOf(RECIPES[id].parts)) if (crate[part]) assert.ok(kinds.has(crate[part]), `${l.name}: no ${crate[part]} for ${id}`);
     for (const k of ['chop', 'plate', 'grill', 'processor', 'incinerator']) assert.ok(kinds.has(k), `${l.name}: ${k}`);
     assert.ok(meats.includes(-1), `${l.name}: no salad`);
-    for (const sp of l.mix) assert.ok(l.hungry || meats.includes(sp), `${l.name}: guests of kind ${sp} have no dish`);
+    for (const m of meats) assert.ok(m < 0 || l.mix.some((sp) => sp !== m), `${l.name}: a dish nobody orders, since nobody eats their own kind`);
+    for (const sp of l.mix) assert.ok(l.hungry || meats.includes(sp) || (i === 0 && sp === 1), `${l.name}: guests of kind ${sp} are good for nothing`); // on the first evening deer only come to eat
     for (const sp of meats) assert.ok(sp < 0 || l.mix.includes(sp), `${l.name}: a dish nobody can be made into`);
     assert.ok(!(l.rude && l.police), `${l.name}: rude guests and police together`);
     const { tally } = new Sim({ level: i + 1 });

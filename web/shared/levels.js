@@ -1,12 +1,12 @@
 // The campaign. Every level brings one new thing; `news` is what its opening card explains, `lessons` what the
 // player then tries once with the clock stopped. Star goals were set with the bot in tests/bot.js.
 //
-//   has     things present on the map (see `if:` in world.js)      mix    species, in turn
+//   has     things present on the map (see `if:` in world.js)      mix    species, in turn: at least two, nobody eats their own kind
 //   menu    dishes on offer, see RECIPES in food.js                meats  meat orders open at the same time
 //   prep    seconds to get ready before the doors open             pair   every nth arrival is a couple
 //   max     guests inside at once, those who eat included          rude   chance that a guest is rude (never with police)
 //   crowd   how many of them should be waiting for food: for a chef who struggles, and for one who keeps up (see wish in sim.js)
-//   hungry  every second order is meat or a filling, elsewhere every third
+//   hungry  every second order is meat, elsewhere every third
 //   spawn   seconds between two arrivals, about                    police 1 = stunned by a blow, 2 = can be cooked once
 //   brains  1 to 3, how clever the guests are, see minds.js
 //   notice  seconds a guest must keep evidence in sight before it sinks in
@@ -24,8 +24,8 @@ const ALL = ['garden', 'crunch', 'rainbow', 'boar', 'deer', 'octo'];
 const PRO = ['carrot', 'chop2', 'plate2', 'grill2'];
 
 export const LEVELS = [
-  { name: 'Opening Night', world: 0, map: 'small', tables: 2, has: [], mix: [BOAR], menu: ['garden', 'boar'], meats: 1, prep: 25, max: 3, crowd: [1, 2], brains: 1, spawn: 8, patience: 70, escape: 20, notice: 1.5, lull: 14, time: 120, stars: [170, 390, 680],
-    news: ['job', 'knife', 'streak'], lessons: ['chop', 'salad', 'open', 'serve', 'knife', 'grind', 'clean', 'burger'],
+  { name: 'Opening Night', world: 0, map: 'small', tables: 2, has: [], mix: [BOAR, DEER], menu: ['garden', 'boar'], meats: 1, prep: 25, max: 3, crowd: [1.3, 2.3], brains: 1, spawn: 8, patience: 70, escape: 20, notice: 1.5, lull: 14, time: 120, stars: [170, 390, 680],
+    news: ['job', 'knife', 'kinds', 'streak'], lessons: ['chop', 'salad', 'open', 'serve', 'knife', 'grind', 'clean', 'burger'],
     twists: [], dares: [{ text: 'Serve 3 happy guests in a row', key: 'best', need: 3 }, { text: 'Never go above 30% suspicion', key: 'peak', most: 30 }] },
   { name: 'Quiet, Please', world: 0, map: 'small', tables: 3, has: ['stall', 'carrot', 'plate2'], mix: [BOAR, DEER], menu: ['garden', 'crunch', 'boar', 'deer'], meats: 1, prep: 25, max: 3, crowd: [1, 2.2], brains: 1, spawn: 8, patience: 65, escape: 20, notice: 1.5, lull: 14, time: 150, stars: [190, 430, 720],
     news: ['stall', 'deer', 'inspector', 'blackout'], lessons: ['toss', 'hide', 'fetch'],
@@ -36,34 +36,34 @@ export const LEVELS = [
   { name: 'Back Alley', world: 0, map: 'alley', tables: 4, has: ['stall', 'soda', 'dumpster', ...PRO], mix: [BOAR, DEER], menu: ['garden', 'crunch', 'rainbow', 'boar', 'deer'], meats: 2, prep: 25, max: 4, crowd: [1.5, 3.2], brains: 2, spawn: 7, patience: 60, escape: 30, notice: 1.25, lull: 11, time: 165, stars: [280, 620, 1020],
     news: ['alley', 'nosy', 'raccoon'], lessons: ['alley'],
     twists: ['raccoon'], dares: [{ text: 'Let the raccoon carry off evidence', key: 'loot', need: 1 }, { text: 'Serve 6 happy guests in a row', key: 'best', need: 6 }] },
-  { name: 'Boar Disco', world: 0, map: 'alley', tables: 4, has: ['stall', 'soda', 'dumpster', 'radio', ...PRO], mix: [BOAR, DEER, BOAR], menu: ['garden', 'crunch', 'rainbow', 'boar', 'deer'], meats: 2, police: 1, prep: 25, max: 5, crowd: [1.8, 3.5], brains: 2, spawn: 7, patience: 60, escape: 30, notice: 1.25, lull: 11, time: 170, stars: [270, 600, 1100],
+  { name: 'Boar Disco', world: 0, map: 'alley', tables: 4, has: ['stall', 'soda', 'dumpster', 'radio', ...PRO], mix: [BOAR, DEER, BOAR], menu: ['garden', 'crunch', 'rainbow', 'boar', 'deer'], meats: 2, police: 1, prep: 25, max: 5, crowd: [1.8, 3.5], brains: 2, spawn: 7, patience: 60, escape: 30, notice: 1.25, lull: 11, time: 170, stars: [260, 560, 1000],
     news: ['radio', 'police', 'disco'], lessons: ['radio'],
     twists: ['disco'], dares: [{ text: 'Start the disco with 4 happy guests in a row', key: 'party', need: 1 }, { text: 'Send 3 boars outside with the radio', key: 'radio', need: 3 }] },
 
   { name: 'Low Tide', world: 1, map: 'beach', tables: 4, has: ['soda', 'dumpster', 'chute', ...PRO], mix: [OCTO, BOAR, DEER], menu: ALL, meats: 1, police: 1, prep: 30, max: 4, crowd: [1.5, 3], brains: 2, spawn: 8, patience: 70, escape: 30, notice: 1.25, lull: 11, time: 170, stars: [240, 520, 860],
     news: ['chute', 'octo', 'tide'], lessons: ['chute'],
     twists: ['tide'], dares: [{ text: 'Let the tide wash away evidence', key: 'washed', need: 1 }, { text: 'Send 2 bodies down the chute', key: 'chute', need: 2 }] },
-  { name: 'Date Night', world: 1, map: 'beach', tables: 4, has: ['soda', 'dumpster', 'chute', 'sign', ...PRO], mix: [BOAR, OCTO, DEER], menu: ALL, meats: 2, police: 1, prep: 30, pair: 5, max: 5, crowd: [1.8, 3.4], brains: 2, spawn: 8, patience: 68, escape: 30, notice: 1.25, lull: 13, time: 175, stars: [200, 440, 720],
+  { name: 'Date Night', world: 1, map: 'beach', tables: 4, has: ['soda', 'dumpster', 'chute', 'sign', ...PRO], mix: [BOAR, OCTO, DEER], menu: ALL, meats: 2, police: 1, prep: 30, pair: 5, max: 5, crowd: [1.8, 3.4], brains: 2, spawn: 8, patience: 68, escape: 30, notice: 1.25, lull: 13, time: 175, stars: [180, 400, 680],
     news: ['pair', 'sign', 'cupid'], lessons: ['sign'],
     twists: ['cupid'], dares: [{ text: 'Serve 2 guests who are in love with you', key: 'loved', need: 2 }, { text: 'Make both halves of a couple happy', key: 'couples', need: 1 }] },
-  { name: 'Rude Awakening', world: 1, map: 'beach', tables: 4, has: ['soda', 'dumpster', 'chute', 'sign', 'radio', ...PRO], mix: [BOAR, DEER, OCTO], menu: ALL, meats: 2, prep: 30, rude: 0.3, max: 5, crowd: [1.8, 3.6], brains: 2, spawn: 7.5, patience: 66, escape: 30, notice: 1.25, lull: 10, time: 180, stars: [220, 500, 900],
+  { name: 'Rude Awakening', world: 1, map: 'beach', tables: 4, has: ['soda', 'dumpster', 'chute', 'sign', 'radio', ...PRO], mix: [BOAR, DEER, OCTO], menu: ALL, meats: 2, prep: 30, rude: 0.3, max: 5, crowd: [1.8, 3.6], brains: 2, spawn: 7.5, patience: 66, escape: 30, notice: 1.25, lull: 10, time: 180, stars: [220, 480, 820],
     news: ['spitter', 'shover', 'critic'], lessons: ['spit'],
     twists: ['critic'], dares: [{ text: 'Get five stars from the food critic', key: 'critic', need: 1 }, { text: 'Knock out a rude guest', key: 'rude', need: 1 }] },
 
-  { name: 'Belt Up', world: 2, map: 'moon', tables: 4, has: ['stall', 'soda', 'dumpster', 'belt', ...PRO], mix: [DEER, BOAR, OCTO], menu: ALL, meats: 2, police: 2, checkin: 0.5, prep: 30, max: 5, crowd: [2, 3.6], brains: 3, spawn: 7, patience: 64, escape: 40, notice: 1.0, lull: 8, time: 180, stars: [280, 600, 1000],
+  { name: 'Belt Up', world: 2, map: 'moon', tables: 4, has: ['stall', 'soda', 'dumpster', 'belt', ...PRO], mix: [DEER, BOAR, OCTO], menu: ALL, meats: 2, police: 2, checkin: 0.5, prep: 30, max: 5, crowd: [2, 3.6], brains: 3, spawn: 7, patience: 64, escape: 40, notice: 1.0, lull: 8, time: 180, stars: [270, 570, 940],
     news: ['belt', 'special', 'zero'], lessons: ['belt'],
     twists: ['zero'], dares: [{ text: 'Drag a body while gravity is off', key: 'floated', need: 1 }, { text: 'Serve an Officer Special', key: 'special', need: 1 }] },
   { name: 'Full Moon', world: 2, map: 'moon', tables: 4, has: ['stall', 'soda', 'dumpster', 'belt', 'sign', 'radio', ...PRO], mix: [OCTO, BOAR, DEER], menu: ALL, meats: 2, police: 2, checkin: 0.55, prep: 30, pair: 4, max: 6, crowd: [2.2, 4.2], brains: 3, spawn: 6.5, patience: 62, escape: 40, notice: 1.0, lull: 7, time: 200, stars: [300, 650, 1150],
     news: ['howler', 'warn', 'finale'], lessons: [],
     twists: ['howler', 'blackout'], dares: [{ text: 'Feed the Howler until it is full', key: 'wolf', need: 1 }, { text: 'No witness escapes', key: 'escaped', most: 0 }] },
 
-  { name: 'Down Below', world: 3, map: 'castle', tables: 4, has: ['soda', 'chute', 'well', 'hook', ...PRO], mix: [BOAR, DEER], menu: ['garden', 'crunch', 'rainbow', 'boar', 'deer', 'hotdog'], meats: 2, hungry: true, police: 1, prep: 30, max: 5, crowd: [1.7, 3.3], brains: 2, spawn: 7.5, patience: 74, escape: 30, notice: 1.25, lull: 11, time: 190, stars: [250, 560, 980],
+  { name: 'Down Below', world: 3, map: 'castle', tables: 4, has: ['soda', 'chute', 'well', 'hook', ...PRO], mix: [BOAR, DEER], menu: ['garden', 'crunch', 'rainbow', 'boar', 'deer', 'hotdog'], meats: 2, hungry: true, police: 1, prep: 30, max: 5, crowd: [1.7, 3.3], brains: 2, spawn: 7.5, patience: 74, escape: 30, notice: 1.25, lull: 11, time: 190, stars: [240, 540, 940],
     news: ['cellar', 'hotdog', 'thunder'], lessons: ['hang', 'unzip'],
     twists: ['thunder'], dares: [{ text: 'Hang 2 guests on the hook', key: 'hung', need: 2 }, { text: 'Knock out a guest during a clap of thunder', key: 'storm', need: 1 }] },
-  { name: 'Royal Appetite', world: 3, map: 'castle', tables: 4, has: ['soda', 'chute', 'well', 'hook', 'hook2', 'sign', ...PRO], mix: [DEER, BOAR, OCTO, DEER, BOAR], menu: ['garden', 'crunch', 'rainbow', 'boar', 'deer', 'hotdog', 'platter'], meats: 2, hungry: true, police: 1, prep: 30, pair: 5, max: 5, crowd: [1.9, 3.6], brains: 2, spawn: 7.5, patience: 72, escape: 35, notice: 1.25, lull: 10, time: 195, stars: [330, 760, 1350],
+  { name: 'Royal Appetite', world: 3, map: 'castle', tables: 4, has: ['soda', 'chute', 'well', 'hook', 'hook2', 'sign', ...PRO], mix: [DEER, BOAR, OCTO, DEER, BOAR], menu: ['garden', 'crunch', 'rainbow', 'boar', 'deer', 'hotdog', 'platter'], meats: 2, hungry: true, police: 1, prep: 30, pair: 5, max: 5, crowd: [1.9, 3.6], brains: 2, spawn: 7.5, patience: 72, escape: 35, notice: 1.25, lull: 10, time: 195, stars: [310, 680, 1220],
     news: ['hook2', 'platter', 'feast'], lessons: [],
     twists: ['feast'], dares: [{ text: 'Serve 3 salads while the king is paying', key: 'feast', need: 3 }, { text: 'Get 3 fillings out of your guests', key: 'links', need: 3 }] },
-  { name: 'Midnight Feast', world: 3, map: 'castle', tables: 5, has: ['soda', 'chute', 'well', 'hook', 'hook2', 'sign', 'radio', ...PRO], mix: [OCTO, DEER, BOAR], menu: ['garden', 'crunch', 'rainbow', 'boar', 'deer', 'octo', 'hotdog', 'platter', 'noodles'], meats: 2, hungry: true, police: 2, checkin: 0.55, prep: 30, pair: 5, max: 6, crowd: [2.1, 4.1], brains: 3, spawn: 6.5, patience: 70, escape: 40, notice: 1.0, lull: 8, time: 210, stars: [340, 800, 1450],
+  { name: 'Midnight Feast', world: 3, map: 'castle', tables: 5, has: ['soda', 'chute', 'well', 'hook', 'hook2', 'sign', 'radio', ...PRO], mix: [OCTO, DEER, BOAR], menu: ['garden', 'crunch', 'rainbow', 'boar', 'deer', 'octo', 'hotdog', 'platter', 'noodles'], meats: 2, hungry: true, police: 2, checkin: 0.55, prep: 30, pair: 5, max: 6, crowd: [2.1, 4.1], brains: 3, spawn: 6.5, patience: 70, escape: 40, notice: 1.0, lull: 8, time: 210, stars: [330, 760, 1400],
     news: ['noodles', 'donuts', 'ghost'], lessons: [],
     twists: ['ghost', 'thunder', 'feast'], dares: [{ text: 'Find out what an officer is stuffed with', key: 'donuts', need: 1 }, { text: 'Serve 8 happy guests in a row', key: 'best', need: 8 }] },
 ];

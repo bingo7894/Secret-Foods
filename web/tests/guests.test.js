@@ -8,17 +8,19 @@ import { at, inRestroom, knockOut, lay, press, run, seat, setup, station } from 
 const AWAY = [S.GOING_RESTROOM, S.IN_RESTROOM, S.GOING_SMOKING, S.IN_SMOKING, S.SEARCHING, S.LOOKING];
 const dice = (seed) => { let s = seed * 7919; return () => ((s = (s * 16807) % 2147483647) / 2147483647); };
 
-test('two orders out of three are salads, in the castle every second one, and meat orders never pile up', () => {
+test('two orders out of three are salads, in the castle every second one, nobody eats their own kind, and meat orders never pile up', () => {
   for (let level = 1; level <= LEVELS.length; level++) {
-    const { sim } = setup({ level, rng: dice(level) }), { meats, menu, hungry } = sim.cfg;
+    const { sim } = setup({ level, rng: dice(level) }), { meats, menu, hungry } = sim.cfg, eaten = new Set();
     let salads = 0;
+    sim.turn = 1; // the very first guest always takes a salad
     for (let i = 0; i < 300; i++) {
       const sp = sim.cfg.mix[i % sim.cfg.mix.length], dish = sim.nextOrder(sp);
       assert.ok(menu.includes(dish));
       if (RECIPES[dish].meat < 0) salads++;
-      else if (!hungry) assert.equal(RECIPES[dish].meat, sp); // meat dishes are always of their own kind, but not in the castle
+      else { assert.notEqual(RECIPES[dish].meat, sp, `level ${level}: ${dish}`); eaten.add(dish); } // nobody eats their own kind
     }
-    assert.ok(hungry ? salads >= 145 && salads <= 155 : salads >= 195 && salads <= 210, `level ${level}: ${salads} salads of 300`);
+    assert.deepEqual(menu.filter((id) => RECIPES[id].meat >= 0 && !eaten.has(id)), [], `level ${level}: never ordered`);
+    assert.ok(hungry ? salads >= 145 && salads <= 155 : salads >= 195 && salads <= (level === 1 ? 235 : 210), `level ${level}: ${salads} salads of 300`);
     for (let t = 0; t < sim.map.tables.length; t++) sim.order(seat(sim, BOAR, t), t < meats ? 'boar' : 'garden');
     for (let i = 0; i < 12; i++) assert.ok(RECIPES[sim.nextOrder(BOAR)].meat < 0, `level ${level}: one meat order too many`);
   }
@@ -63,6 +65,37 @@ test('when meat is ordered, a guest who can supply it leaves the table alone', (
   assert.deepEqual([hungry.st, deer.st], [S.SEATED, S.SEATED]);
   station(sim, 'grill').item = sim.makeItem(K.CUT_BOAR);
   assert.equal(sim.wanted(), -1); // there is some already
+});
+
+test('whoever can become the meat of an order is let in, even when enough others are waiting', () => {
+  for (let level = 1; level <= LEVELS.length; level++) {
+    const { sim } = setup({ level, guests: true }), { menu, mix, max } = sim.cfg;
+    for (const dish of menu.filter((id) => mix.includes(RECIPES[id].meat))) {
+      sim.customers = [];
+      const need = RECIPES[dish].meat, sp = mix.find((k) => k !== need);
+      sim.order(seat(sim, sp, 0), dish);
+      sim.wish = () => 1; // a slow chef: one guest is enough
+      sim.spawnTimer = 4;
+      for (let i = 0; i < 6 / DT && !sim.customers.some((c) => c.sp === need); i++) sim.direct(DT);
+      const extra = sim.customers.filter((c) => c.sp === need);
+      assert.ok(extra.length, `level ${level}: nobody comes who could be ${dish}`);
+      for (const c of sim.customers) assert.notEqual(c.meat, c.sp);
+      for (let i = 0; i < 20 / DT; i++) { sim.breakTimer = 9; sim.direct(DT); }
+      assert.ok(sim.customers.length <= Math.min(max, 4), `level ${level}: ${sim.customers.length} guests`);
+    }
+  }
+});
+
+test('a guest who is no dish tonight never leaves the table alone', () => {
+  const { sim } = setup({ level: 1 }), deer = seat(sim, DEER, 0);
+  Object.assign(deer, { sat: 9, left: 1e9 });
+  sim.breakTimer = 0;
+  for (let i = 0; i < 60 / DT; i++) sim.step();
+  assert.equal(deer.st, S.SEATED);
+  const boar = seat(sim, BOAR, 1);
+  Object.assign(boar, { sat: 9, left: 1e9 });
+  run(sim, 4);
+  assert.ok(AWAY.includes(boar.st));
 });
 
 test('a break is long when meat is needed and short when it is not', () => {

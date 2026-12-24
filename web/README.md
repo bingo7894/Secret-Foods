@@ -147,11 +147,11 @@ when old results can no longer be compared: best cash and lessons then start ove
 | 2 | Quiet, Please | same | restroom stall, deer, carrots | 190 / 430 / 720 |
 | 3 | Fizz Rush | same, third table, second grill and board | chili soda, Rainbow Salad | 260 / 600 / 1080 |
 | 4 | Back Alley | the alley opens | alley and dumpster, throwing | 280 / 620 / 1020 |
-| 5 | Boar Disco | same | radio, police | 270 / 600 / 1100 |
+| 5 | Boar Disco | same | radio, police | 260 / 560 / 1000 |
 | 6 | Low Tide | Seaside grill, split kitchen | laundry chute, Octo-folk | 240 / 520 / 860 |
-| 7 | Date Night | same | couples, wet floor sign | 200 / 440 / 720 |
-| 8 | Rude Awakening | same | spitters and shovers, no police | 220 / 500 / 900 |
-| 9 | Belt Up | Moon base | one-way belt, officers can be cooked | 280 / 600 / 1000 |
+| 7 | Date Night | same | couples, wet floor sign | 180 / 400 / 680 |
+| 8 | Rude Awakening | same | spitters and shovers, no police | 220 / 480 / 820 |
+| 9 | Belt Up | Moon base | one-way belt, officers can be cooked | 270 / 570 / 940 |
 | 10 | Full Moon | same | everything at once, five guests | 300 / 650 / 1150 |
 
 New things are taught in short lessons with the clock stopped (for 90 s at most) and suspicion held below 60, once per
@@ -281,6 +281,8 @@ How guests are directed (`wish`, `direct`, `arrive`, `nextOrder` and `sendOnBrea
   at the table, and the door says "Occupied!".
 - Only one guest at a time leaves the table on their own. When meat is needed, it is one who can supply it, and they stay
   away for 10 to 14 s instead of 4.5 to 7 s. Soda and radio can still send a second one.
+- **Nobody orders their own kind:** deer never want venison. So every order for meat needs another guest, and one who can supply it
+  is let in even when enough others are waiting. In level 1 deer only come to eat, boars are the meat.
 - Only one or two meat orders are open at a time (`meats` in the level table).
 - For 7 to 14 s after a knock-out nobody else leaves the table.
 

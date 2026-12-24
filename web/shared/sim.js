@@ -103,7 +103,7 @@ const LESSONS = {
   knife: { guest: 'restroom', sp: BOAR, dish: 'garden', done: (s) => s.bodies.length > 0 },
   grind: { done: (s) => !s.bodies.length },
   clean: { done: (s) => !s.evidenceCount() && ![...s.players.values()].some((p) => p.held && isEvidence(p.held.k)) },
-  burger: { guest: 'seat', sp: BOAR, dish: 'boar', done: (s) => s.tried.has('boar') },
+  burger: { guest: 'seat', sp: DEER, dish: 'boar', done: (s) => s.tried.has('boar') },
   toss: { prep: true, done: (s) => s.tried.has('toss') },
   hide: { guest: 'restroom', sp: DEER, done: hidden('stall') },
   fetch: { done: (s) => !s.bodies.length },
@@ -421,6 +421,7 @@ export class Sim {
     this.bag = []; // orders to come, see nextOrder
     this.spawnTimer = 0;
     this.breakTimer = 0;
+    this.lazy = false; // the pause until the next break was set while nobody needed meat
     for (const p of this.people) Object.assign(p, { held: null, drag: null, lift: null, down: 0, charge: 0, aim: 0, daze: 0, safe: 0, work: -1, ready: false, bump: 0, press: 0, slip: 0 }, map.spawns[p.slot]);
     this.callRobot(this.gear.includes('robot'));
     this.tried = new Set();
@@ -528,10 +529,13 @@ export class Sim {
 
   /** Keeps the room lively: never empty for long, never more than the chefs can take, never everybody away at once. */
   direct(dt) {
-    const waiting = this.inside().filter((c) => !c.served).length, gap = this.wish() - waiting;
+    const here = this.inside().filter((c) => !c.served), waiting = here.length, need = this.wanted();
+    let gap = this.wish() - waiting;
+    if (gap <= 0 && need >= 0 && !here.some((c) => c.sp === need)) gap = 0.5; // however many are waiting: nobody of them can become the meat that was ordered
     if (gap > 0) this.spawnTimer -= dt * arrivalPace(this) * (gap >= 1 ? 1.8 : 1);
     if (this.spawnTimer > 2 && !waiting) this.spawnTimer = 2; // nobody left to cook for
     if (this.spawnTimer <= 0 && gap > 0 && this.time > LAST_CALL) this.arrive();
+    if (need >= 0 && this.lazy) { this.lazy = false; this.breakTimer = Math.min(this.breakTimer, this.cfg.lull); } // now an order is waiting for somebody to leave the table
     this.breakTimer -= dt;
     if (this.breakTimer <= 0) this.sendOnBreak();
   }
@@ -563,7 +567,7 @@ export class Sim {
   arrive() {
     const { cfg } = this, here = this.inside(), n = here.length, max = this.room + here.filter((c) => c.wolf).length;
     if (n >= max) return;
-    const need = this.wanted(), someone = need >= 0 && here.some((c) => c.sp === need && c.meat !== need);
+    const need = this.wanted(), someone = need >= 0 && here.some((c) => c.sp === need && !c.served);
     const sp = need >= 0 && !someone && cfg.mix.includes(need) ? need : cfg.mix[this.turn % cfg.mix.length];
     const rude = this.customers.some((c) => c.rude), couple = this.customers.some((c) => c.pair);
     if (cfg.pair && this.turn % cfg.pair === 1 && !rude) {
@@ -583,16 +587,16 @@ export class Sim {
     this.spawnTimer = this.turn++ === 0 ? 2.5 : cfg.spawn * this.rand(0.75, 1.25);
   }
 
-  /** One salad or meat dish. In the castle guests are `hungry`: every second order is meat, and not only of their own kind. Elsewhere two orders out of three are salads and only a few meat orders are open at a time. Meat and fillings take turns, so that one body is good for both. */
+  /** One salad or meat dish, but nobody eats their own kind. Two orders out of three are salads, where guests are `hungry` every second one, and only a few meat orders are open at a time. Meat and fillings take turns, so that one body is good for both. */
   nextOrder(sp) {
     const { menu, meats } = this.cfg, salads = menu.filter((id) => RECIPES[id].meat < 0);
     if (running(this.twist) === 'feast') return FEAST;
     if (!this.bag.length) { this.bag = shuffle(this.cfg.hungry ? ['meat', 'salad'] : ['meat', 'salad', 'salad'], () => this.rng()); if (!this.turn && this.bag[0] === 'meat') this.bag.reverse(); }
-    const busy = this.inside().filter((c) => !c.served && c.meat >= 0).length >= meats, i = busy ? this.bag.findIndex((b) => b === 'salad') : 0;
-    const kind = i < 0 ? 'salad' : this.bag.splice(i, 1)[0];
-    const theirs = menu.filter((id) => (this.cfg.hungry ? RECIPES[id].meat >= 0 : RECIPES[id].meat === sp)), other = theirs.filter((id) => !!RECIPES[id].fill !== this.stuffed), list = kind === 'meat' && theirs.length ? (other.length ? other : theirs) : salads;
+    const theirs = menu.filter((id) => RECIPES[id].meat >= 0 && RECIPES[id].meat !== sp), busy = !theirs.length || this.inside().filter((c) => !c.served && c.meat >= 0).length >= meats;
+    const i = busy ? this.bag.findIndex((b) => b === 'salad') : 0, kind = i < 0 ? 'salad' : this.bag.splice(i, 1)[0];
+    const other = theirs.filter((id) => !!RECIPES[id].fill !== this.stuffed), list = kind === 'salad' ? salads : other.length ? other : theirs;
     const dish = list[Math.floor(this.rng() * list.length)];
-    if (kind === 'meat' && theirs.length) this.stuffed = !!RECIPES[dish].fill;
+    if (kind === 'meat') this.stuffed = !!RECIPES[dish].fill;
     return dish;
   }
 
@@ -601,11 +605,13 @@ export class Sim {
     const away = this.customers.filter((c) => ON_BREAK.includes(c.st) || AWAY.includes(c.st));
     if (away.length >= 1 || this.wet > 0 && !this.map.smoke) { this.breakTimer = 1.5; return; }
     const free = this.customers.filter((c) => c.st === S.SEATED && !c.served && c.sat > 3 && !c.wolf && !(c.love > 0) && !(c.mind.scared > 0) && !this.mateAway(c));
-    const need = this.wanted(), fit = free.filter((c) => c.sp === need).sort((a, b) => (a.meat === need) - (b.meat === need));
-    const c = need >= 0 ? fit[0] : free[Math.floor(this.rng() * free.length)];
+    const need = this.wanted(), fit = free.filter((c) => c.sp === need).sort((a, b) => (a.meat >= 0) - (b.meat >= 0)); // rather somebody whose order costs little
+    const good = free.filter((c) => this.cfg.menu.some((id) => RECIPES[id].meat === c.sp)); // whoever is no dish tonight stays where they are
+    const c = need >= 0 ? fit[0] : good[Math.floor(this.rng() * good.length)];
     if (!c) { this.breakTimer = need >= 0 ? 1.5 : 3; return; }
     this.startBreak(c);
-    this.breakTimer = need >= 0 ? this.rand(9, 13) : this.rand(17, 26);
+    this.lazy = need < 0; // no hurry
+    this.breakTimer = this.lazy ? this.rand(17, 26) : this.rand(9, 13);
   }
   mateAway(c) { const m = c.pair && this.customers.find((x) => x.id === c.pair); return !!c.pair && (!m || (m.st !== S.SEATED && m.st !== S.ENTERING)); }
 

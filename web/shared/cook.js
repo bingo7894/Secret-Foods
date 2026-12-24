@@ -321,7 +321,7 @@ export class Cook {
     if (soon) return { at: () => map[soon.where].mid, near: 0.6, what: 'hunt' };
     const spit = by(sim.splats);
     if (spit) return { at: () => spit, near: 0.9, act: ACT.BONK, what: 'clean', ok: () => sim.splats.includes(spit) };
-    if (need >= 0 && !copNear && sim.soda && one('soda') && seated.some((c) => c.sp === need && c.meat !== need) && procFree && this.think < 1) return this.use(one('soda'));
+    if (need >= 0 && !copNear && sim.soda && one('soda') && seated.some((c) => c.sp === need) && procFree && this.think < 1) return this.use(one('soda'));
     return this.rest(seated, counters);
   }
 
