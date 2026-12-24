@@ -88,6 +88,13 @@ const SFX = {
   bump() { const t = now(); osc(190, t, 0.13, 0.6, { to: 74 }); air(t, 0.05, 0.25, { f: 700, to: 300 }); osc(420, t + 0.02, 0.12, 0.13, { type: 'triangle', to: 250 }); },
   flush() { const t = now(); air(t, 0.05, 0.35, { f: 2300, q: 2 }); air(t + 0.08, 1.5, 0.34, { f: 2100, to: 330, q: 0.9, attack: 0.12 }); air(t + 0.3, 1.1, 0.16, { f: 480, to: 190, q: 3, attack: 0.3 }); for (let i = 0; i < 5; i++) osc(420 - i * 45, t + 1.05 + i * 0.1, 0.09, 0.12, { to: 190 - i * 15 }); },
   splash() { const t = now(); for (const d of [0, 0.17, 0.33]) { air(t + d, 0.13, 0.24, { f: 2600 + d * 2000, to: 900, q: 0.9, attack: 0.02 }); osc(700 + d * 900, t + d + 0.03, 0.06, 0.08, { to: 1500 }); } },
+  // ---- the cellar and the castle
+  hang() { const t = now(); osc(240, t, 0.32, 0.12, { type: 'sawtooth', to: 330, attack: 0.05 }); osc(300, t + 0.2, 0.26, 0.1, { type: 'sawtooth', to: 220, attack: 0.04 }); osc(1976, t + 0.42, 0.5, 0.14, { wet: 0.6 }); air(t + 0.42, 0.04, 0.3, { f: 3200 }); },
+  unzip() { const t = now(); for (let i = 0; i < 7; i++) air(t + i * 0.034, 0.028, 0.3, { f: 2300 + i * 260 + Math.random() * 200, q: 4 }); },
+  pop() { const t = now(); osc(260, t, 0.09, 0.6, { to: 900 }); air(t, 0.04, 0.4, { f: 1500 }); for (let i = 0; i < 4; i++) osc(420 + i * 130, t + 0.12 + i * 0.075, 0.09, 0.22, { type: 'triangle', to: 720 + i * 170, attack: 0.01 }); notes([1047, 1319, 1568], 0.07, 0.4, 0.13, { type: 'triangle', wet: 0.5 }); },
+  thunder() { const t = now(); air(t, 0.16, 0.9, { f: 2600, to: 500, q: 0.4 }); air(t + 0.08, 2.1, 0.95, { f: 330, to: 70, q: 0.6, attack: 0.04 }); osc(74, t + 0.03, 1.7, 0.7, { to: 30 }); for (let i = 0; i < 5; i++) air(t + 0.35 + i * 0.24 + Math.random() * 0.1, 0.22, 0.4, { f: 240 - i * 25, to: 80, q: 0.7 }); },
+  fanfare() { const t = now(); [[523, 0], [523, 0.14], [523, 0.28], [698, 0.42], [659, 0.7], [698, 0.84], [880, 0.98]].forEach(([f, d], i) => { const l = i === 3 || i === 6 ? 0.5 : 0.13; osc(f, t + d, l, 0.13, { type: 'sawtooth', attack: 0.015, wet: 0.4 }); osc(f * 1.5, t + d, l, 0.06, { type: 'square', attack: 0.015, wet: 0.4 }); }); },
+  boo() { const t = now(); osc(330, t, 0.85, 0.34, { type: 'triangle', to: 190, attack: 0.1, wet: 0.9 }); osc(495, t, 0.85, 0.14, { to: 280, attack: 0.12, wet: 0.9 }); air(t, 0.7, 0.14, { f: 700, to: 300, q: 2, attack: 0.1 }); },
   shove() { const t = now(); osc(210, t, 0.16, 0.7, { to: 70 }); air(t, 0.08, 0.4, { f: 1500 }); notes([784, 622, 494], 0.07, 0.12, 0.14, { type: 'square' }); },
   // ---- the surprises of each level
   warn() { notes([587, 554, 587, 554], 0.13, 0.16, 0.14, { type: 'triangle', wet: 0.4 }); },

@@ -4,6 +4,8 @@ import { TWISTS } from '../shared/twists.js';
 import { Puppet, carve, poseCupid, poseRaccoon } from './puppet.js';
 import { BUBBLE, GLOW, STAR } from './fx.js';
 import { disguise } from './wares.js';
+import { ghostShape } from './castle.js';
+import { uber } from './surfaces.js';
 
 const clamp = (v, a = 0, b = 1) => Math.min(Math.max(v, a), b);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -25,7 +27,7 @@ export class Party {
     this.view = view;
     this.kinds = { raccoon: carve(models.raccoon), cupid: carve(models.cupid), inspector: carve(models.inspector) };
     this.light = { hemi: 1, key: 1, env: 1 };
-    this.dark = this.glitz = this.float = this.cheer = 0;
+    this.dark = this.glitz = this.float = this.cheer = this.gloom = this.gold = 0;
     this.lampColor = new THREE.Color();
 
     // The sea: a sheet that rolls in from the front of the diner, with foam along its edge.
@@ -69,6 +71,8 @@ export class Party {
     this.ball.castShadow = true;
     this.duck = new THREE.Mesh(view.larder.thing('duck').clone(), view.itemMat);
     this.duck.castShadow = true;
+    this.ghostGeo = ghostShape();
+    this.ghostMat = Object.assign(uber({ rim: '#a98cff', rimPower: 1.1, ground: 0 }), { transparent: true, opacity: 0.9 });
     for (const o of [this.sea, this.dance, this.ball, this.duck]) { o.visible = false; scene.add(o); }
   }
   /** Shown once while the game loads, so that their shaders are ready when they are needed. */
@@ -121,11 +125,24 @@ export class Party {
     to('glitz', id === 'disco' ? 1 : 0, 6);
     to('float', id === 'zero' ? 1 : soon === 'zero' && !still ? 0.18 * Math.max(0, Math.sin(tw.soon * 6)) : 0, id === 'zero' ? 2.2 : 7);
     to('cheer', id === 'happy' ? 1 : 0, 3);
-    const { dark, glitz } = this, L = this.light;
-    L.hemi = (1 - 0.84 * dark) * (1 - 0.55 * glitz);
-    L.key = (1 - 0.95 * dark) * (1 - 0.72 * glitz);
+    // The sky is dark while the storm lasts, and every clap lights it up once. With less motion asked for, it only gets a little brighter.
+    const boom = id === 'thunder' ? tw.boom : 0, flash = boom > 2.05 ? (boom - 2.05) / 0.35 : 0;
+    to('gloom', id === 'thunder' ? 1 : id === 'ghost' ? 0.75 : soon === 'thunder' || soon === 'ghost' ? 0.4 : 0, 3);
+    to('gold', id === 'feast' ? 1 : 0, 4);
+    const { dark, glitz, gloom, gold } = this, L = this.light, lit = flash * (still ? 0.25 : 1);
+    L.hemi = (1 - 0.84 * dark) * (1 - 0.55 * glitz) * (1 - 0.36 * gloom) + lit * 1.1;
+    L.key = (1 - 0.95 * dark) * (1 - 0.72 * glitz) * (1 - 0.55 * gloom) + lit * 0.9;
     L.env = (1 - 0.72 * dark) * (1 - 0.4 * glitz);
 
+    if (gloom > 0.02 && dark < 0.02 && glitz < 0.02) {
+      diner.siren = true;
+      diner.rim.color.set(id === 'ghost' ? '#8affd8' : '#9fb4ff');
+      diner.rim.intensity = 0.8 + 0.8 * gloom + 3 * lit;
+    }
+    if (gold > 0.3 && Math.random() < dt * 12) { // confetti from the king's table
+      const t = map.tables[Math.floor(Math.random() * map.tables.length)];
+      fx.emit({ x: t.x, y: 2.4, z: t.z, spread: 0.9, vel: 0.3, up: 0.2, g: 1, life: 1.6, size: 0.15, kind: STAR, color: ['#ffd23f', '#ff8fb8', '#8a6bff', '#5ce66e'] });
+    }
     if (dark > 0.02 || glitz > 0.02) {
       diner.siren = true; // the diner puts its own colour back once this is over
       if (glitz > dark) { this.lampColor.setHSL((T * (still ? 0.03 : 0.12)) % 1, 0.9, 0.6); diner.rim.color.copy(this.lampColor); diner.rim.intensity = 0.8 + 2.4 * glitz; } else { diner.rim.color.set('#7f9bff'); diner.rim.intensity = 0.8 + 0.9 * dark; }
@@ -189,6 +206,7 @@ export class Party {
       else label(`n${c.id}`, c.held ? 'Raccoon with loot' : 'Raccoon', x, 1.25, z, { size: 0.9 });
     }
 
+    if (b.twist?.id === 'ghost' && b.twist.soon <= 0) this.ghost(a, b, t, dt, { ent, label, chance });
     const tw = b.twist, c = tw?.id === 'cupid' && b.customers.find((q) => q.id === tw.who);
     if (c) {
       const o = ent('cupid', () => this.puppet('cupid', '#ffc4e0')), u = o.userData, soon = tw.soon > 0, max = TWISTS.cupid.soon;
@@ -202,6 +220,19 @@ export class Party {
     }
   }
 
+  /** The castle ghost drifts through walls and rises up in front of whoever it wants to scare. */
+  ghost(a, b, t, dt, { ent, label, chance }) {
+    const c = b.twist, p = a.twist?.x !== undefined ? a.twist : c, { fx, time: T } = this.view, o = ent('ghost', () => { const g = new THREE.Group(), m = new THREE.Mesh(this.ghostGeo, this.ghostMat); m.castShadow = true; g.add(m); g.userData = { body: m }; return g; }), u = o.userData;
+    const victim = b.customers.find((q) => q.scared && Math.hypot(q.x - c.x, q.z - c.z) < 1.4), x = lerp(p.x, c.x, t), z = lerp(p.z, c.z, t), turn = ((c.r - p.r + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+    u.boo = lerp(u.boo || 0, victim ? 1 : 0, Math.min(1, dt * 9));
+    const age = Math.min(1, u.age / 0.8), gone = Math.min(1, c.left / 0.8), size = ease(age) * ease(Math.max(0, gone)) * (1.12 + 0.3 * u.boo);
+    o.position.set(x, 0.32 + Math.sin(T * 2.3) * 0.1 + u.boo * 0.12, z);
+    o.rotation.set(0.12 * (1 - u.boo) - 0.18 * u.boo, p.r + turn * t, Math.sin(T * 1.9) * 0.09);
+    o.scale.set(size * (1 + 0.04 * Math.sin(T * 5.1)), size * (1 - 0.04 * Math.sin(T * 5.1)), size);
+    if (chance(9)) fx.emit({ x, y: 0.35, z, spread: 0.3, vel: 0.2, up: -0.1, life: 1, size: 0.34, grow: 0.7, color: ['#e9dfff', '#bfffe6'], alpha: 0.45 });
+    label('ghost', 'The castle ghost', x, 2.2, z, { cls: 'good', size: 0.92 });
+  }
+
   puppet(kind, rim) {
     const g = new THREE.Group(), pup = new Puppet(this.kinds[kind], { rim });
     g.add(pup.mesh);
@@ -211,7 +242,7 @@ export class Party {
 
   /** Back to an ordinary night, at once. */
   reset() {
-    this.dark = this.glitz = this.float = this.cheer = 0;
+    this.dark = this.glitz = this.float = this.cheer = this.gloom = this.gold = 0;
     this.warm(false);
   }
 }

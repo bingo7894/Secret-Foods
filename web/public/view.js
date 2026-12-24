@@ -692,7 +692,15 @@ export class View {
       this.shake = Math.max(this.shake, 0.26);
       fx.emit({ ...at, n: 16, spread: 0.3, vel: 2.4, up: 1.6, g: 3, drag: 2, life: 0.8, size: 0.5, grow: 0.7, color: ['#fff6e2', '#ffe6bd', '#ee4f42'], alpha: 0.95 });
       fx.emit({ ...at, n: 8, vel: 2.2, up: 3, g: 8, life: 0.7, size: 0.22, kind: STAR, color: ['#dfe8f0', GOLD] });
-    } else if (/VROOM/.test(T)) {
+    } else if (/^POP!/.test(T)) {
+      this.shake = Math.max(this.shake, 0.14);
+      fx.emit({ ...at, n: 22, spread: 0.25, vel: 2.2, up: 3, g: 6, life: 1, size: 0.26, kind: STAR, color: [GOLD, '#ffffff', '#ff93a8', '#8a6bff'] });
+      fx.emit({ ...at, n: 10, spread: 0.25, vel: 1.6, up: 0.8, drag: 4, life: 0.6, size: 0.5, grow: 0.9, color: '#fff6e2', alpha: 0.85 });
+    } else if (/^BOO!/.test(T)) {
+      this.shake = Math.max(this.shake, calm.matches ? 0 : 0.14);
+      fx.emit({ ...at, n: 16, spread: 0.3, vel: 2, up: 0.8, drag: 3, life: 0.9, size: 0.4, grow: 1.2, color: ['#efe6ff', '#bfffe6'], alpha: 0.7 });
+    } else if (/THIS HOOK!$|HOOK!$/.test(T)) fx.emit({ ...at, n: 8, spread: 0.2, vel: 1.2, up: 1.8, g: 5, life: 0.6, size: 0.2, kind: STAR, color: [GOLD, '#ffffff'] });
+    else if (/VROOM/.test(T)) {
       this.shake = Math.max(this.shake, 0.12);
       fx.emit({ ...at, n: 14, spread: 0.15, vel: 0.8, up: 2.4, drag: 1.2, life: 0.6, size: 0.34, kind: GLOW, color: ['#ff7a1e', '#ffd23f'] });
     } else if (/CHOPPED/.test(T)) {
@@ -922,8 +930,8 @@ export class View {
       // The knife is up: a glint, and a ring on the floor that closes while it is being raised.
       if (charge >= 1 && (u.was || 0) < 1) {
         const k = this.tmp.setFromMatrixPosition(u.pup.bones[u.pup.index.Knife / 7].matrixWorld);
-        fx.emit({ n: 1, x: k.x, y: k.y + 0.15, z: k.z, kind: STAR, size: 0.9, life: 0.32, color: '#ffffff' });
-        fx.emit({ n: 1, x: k.x, y: k.y + 0.15, z: k.z, kind: GLOW, size: 1.1, life: 0.2, color: '#fff6d0' });
+        fx.emit({ n: 1, low: 0, x: k.x, y: k.y + 0.15, z: k.z, kind: STAR, size: 0.9, life: 0.32, color: '#ffffff' });
+        fx.emit({ n: 1, low: 0, x: k.x, y: k.y + 0.15, z: k.z, kind: GLOW, size: 1.1, life: 0.2, color: '#fff6d0' });
       }
       u.was = charge;
       u.aim ??= (() => { const r = this.makeRing(0.86, 1, '#ff4a3d', 1.4); o.add(r); r.position.y = 0.032; return r; })();

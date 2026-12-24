@@ -1,4 +1,4 @@
-import { Sim, DT, S, P, PART_NAMES, RECIPES, SPECIES, isPlate, partsOf, PLATE, K } from '../shared/sim.js';
+import { Sim, DT, S, P, PART_NAMES, RECIPES, SPECIES, isFill, isPlate, partsOf, PLATE, sourceOf, speciesOf } from '../shared/sim.js';
 import { LEVELS, WORLDS, levelConfig, mapFor } from '../shared/levels.js';
 import { View } from './view.js';
 import { LocalGame, OnlineGame, onlineAvailable } from './game.js';
@@ -53,6 +53,8 @@ const LESSONS = {
   chute: `Knock your guest out and drop the body into the chute with {use}. It lands beside the processor.`,
   sign: `Press {use} at the wet floor sign while your guest is on the way to the restroom. They turn back.`,
   spit: `A spitter! Spit slows you down. Wipe it up with {knife}.`,
+  hang: `Knock your guest out and drop them into the chute. It leads to a <b>secret cellar</b>: go down the stairs, drag them to the hook and press {use}.`,
+  unzip: `Nobody ever gets off a hook. Press {use} with empty hands and stay there: the pointed knife opens the zip. Out come sausages for a Boar Hot Dog!`,
   belt: `Knock your guest out, drag the body onto the belt and let go with {use}. It rides to the kitchen.`,
 };
 const event = (id) => (s) => s.twist?.id === id;
@@ -64,6 +66,9 @@ const HINTS = [
   ['High tide', event('tide'), 'Goo and lost hats wash away by themselves. Do not leave food or bodies on the floor.'],
   ['Cupid', event('cupid'), 'The guest in love pays double while the heart is up, but watches the closest chef. Keep the knife down.'],
   ['Zero gravity', event('zero'), 'Bodies weigh nothing and throws go further. The best time to drag somebody across the room!'],
+  ['Thunderstorm', event('thunder'), 'With every clap of thunder all guests cover their eyes for two seconds. Raise the knife before, and let go when it roars.'],
+  ['The king\'s feast', event('feast'), 'All salad orders are now Rainbow Salads: lettuce, tomato and carrot. They pay half as much again.'],
+  ['The ghost', event('ghost'), 'Whoever it says BOO to freezes for five seconds and sees nothing. Follow it, and strike when nobody else is looking.'],
   ['Food critic', (s) => s.customers.some((c) => c.vip && !c.served), 'The guest with the tall hat wants a Rainbow Salad, fast and correct. Keep everything clean around that table.'],
   ['The Howler', (s) => s.customers.some((c) => c.wolf && !c.served), 'Give it any three finished plates. Every howl makes the other guests less patient.'],
   ['Raccoon', (s) => !!s.raccoon, 'It takes whatever lies on the floor, hats and dinner alike. Press {knife} beside it and it drops its loot.'],
@@ -85,13 +90,15 @@ const HINTS = [
   ['Wrong plate?', (s) => s.players.some((p) => p.held && isPlate(p.held[1]) && !s.customers.some((c) => !c.served && c.dish && (RECIPES[c.dish].parts & (p.held[1] - PLATE)) === p.held[1] - PLATE)) && s.stations.filter((q) => q.item && isPlate(q.item[1])).length > 0, 'You can throw a plate that nobody wants into the incinerator.'],
   ['Room service', (s) => s.cart === 0 && s.players.some((p) => p.drag), `Bring the body to the cart in the restroom and press {use}. Under the cloth you can walk past everybody. Keep away from the tables!`],
   ['Small talk', (s) => s.level > 1 && s.customers.some((c) => c.st === S.SEATED && !c.served && !c.talked) && s.bodies.length > 0, 'Press {use} beside a guest at a table. They look at you for five seconds, and away from everything else. Works once per guest.'],
+  ['Filling wanted', (s) => s.customers.some((c) => !c.served && c.st === S.SEATED && RECIPES[c.dish]?.fill && s.bodies.some((b) => b.sp === c.meat && !b.flat)), 'Somebody ordered a dish made of filling. Hang that guest up and open the zip first. What is left can still be ground into meat.'],
+  ['Flat as a pancake', (s) => s.stations.some((q) => q.body?.flat && !q.item), 'Take the empty guest off the hook with {use}. They weigh nothing now, never wake up, and the processor still makes meat of them.'],
   ['Missing date', (s) => s.customers.some((c) => c.st === S.SEARCHING), 'Somebody is looking for their date. Get bodies and goo out of their way.'],
 ];
 /** Is meat of this species anywhere in the kitchen, or lying around? */
 const stocked = (s, sp) => s.bodies.some((b) => b.sp === sp) || s.hides.some(Boolean) || s.stations.some((q) => q.proc === sp || (q.item && ofSpecies(q.item[1], sp))) || s.items.some((q) => ofSpecies(q.k, sp)) || s.players.some((p) => p.held && ofSpecies(p.held[1], sp));
-const ofSpecies = (q, sp) => (isPlate(q) ? !!((q - PLATE) & (P.BOAR << sp)) : q < K.LETTUCE && q % 4 === sp);
+const ofSpecies = (q, sp) => (isPlate(q) ? partsOf(q - PLATE).some((p) => sourceOf(p)?.sp === sp && !sourceOf(p).fill) : speciesOf(q) === sp && !isFill(q));
 
-/** Small pictures of what goes on a plate. Meat gets a flame: chop it, then grill it. */
+/** Small pictures of what goes on a plate. Meat gets a flame: chop it, then grill it. So do fillings, they need no chopping. */
 const FLAME = '<svg viewBox="0 0 24 24"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-4 2.500-6.500C10 9 11 6 12 2z"/></svg>';
 const partsHtml = (dish) => `<span class="parts">${partsOf(RECIPES[dish].parts).sort((a, b) => (b === P.BUN) - (a === P.BUN) || b - a).map((p) => `<span${p >= P.BOAR ? ' class="hot"' : ''}>${view.pictures.img(`part:${p}`, PART_NAMES[p])}${p >= P.BOAR ? FLAME : ''}</span>`).join('')}</span>`;
 const recipeHtml = (dish) => `${view.pictures.img(`dish:${dish}`)}<p>${RECIPES[dish].name}</p>${partsHtml(dish)}`;
@@ -596,6 +603,7 @@ const wolfHtml = (c) => `${view.pictures.img('howler')}<p>Any plate</p><b title=
 function orders(s) {
   const list = s.state === 'prep' ? view.cfg.menu.map((dish) => ({ id: `m${s.level}:${dish}`, dish }))
     : s.customers.filter((c) => !c.served && c.table >= 0 && c.st !== S.LEAVING && c.st !== S.PANIC).map((c) => (c.wolf ? { ...c, id: `${c.id}w` } : c));
+  for (const c of list) if (tickets.get(c.id)?.dish !== c.dish && tickets.has(c.id)) { tickets.get(c.id).remove(); tickets.delete(c.id); } // the king changed their mind
   for (const [id, el] of tickets) if (!list.some((c) => c.id === id)) { el.remove(); tickets.delete(id); }
   for (const c of list) {
     let el = tickets.get(c.id);
@@ -603,7 +611,8 @@ function orders(s) {
       el = document.createElement('div');
       el.className = `order panel${c.max ? '' : ' recipe'}${c.wolf ? ' wolf' : ''}${c.vip ? ' vip' : ''}`;
       el.innerHTML = c.wolf ? wolfHtml(c) : `${c.max ? '<div class="time"><i></i></div>' : ''}${recipeHtml(c.dish)}${c.max ? `<b title="Table">${c.table + 1}</b>` : ''}`;
-      if (c.max && c.meat >= 0) el.title = `Needs meat: ${SPECIES[c.meat].name}`;
+      el.dish = c.dish;
+      if (c.max && c.meat >= 0) el.title = `Needs ${RECIPES[c.dish].fill ? 'filling' : 'meat'}: ${SPECIES[c.meat].name}`;
       $('orders').append(el);
       tickets.set(c.id, el);
     }
@@ -658,6 +667,7 @@ const EVENTS = {
   blackout: ['Lights flickering', 'Blackout!', 'Nobody sees far'], happy: ['Happy hour soon', 'Happy hour!', 'Dishes pay x1.5'], disco: ['Jukebox warming up', 'Disco fever!', 'Nobody is looking'],
   tide: ['The sea is rising', 'High tide!', 'Pick up your food'], cupid: ['Cupid takes aim', 'In love!', 'Serve them for double pay'], zero: ['Gravity is failing', 'Zero gravity!', 'Bodies weigh nothing'],
   howler: ['Somebody feels odd', '', ''],
+  thunder: ['Dark clouds', 'Thunderstorm!', 'Claps make them cover their eyes'], feast: ['The king raises his cup', 'Royal feast!', 'Rainbow Salad pays x1.5'], ghost: ['It is getting cold', 'The castle ghost!', 'BOO makes them freeze'],
 };
 function banner(s) {
   const tw = s.state === 'active' && s.twist, [warn, name, text] = EVENTS[tw?.id] || [], on = !!tw && tw.soon <= 0;
@@ -759,7 +769,7 @@ function hud(s) {
 // ------------------------------------------------------------------ boot
 /** An unattended shift that plays behind the menus, in the furthest world the player has reached. */
 let demo = null, demoAcc = 0;
-const demoLevel = () => [4, 8, 10][levelConfig(furthest()).world];
+const demoLevel = () => [4, 8, 10, 12][levelConfig(furthest()).world];
 function attract(dt) {
   if (!demo || demo.state !== 'active' || demo.level !== demoLevel()) {
     demo = new Sim({ lessons: false, level: demoLevel() });

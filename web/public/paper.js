@@ -12,6 +12,7 @@ const STORIES = [
   ],
   [
     [(t) => t.horror > 0, 'Health inspector runs out screaming', '"I looked behind the counter," is all we could learn. The clipboard was found two streets further on.', 'inspector'],
+    [(t) => t.donuts > 0, 'Missing officer was full of donuts', 'The station lost two boxes last week. "We suspected the raccoon," says the sergeant, and takes another one.', 'donuts'],
     [(t) => t.critic > 0, 'Five stars from the feared critic', '"I came to complain and stayed for a second helping." The tall hat has been seen dancing on the way home.', 'critic'],
     [(t) => t.critic < 0, 'Critic: "I have eaten better shoes"', 'One star, and that one is for the wallpaper. The chef would like a word with the critic. In private.', 'critic'],
     [(t) => t.wolf > 0, 'Monster at table two leaves big tip', 'It howled, it ate three dinners, it said thank you. Other guests ask for a table further away.', 'howler'],
@@ -25,6 +26,11 @@ const STORIES = [
   [
     [(t) => t.lawyer > 0, 'Space lawyer talks for three hours', 'In the end the police apologised to the chef and paid for lunch. Nobody can say how it happened.', 'ware:lawyer'],
     [(t) => t.dressed > 0, 'Guest with moustache sleeps through dinner', 'Everybody agrees it was a lovely party. Nobody remembers who invited the gentleman with the big nose.', 'ware:disguise'],
+    [(t) => t.boo > 3, 'Ghost hired for the evening', 'It says BOO, guests freeze, dinner stays warm. The castle calls the arrangement "very old-fashioned".', 'ghost'],
+    [(t) => t.storm > 0, 'Lightning strikes, guest disappears', 'Everybody had their eyes covered. "One moment there was a boar, then there was thunder," says table two.', 'thunder'],
+    [(t) => t.feast > 3, 'King pays for the whole hall', 'Every guest had the same salad and nobody complained. The royal purse is said to be a little flat today.', 'feast'],
+    [(t) => t.links > 2, 'Where do these sausages come from?', '"From deep inside," says the chef, and winks. The hall is booked out for weeks.', 'hotdog'],
+    [(t) => t.hung > 1, 'Strange snoring under the old castle', 'Neighbours hear it every night. The chef says it is the plumbing.', 'cellar'],
     [(t) => t.loot > 0, 'Raccoon spotted in fancy hat', 'It refused to say where it got it. Neighbours call it the best dressed animal in the street.', 'raccoon'],
     [(t) => t.washed > 0, 'Sea returns lost hats, wants no questions', 'Three caps and an antler came ashore this morning. The tide left the diner spotless.', 'tide'],
     [(t) => t.loved > 0, 'Guest proposes to chef over dinner', 'The chef said: "Next, please." The heart is broken, but the bill was paid twice.', 'cupid'],

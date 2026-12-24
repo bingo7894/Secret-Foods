@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { K, BOAR, DEER, OCTO, P, PLATE, RECIPES } from '../shared/sim.js';
 import { part, uber } from './surfaces.js';
-import { Puppet, poseChef, poseCop, poseCupid, poseGuest, poseInspector, poseOut, poseRaccoon } from './puppet.js';
+import { bolt, hookPost } from './castle.js';
+import { Puppet, poseChef, poseCop, poseCupid, poseGuest, poseHang, poseInspector, poseOut, poseRaccoon } from './puppet.js';
 
 export const NEWS = {
   job: ['Salads first', 'Most guests just want a salad. Chop vegetables, put them on a plate, serve. You may prepare before you open.'],
@@ -61,7 +62,18 @@ function scenes(view) {
   const { party } = view, thing = (n) => larder.thing(n), water = new THREE.CylinderGeometry(1.15, 1.15, 0.1, 40);
   const critic = () => { const p = guest(OCTO, 'happy'); party.dressCritic({ pup: p }, OCTO); return p; };
   const howler = () => { const p = guest(BOAR, 'howl', { mad: true }); party.dressWolf({ pup: p }, BOAR); return p; };
+  /** Somebody asleep on a hook, at x. */
+  const hung = (sp, x, z = 0, flat = false) => { const p = new Puppet(kinds.body[sp]); poseHang(p, { T: 1 + sp, flat }); p.settle(1); if (flat) p.mesh.scale.z *= 0.34; return [[hookPost(), x, 0, z, 0, 1], [p, x - 0.24, 0.24, z + 0.1, 0.15, 1]]; };
   return {
+    cellar: () => [...hung(BOAR, -0.35), [chef({ happy: true, T: 0.25 }), 0.95, 0, 0.35, -0.5, 0.85]],
+    hotdog: () => [[item(PLATE + RECIPES.hotdog.parts), 0, 0, 0, 0.35, 1.25], [item(K.LINK_BOAR), 0.42, 0, 0.28, 0.5, 0.75]],
+    hook2: () => [...hung(DEER, -0.62), ...hung(BOAR, 0.72, 0.25)],
+    platter: () => [[item(PLATE + RECIPES.platter.parts), 0, 0, 0, 0.35, 1]],
+    noodles: () => [[guest(OCTO, 'happy'), -0.45, 0, -0.1, 0.35, 0.95], [item(PLATE + RECIPES.noodles.parts), 0.55, 0, 0.5, 0, 2]],
+    donuts: () => [...hung(3, -0.3), [item(K.DONUT), 0.75, 0.15, 0.5, 0.3, 2.2, 0.6]],
+    ghost: () => [[party.ghostGeo, -0.5, 0.35, 0.1, 0.5, 1], [guest(BOAR, 'fright'), 0.62, 0, 0, -0.5, 0.95]],
+    thunder: () => [[bolt(), -0.75, 1.0, -0.2, 0.25, 1.15, 0, '#ffd23f'], [guest(DEER, 'cover'), 0.3, 0, 0, -0.1, 0.95]],
+    feast: () => [[item(PLATE + RECIPES.rainbow.parts), -0.62, 0, 0.35, 0.3, 1.7], [guest(BOAR, 'happy'), 0.3, 0, -0.2, 0.1, 0.95], [view.heartGeo, -0.62, 1.1, 0.3, 0, 1.2, 0, '#ffb01f']],
     nosy: () => [[guest(DEER, 'look'), 0.35, 0, 0, 0.3, 1], [view.gooGeo, -0.75, 0, 0.6, 0.6, 0.7, 0, '#b54cff']],
     warn: () => [[guest(BOAR, 'panic', { go: 1 }), -0.5, 0, 0, 0.7, 0.95], [guest(OCTO, 'shock'), 0.6, 0, 0.1, -0.4, 0.95]],
     streak: () => [[salad, -0.95, 0, 0, 0.3, 1], [salad, 0, 0.32, 0, 0.3, 1.25], [salad, 1.1, 0.72, 0, 0.3, 1.5], [view.heartGeo, -0.95, 0.85, 0, 0, 0.9, 0, '#ff9d00'], [view.heartGeo, 0, 1.35, 0, 0, 1.2, 0, '#ff7a1c'], [view.heartGeo, 1.1, 1.95, 0, 0, 1.5, 0, '#ff4a3d']],
@@ -102,7 +114,7 @@ function scenes(view) {
   };
 }
 /** Pictures of dishes ('dish:boar') and of what goes on a plate ('part:16'). Meat is shown raw, that tells the animal best. */
-const PART_ITEM = { [P.LETTUCE]: K.LETTUCE, [P.TOMATO]: K.TOMATO, [P.CARROT]: K.CARROT, [P.BUN]: K.BUN, [P.BOAR]: K.RAW_BOAR, [P.DEER]: K.RAW_DEER, [P.OCTO]: K.RAW_OCTO, [P.COP]: K.RAW_COP };
+const PART_ITEM = { [P.LETTUCE]: K.LETTUCE, [P.TOMATO]: K.TOMATO, [P.CARROT]: K.CARROT, [P.BUN]: K.BUN, [P.BOAR]: K.RAW_BOAR, [P.DEER]: K.RAW_DEER, [P.OCTO]: K.RAW_OCTO, [P.COP]: K.RAW_COP, [P.LINK_BOAR]: K.LINK_BOAR, [P.LINK_DEER]: K.LINK_DEER, [P.INK]: K.INK_OCTO };
 
 /** Renders the real models into small pictures, each one once. */
 export class Pictures {
