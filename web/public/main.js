@@ -74,6 +74,8 @@ const HINTS = [
   ['Catch!', (s) => s.players.length > 1 && s.players.some((p) => p.aim > 0.3), `Empty hands catch what you throw, and a plate takes what fits on it. A chef with full hands gets a bump on the head.`],
   ['Burn that radio', (s) => s.beep > 0, 'It calls the whole station when the time runs out. Take it to the incinerator!'],
   ['Helmet', (s) => s.cop?.helmet, `The knife only goes clang. Hold {toss} to aim something at them: a hit makes them dizzy for two seconds.`],
+  ['Health inspector', (s) => s.inspect && !s.inspect.who, 'Somebody saw food on the floor and made a call. Pick everything up before the inspector comes. Bodies, goo and hats must go, too!'],
+  ['Star meter', (s) => s.inspect?.who?.sees, 'As long as they look at food on the floor the star meter runs down. Pick it up and it stops. Every dish you serve fills it again.'],
   ['Police check', (s) => s.cop && !s.cop.helmet, `Get bodies, goo and evidence out of sight. A blow from behind makes the officer dizzy, once.`],
   ['Waking up', (s) => s.hides.some((h) => h && h.max && h.left < 6) || s.bodies.some((b) => b.wake !== null && b.wake < 6), `Red stars: this body wakes up, even in your hands. {knife} beside it adds 15 seconds, once.`],
   ['Meat wanted', (s) => s.customers.some((c) => c.meat >= 0 && !c.served && c.st === S.SEATED && !stocked(s, c.meat)), 'Somebody ordered meat and the kitchen has none. The ticket shows which guest to follow when they leave the table alone.'],
@@ -617,7 +619,7 @@ function orders(s) {
 }
 
 function results(s) {
-  const busted = s.state === 'busted', cfg = levelConfig(s.level), goal = s.goals.find((v) => s.cash < v), last = s.level === LEVELS.length, online = game instanceof OnlineGame, bust = BUST[s.why] || BUST.suspicion;
+  const busted = s.state === 'busted', cfg = levelConfig(s.level), goal = s.goals.find((v) => s.score < v), last = s.level === LEVELS.length, dirty = !busted && !s.won && s.cash >= s.goals[0], online = game instanceof OnlineGame, bust = BUST[s.why] || BUST.suspicion;
   const news = s.won && !last && !isOpen(s.level + 1), best = record(s.level, s.stars, s.cash);
   const paid = daresOf(cfg).map((d, i) => (!busted && dareState(d, s.dares[i], true, s.won) === 1 ? meetDare(s.level, d.key) : 0));
   if (!busted) earn(s.cash);
@@ -630,14 +632,14 @@ function results(s) {
   $('paperStory').textContent = paper.story;
   $('paperAd').textContent = paper.ad;
   document.querySelector('.bill').classList.toggle('bust', !s.won);
-  $('overTitle').textContent = busted ? bust[0] : !s.won ? 'Not enough cash' : last ? 'The whole galaxy is fed!' : `Level ${s.level} complete!`;
+  $('overTitle').textContent = busted ? bust[0] : dirty ? 'Closed by the health office' : !s.won ? 'Not enough cash' : last ? 'The whole galaxy is fed!' : `Level ${s.level} complete!`;
   $('overStars').replaceChildren(...[0, 1, 2].map((i) => {
     const el = document.createElement('i');
     if (i < s.stars) { el.className = 'got'; el.style.animationDelay = `${0.25 + i * 0.28}s`; }
     return el;
   }));
   $('overStats').replaceChildren(stat('Meals served', s.served), stat('Guests knocked out', s.bonks), stat('Best streak', s.tally.best), stat(best ? 'Total, new best!' : 'Total', `$${s.cash}`));
-  $('overNote').textContent = busted ? bust[1] : !s.won ? `You needed $${s.goals[0]}. Serve faster for a bigger tip, and never let an order run out.` : news ? `Level ${s.level + 1} is open: ${levelConfig(s.level + 1).name}.` : goal ? `$${goal - s.cash} more earns the next star.` : 'A perfect shift. Nobody suspects a thing.';
+  $('overNote').textContent = busted ? bust[1] : dirty ? 'You earned enough, but food on the floor cost you the star. Keep the floor clean, and pick things up while the inspector is on the way.' : !s.won ? `You needed $${s.goals[0]}. Serve faster for a bigger tip, and never let an order run out.` : news ? `Level ${s.level + 1} is open: ${levelConfig(s.level + 1).name}.` : goal ? `$${goal - s.score} more earns the next star.${s.score < s.cash ? ' The health inspector took some of it.' : ''}` : 'A perfect shift. Nobody suspects a thing.';
   $('overDares').innerHTML = daresHtml(s.level, (d, i) => (busted ? -1 : dareState(d, s.dares[i], true, s.won)), (d, i) => (paid[i] ? `+$${paid[i]}` : dared(s.level, d.key) ? 'Paid' : ''));
   // After a good shift the way leads through the night shop, but nobody has to go in.
   mainAction = !s.won ? () => next(true) : !last ? () => next(false, true) : online ? () => next(false) : toLevels;
@@ -710,19 +712,20 @@ function hud(s) {
     if (s.streak > (cache.streak || 0)) pulse($('streak'), 'up');
     cache.streak = s.streak;
   }
-  const alarm = s.state !== 'active' ? '' : s.beep > 0 ? `Burn the police radio! ${Math.ceil(s.beep)}` : s.siren > 0 ? `Police arrive in ${Math.ceil(s.siren)}` : s.cop?.call > 0 && !s.cop.stun ? 'They are calling it in!' : '';
+  const alarm = s.state !== 'active' ? '' : s.beep > 0 ? `Burn the police radio! ${Math.ceil(s.beep)}` : s.siren > 0 ? `Police arrive in ${Math.ceil(s.siren)}` : s.cop?.call > 0 && !s.cop.stun ? 'They are calling it in!' : s.inspect?.who?.sees ? 'Food on the floor! Pick it up!' : s.inspect && !s.inspect.who ? `Health inspector in ${Math.ceil(s.inspect.soon)}` : '';
   put('alarm', alarm);
   $('alarm').hidden = !alarm;
   put('cash', `${s.cash}`);
   if (s.cash > lastCash) pulse($('cash'), 'up');
   lastCash = s.cash;
-  $('goalFill').style.width = `${Math.min(100, (s.cash / goals[2]) * 100)}%`;
+  $('goalFill').style.width = `${Math.min(100, (s.score / goals[2]) * 100)}%`;
+  $('goal').classList.toggle('drain', !!s.inspect?.who?.sees);
   [...$('goal').querySelectorAll('span')].forEach((el, i) => {
     el.style.left = `${(goals[i] / goals[2]) * 100}%`;
-    el.classList.toggle('got', s.cash >= goals[i]);
+    el.classList.toggle('got', s.score >= goals[i]);
   });
-  const goal = goals.find((v) => s.cash < v);
-  put('goalText', goal ? `$${goal - s.cash} to the next star` : 'All three stars!');
+  const goal = goals.find((v) => s.score < v);
+  put('goalText', goal ? `$${goal - s.score} to the next star` : 'All three stars!');
   put('coop', game.status(view.tiny || innerWidth <= 1120));
   put('ev', s.ev ? `${s.ev} evidence left` : 'All clean');
   $('ev').className = s.ev ? 'dirty' : '';

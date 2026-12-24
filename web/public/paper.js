@@ -11,6 +11,7 @@ const STORIES = [
     [(t, s) => s.why === 'suspicion', 'Town asks: what is in the burgers?', 'After one scream too many the neighbours called somebody. The queue outside is as long as ever.', 'knife'],
   ],
   [
+    [(t) => t.horror > 0, 'Health inspector runs out screaming', '"I looked behind the counter," is all we could learn. The clipboard was found two streets further on.', 'inspector'],
     [(t) => t.critic > 0, 'Five stars from the feared critic', '"I came to complain and stayed for a second helping." The tall hat has been seen dancing on the way home.', 'critic'],
     [(t) => t.critic < 0, 'Critic: "I have eaten better shoes"', 'One star, and that one is for the wallpaper. The chef would like a word with the critic. In private.', 'critic'],
     [(t) => t.wolf > 0, 'Monster at table two leaves big tip', 'It howled, it ate three dinners, it said thank you. Other guests ask for a table further away.', 'howler'],
@@ -31,6 +32,8 @@ const STORIES = [
     [(t) => t.floated > 0, 'Gravity takes a short break', 'Plates, chairs and at least one sleeping guest were seen floating by. Nobody asked where to.', 'zero'],
     [(t) => t.party > 0, 'Whole town out of breath after disco night', 'Everybody danced, nobody remembers a thing. "Exactly how we like it," says the chef.', 'disco'],
     [(t) => t.cart > 0, 'Room service, but there are no rooms', 'A covered cart crosses the diner every evening. Guests find it charming and ask no questions.', 'cart'],
+    [(t) => t.fined > 1.5, 'Inspector finds dinner on the floor', '"It fell down a moment ago," said the chef. The inspector wrote that down as well.', 'inspector'],
+    [(t) => t.spotless > 0, 'Health office: cleanest kitchen in town', 'Not a crumb out of place. The inspector took a photo of the floor and wants to show it to everybody.', 'inspector'],
     [(t) => t.woke > 0, 'Guest wakes up in odd place', '"I only went to wash my hands," they told us. The headache is expected to pass.', 'stall'],
     [(t) => t.clang > 0, 'Helmet saves officer from falling cutlery', 'It fell sideways, and rather fast. The kitchen promises to tidy its shelves.', 'police'],
     [(t) => t.dizzy > 0, 'Officer dizzy after visit, praises food', 'They remember stars, birds and a lovely smell. The inspection was a full success.', 'police'],

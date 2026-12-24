@@ -1,4 +1,4 @@
-"""The cast: the chef, three kinds of guests and the officer. Heads are nearly half of each body, as toys are."""
+"""The cast: the chef, three kinds of guests, the officer and small visitors. Heads are nearly half of each body, as toys are."""
 import math
 import numpy as np
 from kit import *
@@ -463,4 +463,62 @@ def cupid():
 
 
 CAST = dict(chef=chef, boar=boar, deer=deer, octo=octo, officer=officer)
-CREW = dict(raccoon=raccoon, cupid=cupid)
+def inspector():
+    """The health inspector: a thin heron in a lab coat. The clipboard belongs to the left arm and lies flat in front once
+    that arm is raised by 69 degrees, the pencil to the right one."""
+    m = Model('Inspector').bone('Body', (0, 0, 0.24)).bone('Head', (0, 0.01, 0.72), 'Body').bone('Top', (0, 0.03, 1.26), 'Head')
+    SKIN, COAT, MINT, BEAK = '#b9a2f2', '#fbfdff', '#35c9a5', '#ffb52e'
+    B, Cb = Blob([((0, 0, 0.40), (0.245, 0.215, 0.215)), ((0, 0.005, 0.585), (0.190, 0.158, 0.165))], 0.12), (0, 0, 0.45)
+    coat = B.mesh(Cb, 12, 'Cloth')
+    coat.c[:] = lin(COAT)
+    m.add('Body', coat.fade(0.34, 0.20, '#cfdcec', 0.8), ring((0, 0, 0.232), 0.178, 0.026, '#e6eef8', 'Cloth', 24, 7, sy=0.88))
+    m.add('Body', wrap(B, Cb, (-17, 17), (12, 50), MINT, 'Cloth', 0.010, 5, 5, shape=lambda u, v: (0.5 + (u - 0.5) * (0.25 + 0.75 * v), v)))
+    m.add('Body', wrap(B, Cb, (-5, 5), (4, 46), '#24405c', 'Cloth', 0.024, 3, 6, shape=lambda u, v: (0.5 + (u - 0.5) * (1.35 - 0.8 * v if v > 0.12 else 1.2), v)))
+    for s in (-1, 1):  # lapels, pocket, buttons
+        m.add('Body', wrap(B, Cb, (12 * s, 34 * s) if s > 0 else (-34, -12), (16, 48), '#eaf1fb', 'Cloth', 0.020, 4, 4, shape=(lambda u, v: (u * (0.25 + 0.75 * v), v)) if s > 0 else (lambda u, v: (1 - (1 - u) * (0.25 + 0.75 * v), v))))
+    for el in (2, -16, -34):
+        m.add('Body', flat_button(B, Cb, 0, el, 0.020, '#7f93ab'))
+    p = B.spot(Cb, 44, 14, 0.006)
+    m.add('Body', rbox((0, 0, 0), (0.090, 0.018, 0.075), 0.007, '#dfe8f4').by(p), rbox((0, -0.013, 0.012), (0.052, 0.010, 0.030), 0.004, '#ff5c5c', 'Glossy').by(p))
+    # A long neck, a small head with an enormous beak
+    H, C = Blob([((0, 0.02, 1.07), (0.232, 0.212, 0.200)), ((0, -0.05, 1.02), (0.190, 0.180, 0.150))], 0.06), (0, 0, 1.06)
+    skin = H.mesh(C, 12, 'Skin')
+    skin.c[:] = lin(SKIN)
+    skin.paint((0, -0.20, 0.96), (0.20, 0.14, 0.10), '#e9e0ff', 0.7)
+    for s in (-1, 1):
+        skin.paint((0.190 * s, -0.120, 0.985), (0.06, 0.08, 0.05), '#ff8fc0', 0.85, 0.6)
+    m.add('Head', skin, tube([(0, 0.010, 0.690), (0, 0.045, 0.790), (0, 0.030, 0.930)], [0.088, 0.076, 0.100], SKIN, 'Skin', 14, 4), ring((0, 0.008, 0.712), 0.105, 0.034, COAT, 'Cloth', 20, 8, (8, 0, 0)))
+    upper = tube([(0, -0.150, 1.015), (0, -0.270, 1.000), (0, -0.400, 0.955), (0, -0.500, 0.895)], [0.074, 0.062, 0.040, 0.014], BEAK, 'Tusk', 12, 4)
+    upper.paint((0, -0.500, 0.895), (0.09, 0.10, 0.09), '#e8762c', 0.6)
+    m.add('Head', upper, tube([(0, -0.150, 0.955), (0, -0.270, 0.938), (0, -0.385, 0.905)], [0.052, 0.040, 0.014], '#f29a22', 'Tusk', 10, 4))
+    for s in (-1, 1):
+        m.add('Head', ball((0.030 * s, -0.275, 1.047), (0.007, 0.017, 0.006), '#a8551a', 'Skin', 3))
+    eyes(m, H, (0, 0.0, 1.075), 27, 9, 0.80, '#241a3a', '#7a57d6', brow='#5b45a0', brow_up=0.128, brow_r=0.020)
+    for s in (-1, 1):  # round glasses, on a string behind the head
+        G = H.spot((0, 0.0, 1.075), 27 * s, 9, 0.026)
+        m.add('Head', ring((0, 0, 0), 0.102, 0.013, '#26324a', 'Glossy', 26, 7, (90, 0, 0)).by(G))
+        m.add('Head', tube([tuple(G @ Vector((0.100 * s, 0, 0.015))), (0.236 * s, 0.03, 1.105)], 0.010, '#26324a', 'Glossy', 6, 1))
+    a, b = (H.spot((0, 0.0, 1.075), 27 * s, 9, 0.026) @ Vector((-0.100 * s, 0, 0.02)) for s in (-1, 1))
+    m.add('Head', tube([tuple(a), (0, min(a[1], b[1]) - 0.020, (a[2] + b[2]) / 2 + 0.012), tuple(b)], 0.012, '#26324a', 'Glossy', 6, 4))
+    # A clean cap, so that no feather falls into the soup
+    puff = lathe([(0.226, 1.150), (0.262, 1.190), (0.272, 1.245), (0.235, 1.315), (0.140, 1.360), (0, 1.374)], '#8ff0d6', 'Cloth', 26, wobble=lambda a, i: 1 + 0.045 * math.cos(a * 9) * min(1, i / 2))
+    m.add('Top', [q.turn(x=-7, about=(0, 0, 1.15)).move(0, 0.032, 0.0) for q in (puff, ring((0, 0, 1.158), 0.226, 0.026, MINT, 'Cloth', 30, 8, bump=0.004, sy=0.95))])
+    for i, (x, z) in enumerate(((-0.05, 1.27), (0.02, 1.30), (0.075, 1.25))):  # a crest that will not stay under it
+        m.add('Head', tube([(x * 0.6, 0.205, 1.12 + 0.03 * i), (x, 0.290, 1.13 + 0.03 * i), (x * 1.5, 0.350, 1.09 + 0.035 * i)], [0.030, 0.026, 0.006], '#8d73d8', 'Hair', 8, 3))
+    legs(m, 0.092, 0.25, 0.046, '#ffa53b', MINT, '#e9fff8', 0.92)
+    h = arms(m, [(0.172, 0, 0.630), (0.262, -0.012, 0.555), (0.318, -0.030, 0.465)], [0.074, 0.068, 0.060], COAT, SKIN, '#dfe8f4', 0.002, 'Cloth', 0.060)
+    lift, pivot = 69, Vector((0.172, 0, 0.630))
+    hand = pivot + Matrix.Rotation(rad(-lift), 3, 'X') @ (Vector(h) - pivot)
+    at = lambda x, y, z: (hand[0] - 0.075 + x, hand[1] - 0.075 + y, hand[2] + 0.055 + z)
+    board = [rbox(at(0, 0, 0), (0.300, 0.390, 0.022), 0.010, '#b8723a', 'Wood'), rbox(at(0, -0.012, 0.015), (0.250, 0.320, 0.010), 0.003, '#ffffff', 'Cloth'), rbox(at(0, -0.178, 0.024), (0.120, 0.046, 0.026), 0.009, '#c9d5e3', 'Blade')]
+    for i, w in enumerate((0.17, 0.13, 0.17, 0.09)):
+        y = -0.115 + i * 0.062
+        board += [rbox(at(-0.018 + (w - 0.17) / 2, y, 0.021), (w, 0.016, 0.005), 0.002, '#8aa0ba', 'Cloth'), rbox(at(0.095, y, 0.021), (0.026, 0.026, 0.005), 0.002, ('#35c96b', '#ff5148', '#35c96b', '#ff5148')[i], 'Cloth')]
+    tilt = [q.turn(x=-24, about=tuple(hand)) for q in board]  # leans towards the reader, and to whoever looks from above
+    m.add('ArmL', [q.turn(x=lift, about=tuple(pivot)) for q in tilt])
+    x, y, z = -h[0], h[1], h[2]
+    m.add('ArmR', tube([(x + 0.012, y - 0.020, z + 0.085), (x + 0.012, y - 0.055, z - 0.085)], 0.017, '#ffcf3a', 'Wood', 7, 1), tube([(x + 0.012, y - 0.055, z - 0.085), (x + 0.012, y - 0.063, z - 0.125)], [0.017, 0.003], '#2b2f3f', 'Wood', 7, 1), ball((x + 0.012, y - 0.017, z + 0.096), 0.019, '#ff7fa0', 'Skin', 3))
+    return m.shade(('ArmL', 'ArmR', 'Open', 'KO', 'Top'))
+
+
+CREW = dict(raccoon=raccoon, cupid=cupid, inspector=inspector)

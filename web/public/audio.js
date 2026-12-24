@@ -79,6 +79,8 @@ const SFX = {
   radio() { air(now(), 0.25, 0.2, { f: 1800, to: 3600, q: 3 }); notes([392, 523, 440, 659, 523], 0.11, 0.2, 0.1, { type: 'square' }); },
   stun() { const t = now(); osc(260, t, 0.12, 0.6, { to: 90 }); notes([1319, 1047, 1319, 1047], 0.09, 0.14, 0.13, { type: 'triangle', wet: 0.4 }); },
   rattle() { const t = now(); for (let i = 0; i < 8; i++) { osc(150 + (i % 2) * 40, t + i * 0.06, 0.05, 0.4, { to: 80 }); air(t + i * 0.06, 0.03, 0.3, { f: 2400 }); } },
+  phone() { const t = now(); for (const d of [0, 0.42]) for (let i = 0; i < 6; i++) osc(i % 2 ? 1175 : 988, t + d + i * 0.045, 0.05, 0.15, { type: 'square', wet: 0.25 }); },
+  tut() { const t = now(); for (const d of [0, 0.2]) { air(t + d, 0.045, 0.6, { f: 1900, to: 900, q: 2.4 }); osc(900, t + d, 0.04, 0.16, { type: 'triangle', to: 420 }); } for (let i = 0; i < 5; i++) air(t + 0.45 + i * 0.075, 0.05, 0.1, { f: 4200 + (i % 2) * 1300, q: 3 }); },
   huh() { osc(330, now(), 0.16, 0.16, { type: 'triangle', to: 560, attack: 0.02 }); },
   thud() { const t = now(); osc(150, t, 0.2, 0.8, { to: 45 }); air(t, 0.1, 0.35, { f: 900, to: 300 }); },
   chute() { const t = now(); air(t, 1.1, 0.3, { f: 1600, to: 380, q: 1.6, attack: 0.05 }); osc(900, t, 1.1, 0.16, { type: 'triangle', to: 190, attack: 0.03, wet: 0.5 }); },

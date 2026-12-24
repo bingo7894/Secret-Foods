@@ -18,9 +18,9 @@ export const COP_VISION = 4.2;
 const SPEED = 2.6;
 const [RED, GOLD, SKY, ORANGE] = ['#FF3B30', '#FFD23F', '#7AE0FF', '#FF9B3D'];
 
-/** Ask for a raid. Only one at a time, never during a lesson. */
-export function callPolice(sim, reason) {
-  if (!sim.cfg.police || sim.raid || sim.lesson || sim.state !== 'active') return false;
+/** Ask for a raid. Only one at a time, never during a lesson. `anywhere`: also on levels without a police station nearby, see inspector.js. */
+export function callPolice(sim, reason, anywhere = false) {
+  if (!(sim.cfg.police || anywhere) || sim.raid || sim.lesson || sim.state !== 'active') return false;
   sim.raid = { siren: SIREN_TIME * (sim.gear.includes('scanner') ? 2 : 1), cop: null };
   sim.raids++;
   sim.sfx('siren');

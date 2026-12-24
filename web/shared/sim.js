@@ -4,7 +4,7 @@
 import { ALIEN_R, SEAT_Y, inside } from './world.js';
 import { clampLevel, goalsFor, levelConfig, mapOf } from './levels.js';
 import {
-  BOAR, DEER, OCTO, K, PLATE, RECIPES, SPECIES, chopped, dishOf, fits, isChoppable, isCutMeat, isEvidence, isGadget, isGrilled, isPlate, isRawMeat, isRawVeg, itemName, partOf,
+  BOAR, DEER, OCTO, COP, K, PLATE, RECIPES, SPECIES, isFill, partsOf, sourceOf, speciesOf, chopped, dishOf, fits, isChoppable, isCutMeat, isEvidence, isGadget, isGrilled, isPlate, isRawMeat, isRawVeg, itemName, partOf,
 } from './food.js';
 import { S, VISION_HALF_ANGLE, dist, lerpAngle, r2, r3, shuffle } from './util.js';
 import { CLOCK_TIME, COFFEE_PACE, GLOVE_PULL, LONGER_NAP, MUSIC_PATIENCE, SHOE_PACE, kindOfGear, validGear, validKit } from './gear.js';
@@ -13,8 +13,9 @@ import { comfort, curious, glimpse, leaveGap, mindful, newMind, seesKnife, shout
 import { cheer, enterShop, leaveShop, shopUse } from './market.js';
 import { CHEF_R, bump, press } from './crowd.js';
 import { callPolice, hitCop, policeSnapshot, strikeCop, updatePolice } from './police.js';
+import { inspectorSnapshot, tattle, updateInspector } from './inspector.js';
 import {
-  WOLF_PLATES, arrivalPace, attend, breakStreak, chat, chatTarget, daresOf, feed, groundOf, guestPace, payFor, planTwists, running, sightOf, updateTwists, wakePace,
+  FEAST, WOLF_PLATES, arrivalPace, attend, breakStreak, chat, chatTarget, daresOf, feed, groundOf, guestPace, payFor, planTwists, running, sightOf, updateTwists, wakePace,
 } from './twists.js';
 import { newRaccoon, raccoonSnapshot, shoo } from './raccoon.js';
 import { AIM_PACE, CATCH_R, DAZE_TIME, HEAD, SAFE_TIME, ahead, aimStep, arcY, catches, flight, restSpot, takes, tossSpot } from './toss.js';
@@ -31,6 +32,8 @@ export const cookTime = (gear) => (gear.includes('grill') ? COOK_TIME / 2 : COOK
 export const BURN_TIME = 11;
 export const CHOP_VEG = 1.1; // seconds at the board
 export const CHOP_MEAT = 1.7;
+export const UNZIP_TIME = 2.4; // with the pointed knife, at a hook
+export const unzipTime = (gear) => UNZIP_TIME * (gear.includes('knife') ? 0.5 : 1);
 export const chopTime = (k, gear) => (isRawMeat(k) ? CHOP_MEAT : CHOP_VEG) * (gear.includes('knife') ? 0.5 : 1);
 export const RAISE_TIME = 0.55; // hold this long before the knife can come down
 export const MAX_SODA = 3;
@@ -109,6 +112,8 @@ const LESSONS = {
   sign: { guest: 'restroom', sp: BOAR, done: (s) => s.tried.has('sign') },
   spit: { guest: 'seat', sp: BOAR, rude: 'spit', done: (s) => s.tried.has('wipe') },
   belt: { guest: 'restroom', sp: BOAR, done: (s) => s.tried.has('belt') },
+  hang: { guest: 'restroom', sp: BOAR, done: (s) => s.tried.has('hang') },
+  unzip: { done: (s) => s.tried.has('unzip') },
 };
 
 const GOLD = '#FFD23F', RED = '#FF3B30', GREEN = '#5CE66E', ORANGE = '#FF8A4E', SKY = '#7AE0FF', GREY = '#B0A8A0';
@@ -116,8 +121,8 @@ const GOLD = '#FFD23F', RED = '#FF3B30', GREEN = '#5CE66E', ORANGE = '#FF8A4E', 
 /** The processor takes one body at a time, and never mixes two kinds of meat. */
 export const accepts = (st, sp) => st.proc < 0 && (!st.item || st.item.k === K.RAW_BOAR + sp);
 
-/** The species in tow when it slows a chef down, or null. It does not under the cloth of the cart, or with a second chef at the other end. */
-export const towed = (body) => (body && !body.cart && !body.help ? body.sp : null);
+/** The species in tow when it slows a chef down, or null. It does not under the cloth of the cart, with a second chef at the other end, or without its filling. */
+export const towed = (body) => (body && !body.cart && !body.help && !body.flat ? body.sp : null);
 /** What shoes, gloves and coffee do for a chef. */
 export const feetOf = (gear, extras) => ({ walk: (gear.includes('shoes') ? SHOE_PACE : 1) * (extras.includes('coffee') ? COFFEE_PACE : 1), pull: gear.includes('gloves') ? GLOVE_PULL : 0, sure: gear.includes('shoes') });
 const BAREFOOT = feetOf([], []);
@@ -126,7 +131,9 @@ export const paceOf = (p, dragged, splats, ground, feet = BAREFOOT) => (p.down >
 
 const kindOf = (i) => (i ? i.k ?? i[1] : -1); // an item in the sim, or [id, kind] in a snapshot
 /** How useful the interact key is at this station, 0 to 1. `has` is what lies there, both are item kinds or -1. */
-function useful(kind, has, held, drag) {
+function useful(kind, { item, body }, held, drag) {
+  const has = kindOf(item);
+  if (kind === 'hook') return drag ? !body && !item : held < 0 && (!!body || has >= 0);
   if (drag) return kind === 'processor';
   const bin = BINS[kind], here = bin !== undefined ? partOf(bin) : has >= 0 ? partOf(has) : 0;
   if (held < 0) return bin !== undefined || kind === 'soda' || (has >= 0 && !(kind === 'grill' && isCutMeat(has)));
@@ -147,7 +154,7 @@ function closestStation(p, map, stations, reach = p.drag ? 1.72 : 1.62) {
   let best = -1, bd = Infinity;
   const fx = Math.sin(p.r), fz = Math.cos(p.r), held = kindOf(p.held);
   map.stations.forEach((s, i) => {
-    const dx = s.x - p.x, dz = s.z - p.z, d = Math.hypot(dx, dz), q = d - 0.45 * ((dx * fx + dz * fz) / (d || 1)) + 0.6 * (1 - useful(s.kind, kindOf(stations[i].item), held, !!p.drag));
+    const dx = s.x - p.x, dz = s.z - p.z, d = Math.hypot(dx, dz), q = d - 0.45 * ((dx * fx + dz * fz) / (d || 1)) + 0.6 * (1 - useful(s.kind, stations[i], held, !!p.drag));
     if (d < reach && q < bd && !map.wallBetween(p.x, p.z, s.x, s.z)) { bd = q; best = i; }
   });
   return { i: best, gap: bd };
@@ -187,7 +194,7 @@ export function putTarget(p, map, s) {
 export function reachFor(p, map, s) {
   const { i, gap } = closestStation(p, map, s.stations), hand = p.held || p.drag ? null : handTarget(p, map, s);
   if (!hand) return { station: i, hand };
-  return i >= 0 && gap <= hand.gap && useful(map.stations[i].kind, kindOf(s.stations[i].item), -1, false) ? { station: i, hand: null } : { station: -1, hand };
+  return i >= 0 && gap <= hand.gap && useful(map.stations[i].kind, s.stations[i], -1, false) ? { station: i, hand: null } : { station: -1, hand };
 }
 
 /** Chef movement. Used by the sim and by the online client's prediction, so both agree. */
@@ -329,6 +336,8 @@ export class Sim {
   // ---------------------------------------------------------------- level flow
   /** Cash for one, two and three stars. More chefs have to earn more. */
   get goals() { return goalsFor(this.level, this.crew); }
+  /** What the star meter shows: the cash, less what the health inspector took off. */
+  get score() { return Math.max(0, this.cash - this.fine); }
   /** Set the table. The shift waits in state 'ready' until begin(), so the opening card can be read in peace. */
   startLevel(n) {
     this.level = clampLevel(n);
@@ -344,14 +353,14 @@ export class Sim {
     this.prep = cfg.prep;
     this.flow = 0.35; // how well the chefs keep up, 0 to 1, see wish()
     this.turn = 0;
-    this.cash = this.suspicion = this.floor = this.served = this.bonks = this.burned = this.stars = 0;
+    this.cash = this.fine = this.suspicion = this.floor = this.served = this.bonks = this.burned = this.stars = 0;
     this.won = false;
     this.customers = [];
     this.items = []; // loose floor items only
     this.goos = [];
     this.splats = []; // spit: slows chefs, no evidence
     this.bodies = [];
-    this.stations = map.stations.map((s) => ({ ...s, item: null, prog: 0, proc: -1, more: 0 }));
+    this.stations = map.stations.map((s) => ({ ...s, item: null, prog: 0, proc: -1, more: 0, body: null }));
     this.hides = map.hides.map((h) => ({ ...h, body: null }));
     this.chute = null; // { body, left } while something slides down
     this.cartBack = 0; // seconds until the empty cart is in its place again
@@ -361,7 +370,8 @@ export class Sim {
     this.tally = { // for the morning paper and the dares
       gone: [0, 0, 0, 0], rude: 0, date: 0, escaped: 0, woke: 0, slow: 0, wrong: 0, special: 0, dizzy: 0, clang: 0, cart: 0, bumped: 0,
       best: 0, peak: 0, panics: 0, hits: 0, dark: 0, happy: 0, sodas: 0, loot: 0, party: 0, radio: 0, chute: 0, washed: 0, loved: 0, couples: 0, critic: 0, floated: 0, wolf: 0, chats: 0, team: 0, duck: 0,
-      cakes: 0, dressed: 0, lawyer: 0, bumps: 0, shots: 0, catches: 0, ouch: 0,
+      cakes: 0, dressed: 0, lawyer: 0, bumps: 0, shots: 0, catches: 0, ouch: 0, fined: 0, horror: 0, spotless: 0,
+      hung: 0, links: 0, donuts: 0, storm: 0, feast: 0, boo: 0,
     };
     this.streak = 0; // happy guests in a row
     this.twist = null; // the surprise that is going on, see twists.js
@@ -373,6 +383,8 @@ export class Sim {
     this.radio = 0;
     this.raid = this.beeper = null; // see police.js
     this.raids = 0;
+    this.inspect = null; // see inspector.js
+    this.visits = this.peace = 0;
     this.hot = this.checked = this.copCooked = false;
     this.bag = []; // orders to come: every three hold two salads and one meat dish
     this.spawnTimer = 0;
@@ -425,7 +437,7 @@ export class Sim {
 
   finish(busted) {
     this.state = busted ? 'busted' : 'win';
-    this.stars = busted ? 0 : this.goals.filter((s) => this.cash >= s).length;
+    this.stars = busted ? 0 : this.goals.filter((s) => this.score >= s).length;
     this.won = this.stars >= 1;
     this.twist = null;
     this.sfx(this.won ? 'pass' : 'busted');
@@ -441,7 +453,7 @@ export class Sim {
     }
     if (!this.lesson || this.lessonTime > LESSON_PAUSE) this.time = Math.max(0, this.time - dt);
     if (this.time <= 0) return this.finish(false);
-    if (!this.lesson) { this.direct(dt); updateTwists(this, dt); updatePolice(this, dt); }
+    if (!this.lesson) { this.direct(dt); updateTwists(this, dt); updatePolice(this, dt); if (this.active) updateInspector(this, dt); }
     if (!this.active) return;
     this.updateWorld(dt);
     for (const c of [...this.customers]) this.updateCustomer(c, dt);
@@ -492,11 +504,13 @@ export class Sim {
 
   /** The species whose meat somebody is waiting for while there is none left in the kitchen, or -1. */
   wanted() {
-    const stock = [0, 0, 0, 0];
-    for (const { k } of this.allItems()) for (let sp = 0; sp < 4; sp++) if ((k < K.LETTUCE && k % 4 === sp) || (isPlate(k) && (k - PLATE) & partOf(K.GRL_BOAR + sp))) stock[sp]++;
-    for (const b of this.bodies) stock[b.sp] += SPECIES[b.sp].yield;
-    for (const s of this.stations) { if (s.proc >= 0) stock[s.proc] += SPECIES[s.proc].yield; if (s.item) stock[s.item.k % 4] += s.more; }
-    for (const c of this.inside()) if (!c.served && c.meat >= 0 && --stock[c.meat] < 0) return c.meat;
+    const stock = { meat: [0, 0, 0, 0], fill: [0, 0, 0, 0] }, put = (sp, fill, n = 1) => { if (sp >= 0) stock[fill ? 'fill' : 'meat'][sp] += n; };
+    for (const { k } of this.allItems()) {
+      if (isPlate(k)) for (const from of partsOf(k - PLATE).map(sourceOf)) { if (from) put(from.sp, from.fill); } else put(speciesOf(k), isFill(k));
+    }
+    for (const b of this.bodies) { put(b.sp, false, SPECIES[b.sp].yield); if (!b.flat && this.map.station('hook') >= 0) put(b.sp, true); }
+    for (const s of this.stations) { if (s.proc >= 0) put(s.proc, false, SPECIES[s.proc].yield); if (s.more) put(speciesOf(s.item.k), false, s.more); }
+    for (const c of this.inside()) if (!c.served && c.meat >= 0 && --stock[RECIPES[c.dish].fill ? 'fill' : 'meat'][c.meat] < 0) return c.meat;
     return -1;
   }
 
@@ -538,10 +552,12 @@ export class Sim {
   /** One salad or meat dish. Two orders out of three are salads, and only a few meat orders are open at a time. */
   nextOrder(sp) {
     const { menu, meats } = this.cfg, salads = menu.filter((id) => RECIPES[id].meat < 0);
+    if (running(this.twist) === 'feast') return FEAST;
     if (!this.bag.length) { this.bag = shuffle(['meat', 'salad', 'salad'], () => this.rng()); if (!this.turn && this.bag[0] === 'meat') this.bag.reverse(); }
     const busy = this.inside().filter((c) => !c.served && c.meat >= 0).length >= meats, i = busy ? this.bag.findIndex((b) => b === 'salad') : 0;
     const kind = i < 0 ? 'salad' : this.bag.splice(i, 1)[0];
-    return kind === 'meat' && menu.includes(SPECIES[sp].dish) ? SPECIES[sp].dish : salads[Math.floor(this.rng() * salads.length)];
+    const theirs = menu.filter((id) => RECIPES[id].meat === sp), list = kind === 'meat' && theirs.length ? theirs : salads;
+    return list[Math.floor(this.rng() * list.length)];
   }
 
   /** Now and then one guest at a time leaves the table. When meat is needed, it is somebody who can supply it. */
@@ -591,10 +607,10 @@ export class Sim {
     if (c.st === S.SEATED && c.sat > 1.2 && L.guest !== 'seat' && (L.guest === 'smoke' || !this.taken(c))) this.goBreak(c, L.guest === 'smoke', L.guest === 'smoke' ? 'Smoke Break...' : 'Restroom...', SKY);
   }
   /** The scripted guest waits for the knife, however long that takes. */
-  holds(c) { return c.id === this.star && ['knife', 'hide', 'alley', 'chute', 'belt'].includes(this.lesson); }
+  holds(c) { return c.id === this.star && ['knife', 'hide', 'alley', 'chute', 'belt', 'hang'].includes(this.lesson); }
   /** No meat of this species is left and none is on its way. */
   wantedIn(sp) {
-    return !this.bodies.length && !this.stations.some((s) => s.proc === sp) && !this.allItems().some(({ k }) => (k < K.LETTUCE && k % 4 === sp) || (isPlate(k) && (k - PLATE) & partOf(K.GRL_BOAR + sp)));
+    return !this.bodies.length && !this.stations.some((s) => s.proc === sp) && !this.allItems().some(({ k }) => (!isFill(k) && speciesOf(k) === sp) || (isPlate(k) && (k - PLATE) & partOf(K.GRL_BOAR + sp)));
   }
 
   skipLessons() {
@@ -666,7 +682,7 @@ export class Sim {
     // The wake clock belongs to the body. It starts the first time the body is hidden and never stops or resets after
     // that: not while it is dragged, lies on the floor or is hidden again.
     if (!this.lesson) for (const b of [...this.bodies]) {
-      if (!b.wakeMax) continue;
+      if (!b.wakeMax || b.hung) continue; // nobody ever gets off a hook
       const was = b.wake;
       b.wake -= dt * wakePace(this, b);
       if (b.wake <= 0) this.wakeUp(b);
@@ -734,7 +750,7 @@ export class Sim {
       st: S.ENTERING, left: 0, max: 1, sat: 0, secluded: 12, smokeNext: this.turn % 2 === 1 && !!this.map.smoke, pace: this.rand(0.92, 1.1), v: 0, stuck: 0,
       served: 0, eat: 0, no: 0, scan: 0.25, way: [], label: 'Entering...', col: '#FFFFFF', mv: false,
       stun: 0, shock: 0, notice: 0, look: 0, at: 0, urge: false, rude, spit: this.rand(4, 8), shoved: false, pair: 0, date: 0, sweet: false, where: '', alone: 0, searched: false,
-      vip: false, wolf: false, fed: 0, howl: 0, love: 0, chat: 0, chatBy: '', talked: false, mind: newMind(), refused: '',
+      vip: false, wolf: false, fed: 0, howl: 0, love: 0, chat: 0, chatBy: '', talked: false, mind: newMind(), refused: '', fright: 0, booed: false,
     };
     c.fx = Math.sin(c.r);
     c.fz = Math.cos(c.r);
@@ -759,7 +775,7 @@ export class Sim {
     const t = c.way[0], dx = t.x - c.x, dz = t.z - c.z, d = Math.hypot(dx, dz), flee = c.st === S.PANIC;
     if (d <= (c.way.length > 1 ? 0.24 : 0.14)) { c.way.shift(); if (!c.way.length) this.arrived(c); return; }
     let ux = dx / d, uz = dz / d, slow = 1;
-    if (!flee && d > 0.5) for (const o of [...this.customers, ...this.players.values(), ...(this.raid?.cop ? [this.raid.cop] : [])]) {
+    if (!flee && d > 0.5) for (const o of [...this.customers, ...this.players.values(), ...(this.raid?.cop ? [this.raid.cop] : []), ...(this.inspect?.who ? [this.inspect.who] : [])]) {
       if (o === c || o.st === S.SEATED || (o.slot !== undefined && c.rude === 'shove')) continue;
       const ox = o.x - c.x, oz = o.z - c.z, od = Math.hypot(ox, oz);
       if (od > 0.95 || od < 1e-3) continue;
@@ -792,6 +808,7 @@ export class Sim {
   updateCustomer(c, dt) {
     if (!this.customers.includes(c)) return;
     if (c.stun > 0) { c.stun -= dt; c.mv = false; c.v = 0; return; }
+    if (c.fright > 0) { c.fright -= dt; c.mv = false; c.v = 0; return; } // petrified, see the ghost in twists.js
     if (c.shock > 0) { c.shock -= dt; c.mv = false; c.v = 0; if (c.shock <= 0 && c.st === S.PANIC) shout(this, c); return; }
     c.mv = c.way.length > 0;
     if (c.mv) {
@@ -864,6 +881,7 @@ export class Sim {
       if (c.scan <= 0) {
         c.scan = 0.25;
         this.scanEvidence(c);
+        tattle(this, c);
         seesKnife(this, c);
       }
     }
@@ -1194,6 +1212,18 @@ export class Sim {
       this.sfx(loud ? 'turbo' : 'grind');
       return this.popup(st, 1.5, loud ? 'VROOOM!' : 'PROCESSING...', '#FF9B3D');
     }
+    if (st && st.kind === 'hook') {
+      if (st.body || st.item) return this.popup(st, 1.9, st.body ? 'THIS HOOK IS TAKEN!' : 'EMPTY THE BASKET FIRST!', '#FF5A4E');
+      const b = p.drag;
+      p.drag = null;
+      this.uncover(b);
+      Object.assign(st, { body: b, prog: 0 });
+      Object.assign(b, { by: 0, help: 0, hidden: true, hung: true, x: st.x, z: st.z });
+      this.tally.hung++;
+      this.tried.add('hang');
+      this.sfx('hang');
+      return this.popup(st, 1.95, b.flat ? 'BACK ON THE HOOK!' : 'NOBODY GETS OFF THIS HOOK!', SKY);
+    }
     const put = putTarget(p, this.map, this), b = p.drag;
     if (!put) return this.dropBody(p);
     const { o } = put;
@@ -1227,7 +1257,7 @@ export class Sim {
     this.popup(spot, 1.5, 'BODY HIDDEN!', SKY);
   }
   /** A body that is out of sight for the first time will wake up after a while. */
-  startClock(b) { if (!b.wakeMax) b.wake = b.wakeMax = this.rand(25, 30) + (this.gear.includes('pillow') ? LONGER_NAP : 0); }
+  startClock(b) { if (!b.wakeMax && !b.flat) b.wake = b.wakeMax = this.rand(25, 30) + (this.gear.includes('pillow') ? LONGER_NAP : 0); }
 
   /** Put one more part on a plate. */
   addPart(plate, part, at) {
@@ -1284,6 +1314,20 @@ export class Sim {
       if (part) { if (isPlate(st.item.k) && this.addPart(st.item, part, st)) p.held = null; return true; }
       if (held && isPlate(k) && !st.item) { st.item = held; p.held = null; this.sfx('plate'); return true; }
       if (held) return nope(isPlate(k) ? 'COUNTER FULL!' : isChoppable(k) ? 'CHOP IT FIRST!' : isCutMeat(k) ? 'GRILL IT FIRST!' : 'ONLY FOOD GOES HERE!');
+    }
+    if (st.kind === 'hook') {
+      if (held) return nope('EMPTY HANDS FIRST!');
+      if (!st.item && !st.body) return nope('HANG SOMEBODY HERE!');
+      if (!st.item && !st.body.flat) { p.work = this.stations.indexOf(st); return true; } // the pointed knife: it goes on for as long as the chef stands there
+      if (!st.item) {
+        const b = st.body;
+        st.body = null;
+        Object.assign(b, { hidden: false, hung: false });
+        this.grabBody(p, b);
+        this.sfx('hide');
+        this.popup(st, 1.6, 'LIGHT AS A FEATHER!', GOLD);
+        return true;
+      }
     }
     if (st.kind === 'incinerator' && held && (isEvidence(k) || k === K.BURNT)) {
       p.held = null;
@@ -1344,6 +1388,7 @@ export class Sim {
   /** Chopping goes on while the chef stays at the board. Walking off keeps what is done so far. */
   chopOn(p, dt) {
     const st = this.stations[p.work];
+    if (st?.kind === 'hook') return this.unzipOn(p, st, dt);
     if (p.mv || p.held || p.drag || p.charge > 0 || !st?.item || !isChoppable(st.item.k)) { p.work = -1; return; }
     const need = chopTime(st.item.k, this.gear), was = Math.floor(st.prog / 0.22);
     p.r = lerpAngle(p.r, Math.atan2(st.x - p.x, st.z - p.z), Math.min(1, dt * 14));
@@ -1354,6 +1399,25 @@ export class Sim {
     st.prog = 0;
     p.work = -1;
     this.popup(st, 1.35, 'CHOPPED!', GOLD);
+  }
+
+  /** The pointed knife opens the zip on the belly of whoever hangs there, and out pops what they are stuffed with. */
+  unzipOn(p, st, dt) {
+    if (p.mv || p.held || p.drag || p.charge > 0 || !st.body || st.body.flat || st.item) { p.work = -1; return; }
+    const was = Math.floor(st.prog / 0.3), { sp } = st.body;
+    p.r = lerpAngle(p.r, Math.atan2(st.x + (st.bodyX || 0) - p.x, st.z - p.z), Math.min(1, dt * 14));
+    st.prog += dt;
+    if (Math.floor(st.prog / 0.3) !== was) this.sfx('unzip');
+    if (st.prog < unzipTime(this.gear)) return;
+    st.item = this.makeItem(SPECIES[sp].fill);
+    st.prog = 0;
+    st.body.flat = true;
+    Object.assign(st.body, { wake: Infinity, wakeMax: 0 });
+    p.work = -1;
+    this.tried.add('unzip');
+    this.tally[sp === COP ? 'donuts' : 'links']++;
+    this.sfx('pop');
+    this.popup(st, 1.95, sp === COP ? 'FULL OF DONUTS!' : sp === OCTO ? 'POP! INK NOODLES!' : 'POP! SAUSAGES!', GOLD);
   }
 
   /** Guests only take what they ordered. The Officer Special is the one dish nobody can say no to, and the Howler eats anything. */
@@ -1520,6 +1584,7 @@ export class Sim {
     this.bonks++;
     this.tally.gone[c.sp]++;
     if (c.rude) this.tally.rude++;
+    if (this.twist?.boom > 0) this.tally.storm++;
     if (c.pair) this.tally.date++;
     this.breakTimer = Math.max(this.breakTimer, this.cfg.lull); // time to clean up before the next visitor
     this.spawnTimer = Math.max(this.spawnTimer, 2.5);
@@ -1622,10 +1687,10 @@ export class Sim {
   /** Plain data for rendering and for the network. */
   snapshot() {
     return {
-      tick: this.tick, state: this.state, level: this.level, time: r2(this.time), prep: r2(Math.max(0, this.prep)), cash: this.cash,
+      tick: this.tick, state: this.state, level: this.level, time: r2(this.time), prep: r2(Math.max(0, this.prep)), cash: this.cash, score: Math.round(this.score), inspect: inspectorSnapshot(this),
       susp: r2(this.suspicion), floor: this.floor, served: this.served, bonks: this.bonks, burned: this.burned, why: this.why,
       stars: this.stars, won: this.won, lesson: this.lesson, step: this.lessons - this.queue.length, steps: this.lessons, ev: this.evidenceCount(),
-      twist: this.twist && { id: this.twist.id, soon: r2(Math.max(0, this.twist.soon)), left: r2(this.twist.left), max: this.twist.max, who: this.twist.who }, raccoon: raccoonSnapshot(this),
+      twist: this.twist && { id: this.twist.id, soon: r2(Math.max(0, this.twist.soon)), left: r2(this.twist.left), max: this.twist.max, who: this.twist.who, boom: r2(this.twist.boom || 0), ...(this.twist.id === 'ghost' && this.twist.soon <= 0 && { x: r3(this.twist.x), z: r3(this.twist.z), r: r3(this.twist.r) }) }, raccoon: raccoonSnapshot(this),
       streak: this.streak, duck: this.duck, dares: daresOf(this.cfg).map((d) => this.tally[d.key]),
       extras: this.extras, clouds: this.clouds.map((o) => ({ id: o.id, x: r2(o.x), z: r2(o.z), left: r2(o.left) })), toys: this.toys.map((o) => ({ id: o.id, x: r2(o.x), z: r2(o.z), left: r2(o.left) })), goTo: this.goTo,
       soda: this.soda, wet: r2(this.wet), radio: r2(this.radio), chute: this.chute ? r2(this.chute.left) : 0, star: this.star, ...policeSnapshot(this),
@@ -1636,13 +1701,13 @@ export class Sim {
       })),
       customers: this.customers.map((c) => ({
         id: c.id, sp: c.sp, x: r3(c.x), y: c.y, z: r3(c.z), r: r3(c.r), st: c.st, mv: c.mv, table: c.table, seat: c.seat, dish: c.dish, meat: c.meat,
-        left: Math.ceil(c.left), max: Math.ceil(c.max), eat: c.eat > 0, rude: c.rude, pair: c.pair, served: c.served, label: c.label, col: c.col, stun: c.stun > 0, see: r2(c.wolf ? 0 : sightOf(this, c)), vip: c.vip, wolf: c.wolf, more: c.wolf ? WOLF_PLATES - c.fed : 0, howl: c.wolf ? r2(c.howl) : 0, love: r2(Math.max(0, c.love)), chat: c.chat > 0, talked: c.talked, no: c.no > 0, slip: c.slip > 0, at: c.at, urge: c.urge, wary: c.mind.left > 0, huh: c.st === S.PANIC ? 0 : r2(Math.min(1, c.notice / this.cfg.notice)),
+        left: Math.ceil(c.left), max: Math.ceil(c.max), eat: c.eat > 0, rude: c.rude, pair: c.pair, served: c.served, label: c.label, col: c.col, stun: c.stun > 0, see: r2(c.wolf ? 0 : sightOf(this, c)), vip: c.vip, wolf: c.wolf, more: c.wolf ? WOLF_PLATES - c.fed : 0, howl: c.wolf ? r2(c.howl) : 0, love: r2(Math.max(0, c.love)), chat: c.chat > 0, talked: c.talked, no: c.no > 0, slip: c.slip > 0, scared: c.fright > 0, at: c.at, urge: c.urge, wary: c.mind.left > 0, huh: c.st === S.PANIC ? 0 : r2(Math.min(1, c.notice / this.cfg.notice)),
       })),
       items: this.items.map((i) => ({ id: i.id, k: i.k, x: r3(i.x), y: r3(i.y), z: r3(i.z), fly: !!i.fly })),
-      bodies: this.bodies.filter((b) => !b.hidden).map((b) => ({ id: b.id, sp: b.sp, x: r3(b.x), z: r3(b.z), r: r3(b.r), by: b.by, help: b.help || 0, cart: !!b.cart, fancy: r2(b.fancy || 0), wake: b.wakeMax ? r2(b.wake) : null, snoozed: b.snoozed })),
+      bodies: this.bodies.filter((b) => !b.hidden).map((b) => ({ id: b.id, sp: b.sp, x: r3(b.x), z: r3(b.z), r: r3(b.r), by: b.by, help: b.help || 0, cart: !!b.cart, fancy: r2(b.fancy || 0), wake: b.wakeMax ? r2(b.wake) : null, snoozed: b.snoozed, flat: !!b.flat })),
       splats: this.splats.map((g) => ({ id: g.id, x: r2(g.x), z: r2(g.z) })),
       goos: this.goos.map((g) => ({ id: g.id, sp: g.sp, x: r3(g.x), z: r3(g.z), scrub: g.scrub })),
-      stations: this.stations.map((s) => ({ item: s.item ? [s.item.id, s.item.k] : null, prog: r2(s.prog), proc: s.proc, more: s.more })),
+      stations: this.stations.map((s) => ({ item: s.item ? [s.item.id, s.item.k] : null, prog: r2(s.prog), proc: s.proc, more: s.more, ...(s.kind === 'hook' && { body: s.body && { id: s.body.id, sp: s.body.sp, flat: !!s.body.flat } }) })),
       hides: this.hides.map(({ body: b }) => (b ? { left: r2(b.wake), max: r2(b.wakeMax), snoozed: b.snoozed } : null)),
     };
   }

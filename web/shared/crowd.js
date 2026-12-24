@@ -50,14 +50,14 @@ function part(map, p, o, gap, give, free) {
  * After chef `p` took a step away from `from`: nobody stands inside anybody else. Works on a Sim and on (copies out of) a snapshot.
  * `met(o, isChef)` hears of everybody they touched.
  */
-export function jostle(map, p, from, { players, customers, cop }, dt, met = null) {
+export function jostle(map, p, from, { players, customers, cop, clerk }, dt, met = null) {
   if (p.slip > 0) p.slip = Math.max(0, p.slip - dt);
   if (p.down > 0 || p.slip > 0) return; // lying on the floor: everybody steps over them
   let touched = false;
   const hit = (o, chef) => { touched = true; met?.(o, chef); };
   for (const o of players) if (o.id !== p.id && !(o.down > 0) && !(o.slip > 0) && part(map, p, o, GAP_CHEF, o.work >= 0 ? 0 : CHEF_GIVES)) hit(o, true);
   for (const c of customers) if (standing(c) && part(map, p, c, GAP_GUEST, c.mv ? GUEST_GIVES : 0, (x, z) => map.guests.free(x, z))) hit(c, false);
-  if (cop && part(map, p, cop, GAP_CHEF, 0)) touched = true;
+  for (const o of [cop, clerk]) if (o && part(map, p, o, GAP_CHEF, 0)) touched = true;
   p.press = touched && p.mv && dist(p, from) < STUCK_PACE * dt ? p.press + dt : Math.max(0, p.press - dt);
   if (p.press > PRESS_TIME) Object.assign(p, { press: 0, slip: SQUEEZE_TIME });
 }
@@ -65,7 +65,7 @@ export function jostle(map, p, from, { players, customers, cop }, dt, met = null
 /** The sim's side of it: a thud between chefs, and guests who mind being run into. */
 export function bump(sim, p, from, dt) {
   p.bump = Math.max(0, p.bump - dt);
-  jostle(sim.map, p, from, { players: sim.players.values(), customers: sim.customers, cop: sim.raid?.cop }, dt, (o, chef) => {
+  jostle(sim.map, p, from, { players: sim.players.values(), customers: sim.customers, cop: sim.raid?.cop, clerk: sim.inspect?.who }, dt, (o, chef) => {
     const toward = p.mv ? (p.fx * (o.x - p.x) + p.fz * (o.z - p.z)) / (dist(o, p) || 1) : 0;
     if (chef) {
       if (toward > 0.6 && p.bump <= 0 && o.bump <= 0) {
@@ -95,7 +95,7 @@ export function press(sim, c, dt) {
   sim.popup(c, 1.8, c.st === S.PANIC ? 'LET ME THROUGH!' : 'EXCUSE ME!', c.st === S.PANIC ? ORANGE : WHITE);
 }
 
-/** An officer on the beat walks straight on, whoever is in the way steps aside. */
+/** An officer on the beat, or an inspector, walks straight on: whoever is in the way steps aside. */
 export function shoulder(sim, o) {
   for (const p of sim.players.values()) if (!(p.down > 0) && !(p.slip > 0)) part(sim.map, o, p, GAP_CHEF, 1);
 }

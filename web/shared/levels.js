@@ -18,7 +18,7 @@
 import { makeMap, shopMap } from './world.js';
 
 const [BOAR, DEER, OCTO] = [0, 1, 2];
-export const WORLDS = ['Roadside diner', 'Seaside grill', 'Moon base'];
+export const WORLDS = ['Roadside diner', 'Seaside grill', 'Moon base', 'Old castle'];
 const ALL = ['garden', 'crunch', 'rainbow', 'boar', 'deer', 'octo'];
 const PRO = ['carrot', 'chop2', 'plate2', 'grill2'];
 
@@ -27,7 +27,7 @@ export const LEVELS = [
     news: ['job', 'knife', 'streak'], lessons: ['chop', 'salad', 'open', 'serve', 'knife', 'grind', 'clean', 'burger'],
     twists: [], dares: [{ text: 'Serve 3 happy guests in a row', key: 'best', need: 3 }, { text: 'Never go above 30% suspicion', key: 'peak', most: 30 }] },
   { name: 'Quiet, Please', world: 0, map: 'small', tables: 3, has: ['stall', 'carrot', 'plate2'], mix: [BOAR, DEER], menu: ['garden', 'crunch', 'boar', 'deer'], meats: 1, prep: 25, max: 3, crowd: [1, 2.2], brains: 1, spawn: 8, patience: 65, escape: 20, notice: 1.5, lull: 14, time: 150, stars: [190, 430, 720],
-    news: ['stall', 'deer', 'blackout'], lessons: ['toss', 'hide', 'fetch'],
+    news: ['stall', 'deer', 'inspector', 'blackout'], lessons: ['toss', 'hide', 'fetch'],
     twists: ['blackout'], dares: [{ text: 'Nobody runs away screaming', key: 'panics', most: 0 }, { text: 'Knock out a guest at the table, in the dark', key: 'dark', need: 1 }] },
   { name: 'Fizz Rush', world: 0, map: 'small', tables: 3, has: ['stall', 'soda', ...PRO], mix: [DEER, BOAR], menu: ['garden', 'crunch', 'rainbow', 'boar', 'deer'], meats: 1, prep: 25, max: 4, crowd: [1.4, 3], brains: 1, spawn: 7.5, patience: 62, escape: 25, notice: 1.5, lull: 13, time: 160, stars: [260, 600, 1080],
     news: ['soda', 'rainbow', 'happy'], lessons: ['soda'],
@@ -55,6 +55,16 @@ export const LEVELS = [
   { name: 'Full Moon', world: 2, map: 'moon', tables: 4, has: ['stall', 'soda', 'dumpster', 'belt', 'sign', 'radio', ...PRO], mix: [OCTO, BOAR, DEER], menu: ALL, meats: 2, police: 2, checkin: 0.55, prep: 30, pair: 4, max: 6, crowd: [2.2, 4.2], brains: 3, spawn: 6.5, patience: 62, escape: 40, notice: 1.0, lull: 7, time: 200, stars: [300, 650, 1150],
     news: ['howler', 'warn', 'finale'], lessons: [],
     twists: ['howler', 'blackout'], dares: [{ text: 'Feed the Howler until it is full', key: 'wolf', need: 1 }, { text: 'No witness escapes', key: 'escaped', most: 0 }] },
+
+  { name: 'Down Below', world: 3, map: 'castle', tables: 4, has: ['soda', 'dumpster', 'chute', 'hook', ...PRO], mix: [BOAR, DEER], menu: ['garden', 'crunch', 'rainbow', 'boar', 'deer', 'hotdog'], meats: 2, police: 1, prep: 30, max: 5, crowd: [1.7, 3.3], brains: 2, spawn: 7.5, patience: 74, escape: 30, notice: 1.25, lull: 11, time: 190, stars: [260, 560, 950],
+    news: ['cellar', 'hotdog', 'thunder'], lessons: ['hang', 'unzip'],
+    twists: ['thunder'], dares: [{ text: 'Hang 2 guests on the hook', key: 'hung', need: 2 }, { text: 'Knock out a guest during a clap of thunder', key: 'storm', need: 1 }] },
+  { name: 'Royal Appetite', world: 3, map: 'castle', tables: 4, has: ['soda', 'dumpster', 'chute', 'hook', 'hook2', 'sign', ...PRO], mix: [DEER, BOAR, OCTO], menu: ['garden', 'crunch', 'rainbow', 'deer', 'octo', 'hotdog', 'platter'], meats: 2, police: 1, prep: 30, pair: 5, max: 5, crowd: [1.9, 3.6], brains: 2, spawn: 7.5, patience: 72, escape: 35, notice: 1.25, lull: 10, time: 195, stars: [260, 560, 950],
+    news: ['hook2', 'platter', 'feast'], lessons: [],
+    twists: ['feast'], dares: [{ text: 'Serve 3 salads while the king is paying', key: 'feast', need: 3 }, { text: 'Get 3 fillings out of your guests', key: 'links', need: 3 }] },
+  { name: 'Midnight Feast', world: 3, map: 'castle', tables: 5, has: ['soda', 'dumpster', 'chute', 'hook', 'hook2', 'sign', 'radio', ...PRO], mix: [OCTO, DEER, BOAR], menu: ['garden', 'crunch', 'rainbow', 'boar', 'deer', 'octo', 'hotdog', 'platter', 'noodles'], meats: 2, police: 2, checkin: 0.55, prep: 30, pair: 5, max: 6, crowd: [2.1, 4.1], brains: 3, spawn: 6.5, patience: 70, escape: 40, notice: 1.0, lull: 8, time: 210, stars: [280, 620, 1100],
+    news: ['noodles', 'donuts', 'ghost'], lessons: [],
+    twists: ['ghost', 'thunder', 'feast'], dares: [{ text: 'Find out what an officer is stuffed with', key: 'donuts', need: 1 }, { text: 'Serve 8 happy guests in a row', key: 'best', need: 8 }] },
 ];
 
 export const clampLevel = (n) => Math.min(Math.max(Math.trunc(n) || 1, 1), LEVELS.length);

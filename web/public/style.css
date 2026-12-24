@@ -110,6 +110,7 @@ i.did { background:#249a4b !important; } i.duck.did { background:#ff9d00 !import
 .dares { list-style:none; margin:0; padding:0; display:grid; gap:6px; text-align:left; } .dares li { display:flex; align-items:center; gap:9px; line-height:1.15; } .dares i { width:24px; height:24px; } .dares span { flex:1; } .dares b { font:400 18px/1 var(--big); color:#c26a00; white-space:nowrap; } .dares .missed { color:var(--soft); }
 #goal { position:relative; height:12px; margin:11px 9px 9px 0; background:#dcc9b6; border-radius:6px; }
 #goalFill { position:absolute; inset:0 auto 0 0; border-radius:6px; background:var(--yellow); transition:width .3s; }
+#goal.drain #goalFill { background:#ff4a3d; transition:none; animation:drain .3s infinite alternate; } @keyframes drain { to { background:#ffa02e; } }
 #goal span,#overStars i { clip-path:polygon(50% 0,63% 33%,99% 36%,71% 59%,81% 94%,50% 75%,19% 94%,29% 59%,1% 36%,37% 33%); }
 #goal span { position:absolute; top:50%; width:27px; height:27px; margin:-14px 0 0 -14px; background:#a58ba2; }
 #goal span.got { background:#ff9d00; animation:cash .45s; }
@@ -193,6 +194,7 @@ button.btn:active:not(:disabled) { transform:translateY(5px); box-shadow:0 1px 0
 .intro > p { margin:0 0 2px; color:var(--soft); }
 #card .btn { position:sticky; bottom:0; z-index:1; }
 #cardNews { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:10px; margin:12px 0; }
+@media (min-width:900px) and (min-height:541px) { #cardNews:has(:nth-child(4 of figure)) { grid-auto-flow:row; grid-template-columns:repeat(2,minmax(0,1fr)); } }
 #cardNews figure { margin:0; display:flex; align-items:center; gap:12px; padding:8px 12px 8px 8px; border-radius:16px; background:#f3e2c6; }
 #cardNews img { flex:none; width:104px; height:104px; border-radius:12px; background:radial-gradient(circle at 50% 40%,#ffe9b5,#ffc96b); }
 #cardNews b { display:block; margin-bottom:3px; font:400 21px/1.05 var(--big); } #cardNews span { display:block; font-size:15px; line-height:1.25; }

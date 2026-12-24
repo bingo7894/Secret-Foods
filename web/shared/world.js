@@ -25,6 +25,8 @@ const KINDS = {
   chop: { title: 'Chop board', itemY: 0.88, model: 'prop_chop_station' },
   grill: { title: 'Grill', itemY: 0.88, model: 'prop_grill_station' },
   incinerator: { title: 'Incinerator', itemY: 0.88, model: 'prop_incinerator' },
+  // The pillar stands on the left, a basket for the filling on the right. `bodyX` and `itemX` are measured from the middle.
+  hook: { title: 'Hook', itemY: 0.5, model: 'hook_post', w: 1.15, d: 0.8, bodyX: -0.24, itemX: 0.36, itemZ: 0.12, if: 'hook' },
   soda: { title: 'Chili soda', itemY: 0.88, model: 'prop_soda_machine', if: 'soda' },
 };
 const HIDES = {
@@ -32,7 +34,7 @@ const HIDES = {
   dumpster: { name: 'Dumpster', model: 'prop_dumpster', lid: 'Dumpster_Lid', w: 1.22, d: 0.84, if: 'dumpster' },
 };
 const st = (kind, x, z, extra) => ({ kind, x, z, ...extra });
-const [N, SOUTH, E] = [[0, -1], [0, 1], [1, 0]];
+const [N, SOUTH, E, W] = [[0, -1], [0, 1], [1, 0], [-1, 0]];
 /** Where a police officer stops, and which way they look first. */
 const post = (x, z, [fx, fz]) => ({ x, z, fx, fz });
 
@@ -52,6 +54,7 @@ const ROAD = {
   cart: { if: 'cart', x: -7.05, z: -1.42, w: 0.92, d: 0.76 },
   sign: { if: 'sign', dock: { x: -3.7, z: -0.38 }, deploy: { x: -4.75, z: -0.76 } },
   patrol: [post(-2.4, 0.8, N), post(-4.75, -1.7, N), post(1.75, -0.25, N)],
+  inspect: [post(-2.4, 1.1, SOUTH), post(-4.85, -2.1, N), post(1.55, -2.5, W)], // one place in every room
   radio: { if: 'radio', x: 2.1, z: 4.75 },
   spawns: [{ x: -0.5, z: -2.6 }, { x: 0.4, z: -2.6 }, { x: -1.4, z: -2.6 }, { x: 1.3, z: -2.6 }],
   stations: [
@@ -86,6 +89,7 @@ const LAYOUTS = {
     rooms: { ...ROAD.rooms, alley: { name: 'Smoking alley', x0: 2.6, x1: 6.5, z0: -4.7, z1: 5.5, at: [4.3, 0.9] } },
     smoke: { door: { x: 2.6, z: 0.85 }, spots: [{ x: 4.85, z: -1.05 }, { x: 4.6, z: 0.3 }], fx: -1, fz: 0 },
     patrol: [post(-2.4, 0.8, N), post(-4.75, -1.7, N), post(1.75, -0.25, N), post(4.0, 0.4, N)],
+    inspect: [post(-2.4, 1.1, SOUTH), post(-4.85, -2.1, N), post(1.55, -2.5, W), post(4.2, 0.7, SOUTH)],
     hides: [st('stall', -7.0, -3.45, { out: { x: -6.15, z: -2.6 } }), st('dumpster', 5.6, -3.65, { out: { x: 5.1, z: -2.8 } })],
     lamp: { x: 5.85, z: -1.05 }, ashtray: { x: 5.45, z: -0.35 }, lights: [[6.5, -4.3], [6.5, 5.1]], junk: { bags: [6.05, -4.3], hole: [3.8, 3.4] },
     edges: [{ x: 4.5, z: -4.75, w: 4.2, d: 0.3 }, { x: 4.5, z: 5.5, w: 4.2, d: 0.3 }, { x: -2.4, z: 5.6, w: 2.4, d: 0.3 }],
@@ -97,6 +101,7 @@ const LAYOUTS = {
     ducks: [{ x: -7.3, z: 4.8 }, { x: 0.15, z: -2.4 }, { x: 3.55, z: 4.85 }],
     entrance: { x: 2.0, z: 4.85 }, mat: { x: 2.0, z: 4.96 }, openSign: { x: -0.6, z: 4.72 },
     patrol: [post(-2.8, 0.7, N), post(-5.55, -0.25, N), post(-0.85, -1.7, N), post(1.95, -0.25, N), post(4.4, 1.9, E)],
+    inspect: [post(-2.7, 1.0, SOUTH), post(-4.7, -2.4, W), post(-0.85, -2.1, N), post(2.0, -2.4, E), post(4.5, 1.7, SOUTH)],
     walls: [
       ...alongX(-4.55, -7.89, 6.58, 1.3), ...alongZ(-7.75, -4.65, 5.37, 0.92), ...alongZ(6.45, -4.65, -0.8, 0.92), ...alongZ(6.45, -0.8, 5.37, 0.44),
       ...alongX(5.25, -7.8, 6.5, 0.44, [[1.2, 2.8]]),
@@ -136,6 +141,7 @@ const LAYOUTS = {
     ducks: [{ x: -3.65, z: 4.85 }, { x: 3.95, z: 4.85 }],
     entrance: { x: -7.25, z: -2.4 }, mat: { x: -7.4, z: -2.4, side: 'w' }, openSign: { x: -6.7, z: -3.9 },
     patrol: [post(-3.0, -1.0, E), post(0, -0.45, SOUTH), post(4.25, 1.6, SOUTH), post(-5.55, 1.6, SOUTH)],
+    inspect: [post(0, -1.0, N), post(4.5, 1.9, SOUTH), post(0.4, 1.55, SOUTH), post(-1.6, 3.6, E), post(-5.4, 2.3, SOUTH)],
     walls: [
       ...alongX(-4.55, -7.89, 6.58, 1.3), ...alongZ(-7.75, -4.65, 5.37, 0.8, [[-3.2, -1.6]]), ...alongZ(6.45, -4.65, 5.37, 0.8),
       ...alongX(5.25, -7.8, 6.5, 0.44),
@@ -168,6 +174,51 @@ const LAYOUTS = {
     edges: [{ x: -8.1, z: -2.4, w: 0.3, d: 2.4 }],
     bounds: [-7.0, 5.8, -3.9, 4.8], span: [-7.9, 6.7], toss: 3.6, // things fly further up here
     onWall: { board: 2.6, clock: -0.2, pans: 0, poster: -2.9 },
+  },
+  /** Levels 11 to 13: a castle. The processor stands in the cellar below the kitchen, next to the hooks. Nobody but the chefs knows that room. */
+  castle: {
+    theme: 'castle', rim: { x0: -7.75, x1: 6.45, z1: 5.25 },
+    ducks: [{ x: 6.0, z: 4.75 }, { x: 6.0, z: -1.4 }, { x: -5.5, z: 2.6 }],
+    entrance: { x: -1.1, z: 4.85 }, mat: { x: -1.1, z: 4.96 }, openSign: { x: -2.65, z: 4.72 },
+    patrol: [post(-1.2, 0.3, N), post(-4.75, -1.7, N), post(1.35, -0.2, N), post(-5.9, 3.7, W)],
+    inspect: [post(-1.1, 2.4, N), post(-4.85, -2.1, N), post(0.9, -2.4, W), post(-5.9, 3.7, SOUTH)], // the cellar is not on their map
+    walls: [
+      ...alongX(-4.55, -7.89, 6.58, 1.3), ...alongZ(-7.75, -4.65, 5.37, 0.92), ...alongZ(6.45, -4.65, 5.37, 0.62),
+      ...alongX(5.25, -7.8, 2.1, 0.44, [[-1.9, -0.3]], 'wall', 0.24), ...alongX(5.25, 2.1, 6.5, 0.1, [], 'wall', 0.24),
+      ...alongZ(-3.9, -4.55, -0.85, 1.12, [[-2.65, -1.4]]), ...alongX(-0.8, -7.7, -3.77, 0.72, [[-5.44, -4.06]], 'wall', 0.26),
+      ...alongX(-0.8, -3.77, 6.4, 0.56, [[0.78, 1.97], [2.3, 3.5]], 'trim'),
+      ...alongZ(2.12, -0.7, 5.25, 0.72), ...alongZ(3.6, -0.7, 0.9, 0.5, [], 'rail', 0.12),
+      ...alongX(2.2, -7.7, -5.0, 0.6), ...alongZ(-5.1, 2.2, 5.25, 0.6, [[3.0, 4.3]]),
+    ],
+    tables: [table(-2.9, 1.2), table(0.5, 1.4), table(-3.05, 3.5), table(0.75, 3.7), table(-6.45, 0.5)],
+    restroom: { door: { x: -4.75, z: -0.8 }, spots: [post(-5.8, -3.7, N), post(-4.7, -3.48, N)], mid: { x: -4.9, z: -2.3 } },
+    sink: { x: -4.7, z: -4.05 }, urinal: { x: -5.8, z: -4.22 },
+    cart: { if: 'cart', x: -7.05, z: -1.42, w: 0.92, d: 0.76 },
+    chute: { if: 'chute', x: -7.1, z: -3.6, w: 0.8, d: 0.72, out: { x: 4.6, z: 4.2 } },
+    smoke: { door: { x: -5.1, z: 3.65 }, spots: [{ x: -6.75, z: 3.9 }, { x: -6.3, z: 4.6 }], fx: -1, fz: 0 },
+    sign: { if: 'sign', dock: { x: -3.7, z: -0.38 }, deploy: { x: -4.75, z: -0.76 } },
+    radio: { if: 'radio', x: 1.7, z: 4.8 },
+    spawns: [{ x: -0.6, z: -2.6 }, { x: 0.3, z: -2.6 }, { x: -1.5, z: -2.6 }, { x: 1.2, z: -2.6 }],
+    stations: [
+      st('lettuce', -2.9, -1.5), st('tomato', -2.24, -1.5), st('carrot', -1.58, -1.5), st('bun', -0.92, -1.5), st('plate', -0.12, -1.55),
+      st('incinerator', -3.15, -3.65), st('chop', -1.9, -3.65), st('chop', -0.98, -3.65, { if: 'chop2' }), st('plate', 0.0, -3.65, { if: 'plate2' }), st('grill', 1.0, -3.65), st('grill', 1.92, -3.65, { if: 'grill2' }), st('soda', 5.75, -3.65),
+      st('processor', 4.75, -0.1), st('hook', 3.6, 2.75), st('hook', 5.4, 2.75, { if: 'hook2' }),
+    ],
+    hides: [st('dumpster', -6.9, 2.8, { out: { x: -6.1, z: 3.5 } })],
+    blocks: [{ x: 3.35, z: -4.05, w: 1.5, d: 0.5 }, { x: 4.55, z: -1.35, w: 1.7, d: 0.62 }], // a shelf with jars and three barrels
+    lamp: { x: -5.4, z: 4.85 }, lights: [[-7.75, 2.2], [-7.75, 5.1]],
+    rooms: {
+      restroom: { name: 'Restroom', x0: -7.7, x1: -3.9, z0: -4.6, z1: -0.8, at: [-5.3, -2.5] },
+      kitchen: { name: 'Kitchen', x0: -3.9, x1: 6.5, z0: -4.6, z1: -0.8, at: [1.7, -2.3] },
+      dining: { name: 'Great hall', x0: -7.7, x1: 2.12, z0: -0.8, z1: 5.3, at: [-1.3, 2.4], floors: [[-7.7, 2.12, -0.8, 2.2], [-5.1, 2.12, 2.2, 5.3]] },
+      alley: { name: 'Courtyard', x0: -7.7, x1: -5.1, z0: 2.2, z1: 5.3, at: [-6.4, 3.9] },
+      cellar: { name: 'Secret cellar', x0: 2.12, x1: 6.5, z0: -0.8, z1: 5.3, at: [4.4, 1.5], secret: true },
+    },
+    pit: { deep: 0.55, stairs: { x0: 2.25, x1: 3.55, z0: -0.7, z1: 0.9 } }, // only for the eyes: the rules know no height
+    staff: [{ x: 1.3, z: -2.7, w: 10.4, d: 3.9 }, { x: 4.3, z: 2.2, w: 4.4, d: 6.3 }],
+    edges: [{ x: -1.1, z: 5.6, w: 2.4, d: 0.3 }],
+    bounds: [-7.0, 5.8, -3.9, 4.8], span: [-7.9, 6.7],
+    onWall: { board: -0.4, clock: -2.9, pans: 0, poster: -5.29 },
   },
   /** Between two shifts: the night shop, see market.js. Tools along the back wall, things for one shift in the middle, the way out in the east. */
   shop: {
@@ -206,14 +257,23 @@ class DinerMap {
     const size = (o, w, d) => o && { x: o.x, z: o.z, w, d };
     this.props = [ // block movement, not sight
       ...this.tables.map((t) => size(t, 1.34, 0.82)), ...this.stations.map((s) => size(s, s.w, s.d)), ...this.hides, size(this.openSign, 0.84, 0.26), size(this.sink, 0.74, 0.48), size(this.urinal, this.urinal?.w ?? 0.56, this.urinal?.d ?? 0.4),
-      size(this.lamp, 0.22, 0.22), size(this.ashtray, 0.34, 0.34), size(this.radio, 0.5, 0.36), this.chute, this.cart, ...(this.stands || []), this.till,
+      size(this.lamp, 0.22, 0.22), size(this.ashtray, 0.34, 0.34), size(this.radio, 0.5, 0.36), this.chute, this.cart, ...(this.blocks || []), ...(this.stands || []), this.till,
     ].filter(Boolean);
     this.sight = this.walls.map(box);
     this.barrier = [...this.sight, ...this.edges.map(box)];
     this.solid = [...this.walls, ...this.props, ...this.edges].map(box);
     this.guests = new Nav([...this.solid, ...this.staff.map(box)], ALIEN_R + 0.02);
   }
+  /** Height of the floor at a point. The cellar lies deeper, with stairs that lead down to it. */
+  level(x, z) {
+    const { pit, rooms: { cellar: r } } = this;
+    if (!pit || x < r.x0 || z < r.z0) return 0;
+    const { x0, x1, z0, z1 } = pit.stairs;
+    return -pit.deep * (x > x0 && x < x1 ? Math.min(1, Math.max(0, (z - z0) / (z1 - z0))) : 1);
+  }
   station(kind) { return this.stations.findIndex((s) => s.kind === kind); }
+  /** Ways for somebody who may go everywhere, staff rooms included. */
+  get roam() { return (this.anywhere ??= new Nav(this.solid, ALIEN_R + 0.02)); }
 
   /** Push a circle out of every solid box (gives natural wall sliding). Mutates `p`. */
   collide(p, r) {

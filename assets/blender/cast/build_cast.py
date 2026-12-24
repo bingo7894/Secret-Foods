@@ -89,9 +89,9 @@ if 'sheet' in opt:
         for tag, turn, tilt in (('a', 0, 20), ('b', 150, 35)):
             for o in bpy.data.objects:
                 o.hide_render = o.name.split('.')[-1] in ('KO', 'Open')
-                if o.name in ('Raccoon.Body', 'Cupid.Body'):
+                if o.name in ('Raccoon.Body', 'Cupid.Body', 'Inspector.Body'):
                     o.rotation_euler.z = math.radians(turn)
-            look.sheet(os.path.join(d, f'crew_{tag}.png'), 2.4, 1.2, (1400, 700), tilt, (5.5, 0, 0.4))
+            look.sheet(os.path.join(d, f'crew_{tag}.png'), 3.4, 1.7, (1400, 700), tilt, (6.0, 0, 0.62))
         for o in bpy.data.objects:
             o.hide_render = False
     for i, part in enumerate(p for p in ('food', 'props', 'party') if p in bpy.data.collections):

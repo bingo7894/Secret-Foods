@@ -23,7 +23,7 @@ export class Party {
   constructor(view) {
     const { models, scene } = view;
     this.view = view;
-    this.kinds = { raccoon: carve(models.raccoon), cupid: carve(models.cupid) };
+    this.kinds = { raccoon: carve(models.raccoon), cupid: carve(models.cupid), inspector: carve(models.inspector) };
     this.light = { hemi: 1, key: 1, env: 1 };
     this.dark = this.glitz = this.float = this.cheer = 0;
     this.lampColor = new THREE.Color();

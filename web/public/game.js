@@ -117,7 +117,7 @@ export class OnlineGame {
       this.cmds = this.cmds.filter((c) => c[0] > ack);
       const old = this.me;
       this.me = { id: me.id, x: me.x, z: me.z, r: me.r, fx: me.fx, fz: me.fz, mv: me.mv, down: me.down, daze: me.daze, charge: me.charge, aim: me.aim, press: me.press, slip: me.slip };
-      this.crowd = { players: s.players.map((p) => ({ ...p })), customers: s.customers.map((c) => ({ ...c })), cop: s.cop && { ...s.cop } }; // to bump into, see predict()
+      this.crowd = { players: s.players.map((p) => ({ ...p })), customers: s.customers.map((c) => ({ ...c })), cop: s.cop && { ...s.cop }, clerk: s.inspect?.who && { ...s.inspect.who } }; // to bump into, see predict()
       this.full = !!me.held && !me.drag; // something to throw
       const body = me.drag && s.bodies.find((b) => b.id === me.drag);
       this.dragged = towed(body);

@@ -8,6 +8,9 @@
 //   cupid     a guest falls in love: they stare at the closest chef and pay double
 //   critic    one important guest who sees further, waits less and writes a review
 //   zero      no gravity: bodies weigh nothing, things fly far, the belt stands still
+//   thunder   a storm over the castle: with every clap of thunder all guests cover their eyes for a moment
+//   feast     the king treats the whole hall: everybody wants the same salad now, and it pays half as much again
+//   ghost     the castle ghost floats from guest to guest. Whoever it says BOO to is too scared to move or see for a while
 //   howler    a guest turns into a hungry monster that wants three plates of anything
 //
 // A running event is `sim.twist` = { id, soon, left, max, who }: first `soon` counts down (the warning), then `left`.
@@ -29,11 +32,19 @@ export const TWISTS = {
   cupid: { at: [0.8, 0.52, 0.24], soon: 3, last: 12, warn: 'CUPID TAKES AIM...', go: 'IN LOVE WITH THE CHEF! x2', sound: 'love' },
   zero: { at: [0.72, 0.42, 0.14], soon: 3, last: 10, warn: 'GRAVITY IS FAILING!', go: 'ZERO GRAVITY!', sound: 'float' },
   howler: { at: [0.52], soon: 3, last: 0, warn: 'SOMEBODY FEELS STRANGE...', go: 'THE HOWLER!', sound: 'howl' },
+  thunder: { at: [0.74, 0.44, 0.16], soon: 3, last: 15, warn: 'DARK CLOUDS OVER THE CASTLE...', go: 'THUNDERSTORM!', sound: 'thunder' },
+  feast: { at: [0.66, 0.3], soon: 4, last: 20, warn: 'THE KING RAISES HIS CUP...', go: 'RAINBOW SALAD FOR EVERYBODY! x1.5', sound: 'fanfare' },
+  ghost: { at: [0.78, 0.5, 0.12], soon: 3, last: 16, warn: 'IT IS GETTING COLD IN HERE...', go: 'THE CASTLE GHOST!', sound: 'float' },
   critic: { at: [0.62], free: true }, // comes in by the door, whatever else is going on
 };
 export const DARK_SIGHT = 0.35; // share of the usual range in a blackout
 export const LOVE_PAY = 2;
 export const HAPPY_PAY = 1.5;
+export const FEAST = 'rainbow'; // the king has simple tastes
+export const BOOM = 2.4; // seconds with the hands over the eyes
+const CLAP_EVERY = 4.6;
+export const FRIGHT = 5; // seconds a guest is petrified after a BOO
+const GHOST_SPEED = 2.5;
 export const CHAT_TIME = 5;
 export const WOLF_PLATES = 3;
 const HAPPY_PACE = 1.8;
@@ -59,7 +70,7 @@ export function groundOf(map, tw, q) {
 /** How far a guest sees right now, as a share of what their species can. */
 export function sightOf(sim, c) {
   const id = running(sim.twist);
-  return id === 'disco' ? 0 : (id === 'blackout' ? DARK_SIGHT : 1) * (c.vip ? CRITIC_SIGHT : 1) * (sim.extras.includes('candles') ? CANDLE_SIGHT : 1);
+  return id === 'disco' || sim.twist?.boom > 0 || c.fright > 0 ? 0 : (id === 'blackout' ? DARK_SIGHT : 1) * (c.vip ? CRITIC_SIGHT : 1) * (sim.extras.includes('candles') ? CANDLE_SIGHT : 1);
 }
 export const guestPace = (sim) => ({ zero: 0.7, tide: 0.85, happy: 1.15 })[running(sim.twist)] || 1;
 export const arrivalPace = (sim) => (running(sim.twist) === 'happy' ? HAPPY_PACE : 1);
@@ -105,6 +116,9 @@ function go(sim) {
   sim.sfx(T.sound);
   sim.popup(c || middle(sim), 2.1, T.go, tw.id === 'cupid' ? PINK : GOLD);
   if (tw.id === 'happy') sim.soda = sim.gear.includes('tank') ? 5 : 3;
+  if (tw.id === 'thunder') tw.clap = 0.6;
+  if (tw.id === 'ghost') Object.assign(tw, { ...middle(sim), r: 0, goal: 0 });
+  if (tw.id === 'feast') for (const g of sim.customers) if (g.table >= 0 && !g.served && !g.wolf && !g.vip && g.st !== S.PANIC && g.st !== S.LEAVING) { sim.order(g, FEAST); g.refused = ''; }
   if (tw.id === 'cupid') { c.love = T.last; sim.say(c, 'In love!', PINK); }
   if (tw.id === 'howler') { transform(sim, c); sim.twist = null; }
 }
@@ -124,12 +138,40 @@ export function updateTwists(sim, dt) {
     if (tw.soon > 0) { if ((tw.soon -= dt) <= 0) go(sim); }
     else {
       if (tw.id === 'tide') wash(sim, tw, dt);
+      if (tw.id === 'thunder') storm(sim, tw, dt);
+      if (tw.id === 'ghost') haunt(sim, tw, dt);
       if (tw.id === 'zero' && [...sim.players.values()].some((p) => p.drag && p.mv)) sim.tally.floated = 1;
       if ((tw.left -= dt) <= 0) stop(sim);
     }
   }
   if (sim.cfg.twists?.includes('raccoon')) updateRaccoon(sim, dt);
   for (const c of sim.customers) if (c.wolf && !c.served && (c.howl -= dt) <= 0) howl(sim, c);
+}
+
+// ------------------------------------------------------------------ thunderstorm
+function storm(sim, tw, dt) {
+  tw.boom = Math.max(0, (tw.boom || 0) - dt);
+  if ((tw.clap -= dt) > 0) return;
+  tw.clap = CLAP_EVERY;
+  tw.boom = BOOM;
+  sim.sfx('thunder');
+  sim.popup(middle(sim), 2.2, 'KABOOM! NOBODY DARES TO LOOK!', SKY);
+}
+
+// ------------------------------------------------------------------ the ghost
+/** It floats through walls, straight to whoever has not been scared yet. */
+function haunt(sim, tw, dt) {
+  const open = (c) => !(c.fright > 0) && !c.booed && !c.wolf && c.st !== S.PANIC && c.st !== S.LEAVING && c.st !== S.ENTERING;
+  let c = sim.customers.find((q) => q.id === tw.goal && open(q));
+  if (!c) c = sim.customers.filter(open).sort((a, b) => dist(a, tw) - dist(b, tw))[0];
+  tw.goal = c ? c.id : 0;
+  const to = c || middle(sim), d = dist(to, tw), k = Math.min(1, (GHOST_SPEED * dt) / (d || 1));
+  if (d > 0.1) { tw.r = lerpAngle(tw.r, Math.atan2(to.x - tw.x, to.z - tw.z), Math.min(1, dt * 6)); tw.x += (to.x - tw.x) * k; tw.z += (to.z - tw.z) * k; }
+  if (!c || d > 0.95) return;
+  Object.assign(c, { fright: FRIGHT, booed: true, notice: 0 }); // the same guest only falls for it once
+  sim.tally.boo++;
+  sim.sfx('boo');
+  sim.popup(c, 2.1, 'BOO!', SKY);
 }
 
 // ------------------------------------------------------------------ high tide
@@ -202,6 +244,7 @@ export function payFor(sim, c, base) {
   const { tally } = sim, id = running(sim.twist);
   let pay = base;
   if (id === 'happy') { pay = Math.round(pay * HAPPY_PAY); tally.happy++; }
+  if (id === 'feast' && c.dish === FEAST) { pay = Math.round(pay * HAPPY_PAY); tally.feast++; }
   if (c.love > 0) {
     pay *= LOVE_PAY;
     tally.loved++;
@@ -235,6 +278,7 @@ export function breakStreak(sim, c) {
   if (!c.vip || sim.tally.critic) return;
   sim.tally.critic = -1;
   sim.cash = Math.max(0, sim.cash - CRITIC_FINE);
+  sim.fine = Math.min(sim.fine, sim.cash);
   sim.popup(c, 2.3, `BAD REVIEW! -$${CRITIC_FINE}`, RED);
 }
 

@@ -2,12 +2,13 @@
 import * as THREE from 'three';
 import { K, BOAR, DEER, OCTO, P, PLATE, RECIPES } from '../shared/sim.js';
 import { part, uber } from './surfaces.js';
-import { Puppet, poseChef, poseCop, poseCupid, poseGuest, poseOut, poseRaccoon } from './puppet.js';
+import { Puppet, poseChef, poseCop, poseCupid, poseGuest, poseInspector, poseOut, poseRaccoon } from './puppet.js';
 
 export const NEWS = {
   job: ['Salads first', 'Most guests just want a salad. Chop vegetables, put them on a plate, serve. You may prepare before you open.'],
   knife: ['The secret recipe', 'Some orders need meat. Follow a guest who is alone, hold the knife key until the blade is up, then let go.'],
   stall: ['Restroom stall', 'Hide a body here when somebody comes. It wakes up after about 25 seconds, even if you take it out again.'],
+  inspector: ['Health inspector', 'Guests who see food on the floor may call one. Every piece they find costs up to half a star. Pick it up in time!'],
   deer: ['Deer', 'They see further than boars and keep looking around, even while they wash their face. Their meat makes the Venison Burger.'],
   soda: ['Chili soda', 'Three cans per shift. Serve one to a guest and they run to the restroom, or wait for their turn: only one fits in.'],
   rainbow: ['Rainbow Salad', 'Lettuce, tomato and carrot on one plate. Worth more than any other salad.'],
@@ -26,6 +27,15 @@ export const NEWS = {
   belt: ['Conveyor belt', 'Everything on it rides to the east: bodies, food and chefs. Let it do the dragging.'],
   special: ['Officer Special', 'The first officer can be cooked, and everybody takes that dish. Burn the radio within 12 seconds! Later officers wear helmets.'],
   finale: ['Everything at once', 'Six guests, couples, police and every tool you know. Good luck, chef.'],
+  cellar: ['The secret cellar', 'Drag a guest to the hook. There they never wake up, and nobody else knows this room. The chute leads down here.'],
+  hotdog: ['What is inside?', 'The pointed knife opens the zip of a guest on the hook. Out pop sausages for the new Boar Hot Dog! Grind the rest.'],
+  hook2: ['A second hook', 'Room for two. Hang one guest while you still work on the other. Nobody ever gets off a hook.'],
+  platter: ['Hunter Platter', 'Deer are stuffed with fine sausages. Grill them, then add lettuce and carrot.'],
+  noodles: ['Ink Noodles', 'Octo-folk are full of noodles, black as the night. The dearest dish on the menu.'],
+  donuts: ['And officers?', 'Knock one out and hang them up to find out. Every officer who comes later would love some of it.'],
+  ghost: ['Surprise: the castle ghost', 'It says BOO to one guest after the other. They freeze for five seconds and see nothing at all.'],
+  thunder: ['Surprise: thunderstorm', 'With every clap of thunder all guests cover their eyes for two seconds. That is your moment!'],
+  feast: ['Surprise: the king\'s feast', 'The king treats the whole hall: everybody wants a Rainbow Salad, and it pays half as much again.'],
   streak: ['Happy streak', 'From the third happy guest in a row every meal pays extra. A slow order or a scream ends it. Nobody takes a dish they did not order.'],
   blackout: ['Surprise: blackout', 'The lights go out twice. Guests see almost nothing then, so you can even knock out somebody at a table.'],
   happy: ['Surprise: happy hour', 'Every dish pays half as much again, guests pour in, and the soda machine is filled up. Have plates ready!'],
@@ -58,6 +68,7 @@ function scenes(view) {
     blackout: () => [[guest(DEER, 'shock'), 0.45, 0, 0.3, 0.2, 0.95], [chef({ charge: 1 }), -0.5, 0, -0.35, 0.8, 1]],
     happy: () => [[d.model('prop_soda_machine'), -0.5, 0, -0.3, 0.3, 1], [guest(BOAR, 'happy'), 0.6, 0, 0.1, -0.2, 0.9], [item(K.SODA), -0.1, 0, 0.75, 0.2, 1.9], [item(K.SODA), -0.5, 0, 0.8, -0.2, 1.9]],
     raccoon: () => [[posed(party.kinds.raccoon, poseRaccoon, { held: true, go: 0.3 }), 0, 0, 0, 0.45, 1.3], [item(K.CAP), 0.2, 0.52, 0.42, 0.45, 1.3]],
+    inspector: () => [[posed(party.kinds.inspector, poseInspector, { write: true, T: 0.4 }), 0, 0, 0, 0.42, 1], [item(K.TOMATO), 0.75, 0, 0.55, 0.3, 1.6]],
     disco: () => [[thing('disco_ball'), 0, 1.75, 0.3, 0, 0.75], [guest(BOAR, 'dance'), -0.55, 0, 0, 0.3, 0.9], [posed(kinds.cop[0], poseCop, { dance: true, T: 0.6 }), 0.55, 0, 0, -0.3, 0.9]],
     tide: () => [[part(water, '#2fb3d6', 0.25), 0, 0, 0, 0, 1], [out(BOAR), 0.75, 0.3, 0.05, 0.3 + Math.PI / 2, 0.85, -Math.PI / 2], [item(K.CAP), -0.55, 0.06, 0.55, 0.5, 1.5], [item(K.ANTLER), 0.35, 0.06, 0.75, 0.9, 1.3]],
     cupid: () => [[posed(party.kinds.cupid, poseCupid, { aim: 1 }), -0.35, 0.75, 0, 0.7, 1.25], [view.heartGeo, 0.75, 0.75, 0.2, 0, 1.7, 0, '#ff5fa2']],

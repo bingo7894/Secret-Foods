@@ -1,4 +1,4 @@
-// The ten levels: every map can be walked, the numbers make sense, nothing breaks. The bots are in campaign.js.
+// The levels: every map can be walked, the numbers make sense, nothing breaks. The bots are in campaign.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Sim, S, ACT, P, RECIPES, DT } from '../shared/sim.js';
@@ -12,7 +12,7 @@ import { run, seat, setup } from './kit.js';
 const numbers = LEVELS.map((_, i) => i + 1);
 
 test('level table: sane numbers, and nothing is used before it exists', () => {
-  const known = new Set(['belt', 'chute', 'dumpster', 'radio', 'sign', 'soda', 'stall', 'carrot', 'chop2', 'plate2', 'grill2']);
+  const known = new Set(['hook', 'hook2', 'belt', 'chute', 'dumpster', 'radio', 'sign', 'soda', 'stall', 'carrot', 'chop2', 'plate2', 'grill2']);
   const crate = { [P.LETTUCE]: 'lettuce', [P.TOMATO]: 'tomato', [P.CARROT]: 'carrot', [P.BUN]: 'bun' };
   LEVELS.forEach((l, i) => {
     assert.ok(WORLDS[l.world], l.name);

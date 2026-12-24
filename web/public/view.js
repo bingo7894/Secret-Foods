@@ -6,6 +6,7 @@ import {
   putTarget, cartSpot, reachFor, processTime, chopTime, cookTime, sodaMax, VISION_HALF_ANGLE, BURN_TIME, WAKE_WARNING,
 } from '../shared/sim.js';
 import { COP_VISION } from '../shared/police.js';
+import { INSPECT_VISION, isFood } from '../shared/inspector.js';
 import { levelConfig, mapFor } from '../shared/levels.js';
 import { shopTarget } from '../shared/market.js';
 import { DRESS_REACH, GIVE_REACH, SMOKE_R, TOY_TIME, gadgetOf } from '../shared/gadgets.js';
@@ -14,7 +15,7 @@ import { chatTarget, running } from '../shared/twists.js';
 import { arcY, catches, flight, tossSpot } from '../shared/toss.js';
 import { loadModels } from './models.js';
 import { fallen, makeSurfaces, part, merge, uber } from './surfaces.js';
-import { Puppet, carve, poseChef, poseCop, poseGuest, poseOut, poseRaccoon } from './puppet.js';
+import { Puppet, carve, poseChef, poseCop, poseGuest, poseInspector, poseOut, poseRaccoon } from './puppet.js';
 import { Larder } from './larder.js';
 import { Pictures } from './cards.js';
 import { BUILT, CHEFS_AT, Diner, makeEnvironment } from './diner.js';
@@ -333,7 +334,7 @@ export class View {
   drawArc(o, p, to, color, T) {
     const { bead, line, ring, dot, mark } = o.userData, { h } = flight(to.d), pos = line.geometry.attributes.position, half = bead.length * BEADS, run = (T * 1.6) % 1;
     for (let i = 0; i < BEADS; i++) {
-      const t = (i + run) / BEADS, x = lerp(p.x, to.x, t), y = arcY(1.5, to.y, h, t), z = lerp(p.z, to.z, t), r = 0.062 * Math.min(1, t * 6, (1 - t) * 9);
+      const t = (i + run) / BEADS, x = lerp(p.x, to.x, t), y = arcY(1.5, to.y, h, t), z = lerp(p.z, to.z, t), r = 0.078 * Math.min(1, t * 6, (1 - t) * 9);
       for (let j = 0; j < bead.length; j += 3) {
         const a = i * bead.length + j;
         for (const [at, s, back] of [[a, r * 1.55, 0.05], [a + half, r, 0]]) {
@@ -360,6 +361,13 @@ export class View {
     const g = new THREE.Group(), pup = new Puppet(this.kinds.cop[helmet ? 1 : 0], { rim: '#9fd0ff' }), fan = this.makeFan(COP_VISION), stars = this.makeStars();
     g.add(pup.mesh, fan, stars);
     g.userData = { pup, fan, stars, own: [pup, fan.material, fan.geometry], phase: 0 };
+    return g;
+  }
+
+  makeInspector() {
+    const g = new THREE.Group(), pup = new Puppet(this.party.kinds.inspector, { rim: '#c8fff0' }), fan = this.makeFan(INSPECT_VISION);
+    g.add(pup.mesh, fan);
+    g.userData = { pup, fan, own: [pup, fan.material, fan.geometry], phase: 0 };
     return g;
   }
 
@@ -918,7 +926,7 @@ export class View {
       if (!(c.aim > 0.1) || this.quiet) continue;
       const { menu } = this.cfg, foes = [...b.customers.filter((q) => q.st === S.PANIC && !q.stun), ...(b.cop?.helmet && !b.cop.stun ? [b.cop] : [])];
       const to = tossSpot(c, c.held[1], c.aim, { map, chefs, foes, stations: b.stations, menu, light: event === 'zero' });
-      const color = to.chef ? (catches(to.chef, c.held[1], menu) ? '#4dff7c' : '#ff3b2a') : to.station >= 0 ? '#4dff7c' : to.foe ? GOLD : '#ffffff';
+      const color = to.chef ? (catches(to.chef, c.held[1], menu) ? '#4dff7c' : '#ff3b2a') : to.station >= 0 ? '#4dff7c' : GOLD;
       this.drawArc(this.ent(`a${c.id}`, () => this.makeArc()), c, to, color, T);
     }
     /** Is this on top in the pocket of somebody close by? */
@@ -1081,6 +1089,30 @@ export class View {
       else this.label('cop', at && !c.helmet && !c.used ? hold(m, 'Hold [Space] from behind') : c.helmet ? 'Officer with helmet' : 'Officer', m.x, y, m.z, { cls: at && !c.helmet && !c.used ? 'act' : 'bad', size: 0.95 });
     }
 
+    // ---- the health inspector
+    if (b.inspect?.who) {
+      const c = b.inspect.who, q = a.inspect?.who, p = q?.id === c.id ? q : c, m = apart({ x: lerp(p.x, c.x, t), z: lerp(p.z, c.z, t), r: lerpAngle(p.r, c.r, t) }, {});
+      const o = this.ent(`h${c.id}`, () => this.makeInspector()), u = o.userData, run = c.st === 'run', y = 2.35;
+      o.position.set(m.x, 0, m.z);
+      o.rotation.set(0, m.r, 0);
+      u.phase += dt * (run ? 17 : 10);
+      u.go = lerp(u.go || 0, c.mv ? 1 : 0, Math.min(1, dt * 10));
+      party.hover(o, c.id, T);
+      u.pup.settle(dt, poseInspector(u.pup, { phase: u.phase, go: u.go, T, write: c.sees, shock: run ? 0 : c.horror, run, dance: event === 'disco' }));
+      u.fan.visible = c.st === 'walk' && event !== 'disco' && !this.quiet;
+      if (u.fan.visible) {
+        const f = u.fan.material.uniforms, hot = c.sees || c.horror > 0;
+        f.uCol.value.set(c.horror > 0 ? '#ff1c10' : c.sees ? (Math.sin(T * 12) > 0 ? '#ff5a2a' : '#ffb02e') : '#2fe0b0');
+        f.uT.value = T * (hot ? 2.2 : 0.8);
+        this.shapeCone(u.fan, m.x, m.z, m.r);
+      }
+      if (c.sees && chance(5)) fx.emit({ x: m.x + Math.sin(m.r) * 0.4, y: 1.15, z: m.z + Math.cos(m.r) * 0.4, spread: 0.12, vel: 0.5, up: 0.9, g: 2, life: 0.6, size: 0.1, color: ['#ffffff', '#ffcf3a'] });
+      if (run) this.label('clerk', 'Police! Police!', m.x, y, m.z, { cls: 'bad', size: 1.05 });
+      else if (c.horror > 0) ; // their cry says it all
+      else if (c.sees) this.label('clerk', 'Writing it down...', m.x, y, m.z, { cls: 'bad', size: 1 + 0.04 * Math.sin(T * 12) });
+      else this.label('clerk', c.st === 'leave' ? 'Goodbye!' : 'Health inspector', m.x, y, m.z, { cls: c.st === 'leave' && b.inspect.taken < 0.01 ? 'good' : '', size: 0.95 });
+    }
+
     // ---- knocked-out bodies
     for (const k of b.bodies) {
       let m = mix(a.bodies, k);
@@ -1149,6 +1181,11 @@ export class View {
       if (i.k === K.RADIO && !i.fly) { // it keeps calling
         o.position.y += Math.abs(Math.sin(T * 12)) * 0.06;
         if (chance(5)) fx.emit({ x: m.x, y: 0.5, z: m.z, vel: 0.5, up: 0.6, life: 0.7, size: 0.3, grow: 1.8, kind: BUBBLE, color: '#ff5a48' });
+      }
+      if (b.inspect && b.inspect.who?.st !== 'leave' && !i.fly && isFood(i.k) && !map.onBelt(i)) { // tidy up before they come!
+        const r = this.ent(`d${i.id}`, () => { const g = this.makeRing(0.3, 0.4, '#ff6a2a', 1.5); g.userData.own = [g.geometry, g.material]; return g; });
+        r.position.set(m.x, 0.04, m.z);
+        r.scale.setScalar(1 + 0.16 * Math.sin(T * 9));
       }
       if (picked('item', i) && !isEvidence(i.k)) this.label(`i${i.id}`, '[E] Pick up', m.x, m.y + 0.45, m.z, { cls: 'act', size: 0.9 });
     }

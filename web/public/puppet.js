@@ -484,6 +484,46 @@ export function poseCop(p, o) {
 }
 
 // ------------------------------------------------------------------ small visitors
+/** The health inspector. The clipboard lies flat in front while the left arm is at -1.2, see inspector() in people.py. o: phase, go, T, write, shock 0..1, run, dance, look */
+export function poseInspector(p, o) {
+  const { T, go } = o, s = Math.sin(o.phase);
+  p.rest();
+  p.walk(o.phase, go, o.run ? 1.15 : 0.7, o.run ? 0.12 : 0.05);
+  if (o.dance) { groove(p, T, false); return 24; }
+  if (o.run) { // for the police!
+    p.turn('ArmL', -2.5 + Math.sin(T * 21) * 0.3, 0, 0.25);
+    p.turn('ArmR', -2.5 - Math.sin(T * 21) * 0.3, 0, -0.25);
+    p.turn('Body', 0.16);
+    p.turn('Head', -0.12, 0, Math.sin(T * 15) * 0.12);
+    p.show('Eyes', 1.15);
+    p.brows(-1);
+    return 22;
+  }
+  p.turn('ArmL', -1.2, 0, -0.12);
+  if (o.shock > 0) { // cannot believe what they see
+    p.turn('ArmR', -2.2, 0, 0.7);
+    p.turn('Body', -0.14);
+    p.turn('Head', -0.1, 0, Math.sin(T * 30) * 0.05);
+    p.show('Eyes', 1.22);
+    p.show('Top', 1.06);
+    p.move('Top', 0, 0.06, 0);
+    p.brows(-1);
+    return 24;
+  }
+  if (o.write) { // a glance at the floor, then down it goes
+    const w = Math.sin(T * 2.6) > -0.35;
+    p.turn('ArmR', -1.15 + Math.sin(T * 26) * 0.07 * w, 0, 0.42 + Math.sin(T * 13) * 0.1 * w);
+    p.turn('Head', w ? 0.34 : 0.06, w ? 0.14 : 0, w ? 0 : Math.sin(T * 9) * 0.1);
+    p.turn('Body', 0.07);
+    p.brows(1);
+    return 20;
+  }
+  p.turn('ArmR', go > 0.2 ? s * 0.6 : -0.9, 0, go > 0.2 ? -0.1 : 0.3);
+  if (go < 0.3) p.turn('Head', 0.08, Math.sin(T * 1.9) * 0.28);
+  p.brows(0.4);
+  return 18;
+}
+
 /** o: phase, go, T, held (runs off with something), beg (sits up and looks hungry) */
 export function poseRaccoon(p, o) {
   const { T, go } = o, s = Math.sin(o.phase);
