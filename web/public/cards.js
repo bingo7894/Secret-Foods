@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { K, BOAR, DEER, OCTO, P, PLATE, RECIPES } from '../shared/sim.js';
 import { part, uber } from './surfaces.js';
 import { bolt, hookPost } from './castle.js';
+import { burst } from './fair.js';
 import { Gore, Guts } from './butcher.js';
 import { poseBot } from './machines.js';
 import { Puppet, poseChef, poseCop, poseCupid, poseGuest, poseHang, poseInspector, poseOut, poseRaccoon } from './puppet.js';
@@ -40,6 +41,9 @@ export const NEWS = {
   ghost: ['Surprise: the castle ghost', 'It says BOO to one guest after the other. They freeze for five seconds and see nothing at all.'],
   thunder: ['Surprise: thunderstorm', 'With every clap of thunder all guests cover their eyes for two seconds. That is your moment!'],
   feast: ['Surprise: the king\'s feast', 'The king treats the whole hall: everybody wants a Rainbow Salad, and it pays half as much again.'],
+  chair: ['The massage chair', 'Guests love it and shut their eyes. Pull the lever and they are fried to the bone. Nobody wakes up from that.'],
+  thighs: ['Thunder Thighs', 'Two crispy thighs come off the chair, ready for the plate. Any guest will do. Mop up the ash that is left.'],
+  fireworks: ['Surprise: fireworks', 'All guests look up for nine seconds and see nothing else. The police and the inspector still look at you.'],
   streak: ['Happy streak', 'From the third happy guest in a row every meal pays extra. A slow order or a scream ends it. Nobody takes a dish they did not order.'],
   blackout: ['Surprise: blackout', 'The lights go out twice. Guests see almost nothing then, so you can even knock out somebody at a table.'],
   happy: ['Surprise: happy hour', 'Every dish pays half as much again, guests pour in, and the soda machine is filled up. Have plates ready!'],
@@ -88,6 +92,9 @@ function scenes(view) {
     ghost: () => [[party.ghostGeo, -0.5, 0.35, 0.1, 0.5, 1], [guest(BOAR, 'fright'), 0.62, 0, 0, -0.5, 0.95]],
     thunder: () => [[bolt(), -0.75, 1.0, -0.2, 0.25, 1.15, 0, '#ffd23f'], [guest(DEER, 'cover'), 0.3, 0, 0, -0.1, 0.95]],
     feast: () => [[item(PLATE + RECIPES.rainbow.parts), -0.62, 0, 0.35, 0.3, 1.7], [guest(BOAR, 'happy'), 0.3, 0, -0.2, 0.1, 0.95], [view.heartGeo, -0.62, 1.1, 0.3, 0, 1.2, 0, '#ffb01f']],
+    chair: () => [[view.rides.portrait('chair', BOAR), 0, 0, 0, 0.4, 1]],
+    thighs: () => [[item(PLATE + RECIPES.thighs.parts), 0, 0, 0, 0.35, 1]],
+    fireworks: () => [[guest(DEER, 'gaze'), 0, 0, 0, 0.3, 0.95], [burst(), -0.95, 1.35, -0.5, 0, 0.55, 0, '#ff4f86'], [burst(), 0.95, 1.6, -0.5, 0.4, 0.7, 0, '#ffb01f'], [burst(), -0.1, 2.35, -0.9, 0.8, 0.45, 0, '#28b6e8']],
     nosy: () => [[guest(DEER, 'look'), 0.35, 0, 0, 0.3, 1], [view.gooGeo, -0.75, 0, 0.6, 0.6, 0.7, 0, '#b54cff']],
     warn: () => [[guest(BOAR, 'panic', { go: 1 }), -0.5, 0, 0, 0.7, 0.95], [guest(OCTO, 'shock'), 0.6, 0, 0.1, -0.4, 0.95]],
     streak: () => [[salad, -0.95, 0, 0, 0.3, 1], [salad, 0, 0.32, 0, 0.3, 1.25], [salad, 1.1, 0.72, 0, 0.3, 1.5], [view.heartGeo, -0.95, 0.85, 0, 0, 0.9, 0, '#ff9d00'], [view.heartGeo, 0, 1.35, 0, 0, 1.2, 0, '#ff7a1c'], [view.heartGeo, 1.1, 1.95, 0, 0, 1.5, 0, '#ff4a3d']],
@@ -130,7 +137,7 @@ function scenes(view) {
   };
 }
 /** Pictures of dishes ('dish:boar') and of what goes on a plate ('part:16'). Meat is shown raw, that tells the animal best. */
-const PART_ITEM = { [P.LETTUCE]: K.LETTUCE, [P.TOMATO]: K.TOMATO, [P.CARROT]: K.CARROT, [P.BUN]: K.BUN, [P.BOAR]: K.RAW_BOAR, [P.DEER]: K.RAW_DEER, [P.OCTO]: K.RAW_OCTO, [P.COP]: K.RAW_COP, [P.LINK_BOAR]: K.LINK_BOAR, [P.LINK_DEER]: K.LINK_DEER, [P.INK]: K.INK_OCTO };
+const PART_ITEM = { [P.LETTUCE]: K.LETTUCE, [P.TOMATO]: K.TOMATO, [P.CARROT]: K.CARROT, [P.BUN]: K.BUN, [P.BOAR]: K.RAW_BOAR, [P.DEER]: K.RAW_DEER, [P.OCTO]: K.RAW_OCTO, [P.COP]: K.RAW_COP, [P.LINK_BOAR]: K.LINK_BOAR, [P.LINK_DEER]: K.LINK_DEER, [P.INK]: K.INK_OCTO, [P.THIGH]: K.THIGH, [P.FACE]: K.FACE, [P.BRAIN]: K.BRAIN };
 
 /** Renders the real models into small pictures, each one once. */
 export class Pictures {

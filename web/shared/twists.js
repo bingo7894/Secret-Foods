@@ -10,6 +10,7 @@
 //   zero      no gravity: bodies weigh nothing, things fly far, the belt stands still
 //   thunder   a storm over the castle: with every clap of thunder all guests cover their eyes for a moment
 //   feast     the king treats the whole hall: every salad order becomes the same salad, and it pays half as much again
+//   fireworks everybody at the fair looks up and nobody sees what goes on down here
 //   ghost     the castle ghost floats from guest to guest. Whoever it says BOO to is too scared to move or see for a while
 //   howler    a guest turns into a hungry monster that wants three plates of anything
 //
@@ -35,6 +36,7 @@ export const TWISTS = {
   thunder: { at: [0.74, 0.44, 0.16], soon: 3, last: 15, warn: 'DARK CLOUDS OVER THE CASTLE...', go: 'THUNDERSTORM!', sound: 'thunder' },
   feast: { at: [0.66, 0.3], soon: 4, last: 20, warn: 'THE KING RAISES HIS CUP...', go: 'RAINBOW SALAD FOR EVERYBODY! x1.5', sound: 'fanfare' },
   ghost: { at: [0.78, 0.5, 0.12], soon: 3, last: 16, warn: 'IT IS GETTING COLD IN HERE...', go: 'THE CASTLE GHOST!', sound: 'float' },
+  fireworks: { at: [0.76, 0.44, 0.14], soon: 3, last: 9, warn: 'THE FIREWORKS ARE ABOUT TO START...', go: 'FIREWORKS! EVERYBODY LOOKS UP!', sound: 'rocket' },
   critic: { at: [0.62], free: true }, // comes in by the door, whatever else is going on
 };
 export const DARK_SIGHT = 0.35; // share of the usual range in a blackout
@@ -43,6 +45,7 @@ export const HAPPY_PAY = 1.5;
 export const FEAST = 'rainbow'; // the king has simple tastes
 export const BOOM = 2.4; // seconds with the hands over the eyes
 const CLAP_EVERY = 4.6;
+export const ROCKET_EVERY = 0.85;
 export const FRIGHT = 5; // seconds a guest is petrified after a BOO
 const GHOST_SPEED = 2.5;
 export const CHAT_TIME = 5;
@@ -70,7 +73,7 @@ export function groundOf(map, tw, q) {
 /** How far a guest sees right now, as a share of what their species can. */
 export function sightOf(sim, c) {
   const id = running(sim.twist);
-  return id === 'disco' || sim.twist?.boom > 0 || c.fright > 0 ? 0 : (id === 'blackout' ? DARK_SIGHT : 1) * (c.vip ? CRITIC_SIGHT : 1) * (sim.extras.includes('candles') ? CANDLE_SIGHT : 1);
+  return id === 'disco' || id === 'fireworks' || sim.twist?.boom > 0 || c.fright > 0 || c.on ? 0 : (id === 'blackout' ? DARK_SIGHT : 1) * (c.vip ? CRITIC_SIGHT : 1) * (sim.extras.includes('candles') ? CANDLE_SIGHT : 1);
 }
 export const guestPace = (sim) => ({ zero: 0.7, tide: 0.85, happy: 1.15 })[running(sim.twist)] || 1;
 export const arrivalPace = (sim) => (running(sim.twist) === 'happy' ? HAPPY_PACE : 1);
@@ -117,6 +120,7 @@ function go(sim) {
   sim.popup(c || middle(sim), 2.1, T.go, tw.id === 'cupid' ? PINK : GOLD);
   if (tw.id === 'happy') sim.soda = sim.gear.includes('tank') ? 5 : 3;
   if (tw.id === 'thunder') tw.clap = 0.6;
+  if (tw.id === 'fireworks') tw.clap = ROCKET_EVERY;
   if (tw.id === 'ghost') Object.assign(tw, { ...middle(sim), r: 0, goal: 0 });
   if (tw.id === 'feast') for (const g of sim.customers) if (g.meat < 0 && g.table >= 0 && !g.served && !g.wolf && !g.vip && g.st !== S.PANIC && g.st !== S.LEAVING) { sim.order(g, FEAST); g.refused = ''; }
   if (tw.id === 'cupid') { c.love = T.last; sim.say(c, 'In love!', PINK); }
@@ -140,6 +144,7 @@ export function updateTwists(sim, dt) {
       if (tw.id === 'tide') wash(sim, tw, dt);
       if (tw.id === 'thunder') storm(sim, tw, dt);
       if (tw.id === 'ghost') haunt(sim, tw, dt);
+      if (tw.id === 'fireworks' && (tw.clap -= dt) <= 0) { tw.clap = ROCKET_EVERY; sim.sfx('rocket'); }
       if (tw.id === 'zero' && [...sim.players.values()].some((p) => p.drag && p.mv)) sim.tally.floated = 1;
       if ((tw.left -= dt) <= 0) stop(sim);
     }

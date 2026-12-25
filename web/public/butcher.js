@@ -17,15 +17,15 @@ const ease = (t) => t * t * (3 - 2 * t);
 const lerp = (a, b, t) => a + (b - a) * t;
 
 // ------------------------------------------------------------------ measuring a character
-const boneOf = (kind, name) => kind.bones.findIndex((b) => b.name === name);
+export const boneOf = (kind, name) => kind.bones.findIndex((b) => b.name === name);
 /** The corners of one part of a character, from the middle of bone `from`. */
-function bounds(kind, name, from = name, keep = () => true) {
+export function bounds(kind, name, from = name, keep = () => true) {
   const id = boneOf(kind, name), { p } = kind.bones[boneOf(kind, from)], { position: v, skinIndex: s } = kind.geo.attributes, box = new THREE.Box3(), q = new THREE.Vector3();
   for (let i = 0; i < v.count; i++) if (s.array[i * 4] === id && keep(q.fromBufferAttribute(v, i))) box.expandByPoint(q.sub(p));
   return box;
 }
 /** How far the front of a part sticks out at (x, y), seen from its bone. Smoothed, so that belts and buttons do not poke through what lies on top. */
-function front(kind, name) {
+export function front(kind, name) {
   const id = boneOf(kind, name), { p } = kind.bones[id], { position: { array: v }, skinIndex: { array: skin } } = kind.geo.attributes, ix = kind.geo.index.array, b = bounds(kind, name), NX = 18, NY = 24, W = NX + 1, GAP = -9;
   const [x0, y0, w, h] = [b.min.x, b.min.y, b.max.x - b.min.x, b.max.y - b.min.y];
   let z = new Float32Array(W * (NY + 1)).fill(GAP), next = z.slice();
@@ -115,7 +115,7 @@ function wound(kind, sp) {
 
 // ------------------------------------------------------------------ the face
 /** Where both eyes are, how large, and how far they look outwards. Measured on the dizzy eyes. */
-function eyes(kind) {
+export function eyes(kind) {
   const b = bounds(kind, 'KO', 'Head', (q) => q.x > 0.02), c = b.getCenter(new THREE.Vector3()), s = b.getSize(new THREE.Vector3());
   return { x: c.x, y: c.y, z: b.max.z - s.z * 0.42, r: Math.min(s.x, s.y) * 0.56, turn: Math.atan2(s.z * 0.55, s.x) };
 }
@@ -315,11 +315,11 @@ export function splashes(kind, sp) {
 // ------------------------------------------------------------------ the cellar
 const [IRON, RUST, OAK, WET] = ['#4a4668', '#7d5a5c', '#5c3d42', '#40183f'];
 /** A puddle that has been there for years: flat, with a wavy edge. */
-function stain(x, z, r, seed = 0, squeeze = 1) {
+export function stain(x, z, r, seed = 0, squeeze = 1) {
   const n = 26, s = new THREE.Shape(Array.from({ length: n }, (_, i) => { const a = (i / n) * Math.PI * 2, k = r * (0.82 + 0.13 * Math.sin(a * 3 + seed) + 0.09 * Math.sin(a * 5 + seed * 2.3) + 0.05 * Math.sin(a * 9 + seed)); return new THREE.Vector2(Math.cos(a) * k, Math.sin(a) * k * squeeze); }));
   return at(new THREE.ShapeGeometry(s, 1).rotateX(-Math.PI / 2), x, 0, z);
 }
-function skull(add, x, y, z, turn, r = 0.13) {
+export function skull(add, x, y, z, turn, r = 0.13) {
   const put = (g, ...look) => add(at(g, x, y, z, 0, turn), ...look);
   put(at(ball(1, 16, 12).scale(r, r * 0.92, r * 1.02), 0, r * 0.95, 0), BONE, 0.6);
   put(at(slab(r * 1.05, r * 0.55, r * 0.75, r * 0.16), 0, r * 0.3, r * 0.42), BONE, 0.6);
@@ -330,12 +330,12 @@ function skull(add, x, y, z, turn, r = 0.13) {
   put(at(new THREE.ConeGeometry(r * 0.13, r * 0.2, 3), 0, r * 0.62, r * 0.98, -0.2), PIT, 0.9);
   for (let i = 0; i < 4; i++) put(at(slab(r * 0.15, r * 0.2, r * 0.06, r * 0.02), (i - 1.5) * r * 0.22, r * 0.12, r * 0.8), '#fff8e2', 0.5);
 }
-function bone(add, x, y, z, turn, len = 0.3, tilt = 0) {
+export function bone(add, x, y, z, turn, len = 0.3, tilt = 0) {
   const put = (g) => add(at(g, x, y, z, 0, turn, tilt), BONE, 0.6);
   put(at(cyl(0.02, 0.02, len, 8), 0, 0, 0, 0, 0, Math.PI / 2));
   for (const s of [-1, 1]) for (const q of [-1, 1]) put(at(ball(0.03, 9, 7), (s * len) / 2, 0.004, q * 0.02));
 }
-function candle(add, x, y, z, h) {
+export function candle(add, x, y, z, h) {
   add(at(cyl(0.035, 0.045, h, 10), x, y + h / 2, z), '#a8344a', 0.4);
   add(at(ball(1, 10, 6).scale(0.075, 0.02, 0.075), x, y + 0.012, z), '#8e2a40', 0.3);
   add(at(ball(1, 8, 8).scale(0.018, 0.045, 0.018), x, y + h + 0.05, z), '#ffb040', 0.5, 0, 3);
@@ -406,7 +406,7 @@ export function den(d) {
 // ------------------------------------------------------------------ a close look
 const NEAR = 1; // the layer that only the close-up draws
 /** What is behind and below somebody on a hook, seen from close up. Origin on the floor below them. */
-function backdrop(side) {
+export function backdrop(side) {
   const [add, done] = kit();
   for (let row = 0; row < 7; row++) for (let i = 0; i < 9; i++) {
     const w = 0.62, x = (i - 4) * w + (row % 2) * 0.31, k = rnd(i + row * 9, 2);
@@ -424,10 +424,23 @@ function backdrop(side) {
   for (const [x, z, h] of [[-0.68, -0.78, 0.2], [-1.12, -0.5, 0.3], [1.62, -0.6, 0.24]]) candle(add, side * x, 0, z, h);
   return merge([done(), hookPost(side).translate(side * 0.24, 0, -0.16)]);
 }
+/** How the close-up looks at somebody on a hook. face 0..1: go closer, up to the face. jerk: somebody pulls right now. */
+export function hookShot(side, T, { face = 0, jerk = 0, calm = false }) {
+  const k = ease(face), sway = calm ? 0 : 1;
+  return {
+    x: side * lerp(0.4, 0.02, k), y: lerp(1.1, 1.46, k) + Math.sin(T * 47) * 0.012 * jerk * sway, z: 0, turn: side * lerp(-0.06, -0.2, k) + Math.sin(T * 0.7) * 0.03 * sway, up: lerp(0.2, 0.05, k),
+    far: lerp(5, 3.2, k) - jerk * 0.12 * sway, roll: side * lerp(-0.02, 0.09, k) + jerk * 0.012 * sway,
+  };
+}
+/** Red, and it does not hold still while somebody works there. */
+export function hookLight(side, T, { busy, calm, rich }) {
+  const v = Math.sin(T * 23) * Math.sin(T * 7.3), flick = calm ? 1 : busy && v > 0.55 ? 0.3 : 0.86 + 0.14 * v;
+  return { hemi: ['#9c90c8', rich ? 0.5 : 0.8], key: [rich ? '#ffd2b8' : '#ff9a86', (rich ? 1.15 : 1.5) * flick], rim: ['#ff1f3a', 3.4 * flick], lamp: ['#ff4a2c', 9 * flick], at: [side * 0.3, 2.35, 0.75], env: 0.16 };
+}
 
 /**
- * A round window that opens above the cellar while a chef of this screen works at a hook. It needs no picture of its own: around the
- * circle the depth buffer is filled up first, so whatever is drawn after that stays inside.
+ * A round window that opens while a chef of this screen does something to a guest that everybody wants to see. It needs no picture of
+ * its own: around the circle the depth buffer is filled up first, so whatever is drawn after that stays inside.
  */
 export class Lens {
   constructor(scene, mat) {
@@ -435,12 +448,13 @@ export class Lens {
     this.n = this.who = -1;
     this.left = this.size = this.zoom = this.splat = 0;
     this.near = []; // everything it shows of the game itself
+    this.rooms = {}; // what is behind it, one for each kind of work
     this.cam = new THREE.PerspectiveCamera(27, 1, 0.5, 20);
     this.cam.layers.set(NEAR);
     const only = (g, m, order) => { const o = new THREE.Mesh(g, m); o.layers.set(NEAR); o.frustumCulled = o.visible = false; o.renderOrder = order; scene.add(o); return o; };
     const flat = (z) => `varying vec2 vP; void main() { vP = position.xy; gl_Position = vec4(position.xy, ${z}, 1.0); }`;
     this.hole = only(new THREE.RingGeometry(1, 1.5, 72), new THREE.ShaderMaterial({ colorWrite: false, depthFunc: THREE.AlwaysDepth, vertexShader: flat('-0.9999'), fragmentShader: 'varying vec2 vP; void main() { gl_FragColor = vec4(0.0); }' }), -20);
-    this.room = [1, -1].map((side) => only(backdrop(side), mat, 0));
+    this.room = (key, make) => (this.rooms[key] ??= only(make(), mat, 0)); // built the first time, better do that ahead
     this.glass = only(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
       transparent: true, depthTest: false, depthWrite: false,
       uniforms: { uP: { value: 0 }, uT: { value: 0 }, uSplat: { value: 0 }, uGoo: { value: new THREE.Color() }, uSide: { value: 1 } },
@@ -473,39 +487,38 @@ export class Lens {
   get on() { return this.size > 0.02; }
   /** At once, for a new level. */
   shut() { this.left = this.size = 0; this.show([]); }
-  /** The things from the game that can be seen in it, from now on. */
-  show(list) {
+  /** The things from the game that can be seen in it from now on, in front of the room `key`, whose floor is at `at`. */
+  show(list, key = '', at = null) {
     for (const o of this.near) o.traverse((q) => q.layers.disable(NEAR));
     this.near = list.filter(Boolean);
     for (const o of this.near) o.traverse((q) => q.layers.enable(NEAR));
-    for (const o of [this.hole, this.glass, ...this.room]) o.visible = !!this.near.length;
+    for (const o of [this.hole, this.glass]) o.visible = !!this.near.length;
+    for (const [k, o] of Object.entries(this.rooms)) {
+      o.visible = !!this.near.length && k === key;
+      if (o.visible) o.position.set(at.x, at.y, at.z);
+    }
+    if (at) this.at = at;
   }
-  /** Look at `at` = { x, y, z, side }: the floor below somebody. face 0..1: go closer, up to the face. */
-  aim(at, T, { face = 0, jerk = 0, calm = false }) {
-    const k = ease(face), sway = calm ? 0 : 1, a = at.side * lerp(-0.06, -0.2, k) + Math.sin(T * 0.7) * 0.03 * sway, far = lerp(5, 3.2, k) - jerk * 0.12 * sway;
-    const x = at.x + at.side * lerp(0.4, 0.02, k), y = at.y + lerp(1.1, 1.46, k) + Math.sin(T * 47) * 0.012 * jerk * sway, up = lerp(0.2, 0.05, k);
-    this.cam.position.set(x + Math.sin(a) * Math.cos(up) * far, y + Math.sin(up) * far, at.z + Math.cos(a) * Math.cos(up) * far);
-    this.cam.lookAt(x, y, at.z);
-    this.cam.rotateZ(at.side * lerp(-0.02, 0.09, k) + jerk * 0.012 * sway);
-    this.cam.updateMatrixWorld();
-    this.room.forEach((m, i) => { m.visible = !!this.near.length && (i === 0) === at.side > 0; m.position.set(at.x, at.y, at.z); });
+  /** Look at (x, y, z), seen from the floor of the room, out of the direction `turn` and `up`, `far` away. */
+  aim({ x, y, z, turn, up, far, roll = 0 }) {
+    const { cam, at: o } = this;
+    cam.position.set(o.x + x + Math.sin(turn) * Math.cos(up) * far, o.y + y + Math.sin(up) * far, o.z + z + Math.cos(turn) * Math.cos(up) * far);
+    cam.lookAt(o.x + x, o.y + y, o.z + z);
+    cam.rotateZ(roll);
+    cam.updateMatrixWorld();
   }
   /**
-   * Draw it into `target` (or on the screen), over what is there. x, y, r: where, in CSS pixels from the top left. `lights` of the set are
-   * turned down and red for this one picture; `fx` are the particles, whose size depends on the camera.
+   * Draw it into `target` (or on the screen), over what is there. x, y, r: where, in CSS pixels from the top left. The lights of the set
+   * change for this one picture: `this.light` = { hemi, key, rim, lamp: [colour, strength], at: where the lamp is, env: reflections }.
+   * `fx` are the particles, whose size depends on the camera.
    */
-  draw({ renderer, scene, fx, dpr }, target, { x, y, r }, { hemi, key, rim, lamp }, { T, busy, calm }) {
+  draw({ renderer, scene, fx, dpr }, target, { x, y, r }, { hemi, key, rim, lamp }) {
     const size = r * (this.size + Math.sin(Math.min(this.size, 1) * Math.PI) * 0.12), d = Math.max(4, Math.round(size * 2 * dpr)), X = Math.round((x - size) * dpr), Y = Math.round((innerHeight - y - size) * dpr);
     const was = [hemi, key, rim, lamp].map((l) => [l, l.intensity, l.color.clone(), l.position.clone()]), { environmentIntensity: env } = scene, scale = fx.mat.uniforms.uScale, old = scale.value, auto = renderer.autoClear;
-    const v = Math.sin(T * 23) * Math.sin(T * 7.3), flick = calm ? 1 : busy && v > 0.55 ? 0.3 : 0.86 + 0.14 * v, rich = lamp.visible;
-    const light = (l, c, k) => { l.color.set(c); l.intensity = k; };
-    light(hemi, '#9c90c8', rich ? 0.5 : 0.8);
-    light(key, rich ? '#ffd2b8' : '#ff9a86', (rich ? 1.15 : 1.5) * flick);
-    light(rim, '#ff1f3a', 3.4 * flick);
-    light(lamp, '#ff4a2c', 9 * flick);
-    const side = this.room[0].visible ? 1 : -1, { position: o } = this.room[0];
-    lamp.position.set(o.x + side * 0.3, o.y + 2.35, o.z + 0.75);
-    scene.environmentIntensity = 0.16;
+    const { light, at: o } = this;
+    for (const [l, [c, k]] of [[hemi, light.hemi], [key, light.key], [rim, light.rim], [lamp, light.lamp]]) { l.color.set(c); l.intensity = k; }
+    lamp.position.set(o.x + light.at[0], o.y + light.at[1], o.z + light.at[2]);
+    scene.environmentIntensity = light.env;
     scale.value = d / Math.tan((this.cam.fov * Math.PI) / 360) / 2;
     renderer.autoClear = scene.matrixWorldAutoUpdate = false;
     if (target) {

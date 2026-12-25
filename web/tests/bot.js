@@ -35,6 +35,8 @@ export class Bot extends Cook {
   study() {
     const { sim, p } = this, { map, lesson } = sim, star = sim.customers.find((c) => c.id === sim.star), drop = { at: () => p, act: ACT.TOSS };
     if (lesson === 'unzip') return p.held ? drop : this.use(sim.stations.find((s) => s.kind === 'hook' && s.body && !s.body.flat) || sim.stations[map.station('hook')]);
+    if (lesson === 'zap') return p.held ? drop : star?.on === 'chair' ? this.use(sim.stations[map.station('chair')]) : null;
+    if (lesson === 'legs') return this.use(p.held ? sim.stations.find((s) => s.kind === 'plate' && !s.item) || sim.stations[map.station('incinerator')] : sim.stations[map.station('chair')]);
     if (lesson === 'hang') {
       if (p.drag) return this.use(this.down(p) || sim.stations.find((s) => s.kind === 'hook' && !s.body));
       if (p.held) return drop;

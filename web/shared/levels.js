@@ -6,7 +6,7 @@
 //   prep    seconds to get ready before the doors open             pair   every nth arrival is a couple
 //   max     guests inside at once, those who eat included          rude   chance that a guest is rude (never with police)
 //   crowd   how many of them should be waiting for food: for a chef who struggles, and for one who keeps up (see wish in sim.js)
-//   hungry  every second order is meat, elsewhere every third
+//   hungry  every second order is meat, a filling or something off a ride, elsewhere every third
 //   spawn   seconds between two arrivals, about                    police 1 = stunned by a blow, 2 = can be cooked once
 //   brains  1 to 3, how clever the guests are, see minds.js
 //   notice  seconds a guest must keep evidence in sight before it sinks in
@@ -19,7 +19,7 @@
 import { makeMap, shopMap } from './world.js';
 
 const [BOAR, DEER, OCTO] = [0, 1, 2];
-export const WORLDS = ['Roadside diner', 'Seaside grill', 'Moon base', 'Old castle'];
+export const WORLDS = ['Roadside diner', 'Seaside grill', 'Moon base', 'Old castle', 'Midnight fair'];
 const ALL = ['garden', 'crunch', 'rainbow', 'boar', 'deer', 'octo'];
 const PRO = ['carrot', 'chop2', 'plate2', 'grill2'];
 
@@ -66,6 +66,10 @@ export const LEVELS = [
   { name: 'Midnight Feast', world: 3, map: 'castle', tables: 5, has: ['soda', 'chute', 'well', 'hook', 'hook2', 'sign', 'radio', ...PRO], mix: [OCTO, DEER, BOAR], menu: ['garden', 'crunch', 'rainbow', 'boar', 'deer', 'octo', 'hotdog', 'platter', 'noodles'], meats: 2, hungry: true, police: 2, checkin: 0.55, prep: 30, pair: 5, max: 6, crowd: [2.1, 4.1], brains: 3, spawn: 6.5, patience: 70, escape: 40, notice: 1.0, lull: 8, time: 210, stars: [330, 760, 1400],
     news: ['noodles', 'donuts', 'ghost'], lessons: [],
     twists: ['ghost', 'thunder', 'feast'], dares: [{ text: 'Find out what an officer is stuffed with', key: 'donuts', need: 1 }, { text: 'Serve 8 happy guests in a row', key: 'best', need: 8 }] },
+
+  { name: 'Shock Therapy', world: 4, map: 'fair', tables: 4, has: ['stall', 'dumpster', 'soda', 'sign', 'chair', ...PRO], mix: [BOAR, DEER, OCTO], menu: [...ALL, 'thighs'], meats: 2, hungry: true, police: 1, prep: 30, max: 5, crowd: [1.8, 3.6], brains: 2, spawn: 7.5, patience: 74, escape: 35, notice: 1.25, lull: 10, time: 200, stars: [280, 620, 1100],
+    news: ['chair', 'thighs', 'fireworks'], lessons: ['zap', 'legs'],
+    twists: ['fireworks'], dares: [{ text: 'Give 3 guests the special massage', key: 'fried', need: 3 }, { text: 'Get rid of a guest during the fireworks', key: 'rocket', need: 1 }] },
 ];
 
 export const clampLevel = (n) => Math.min(Math.max(Math.trunc(n) || 1, 1), LEVELS.length);

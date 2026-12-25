@@ -61,7 +61,7 @@ export function useItem(sim, p) {
     sim.sfx('love');
     sim.popup(c, 1.5, 'CAKE! ALL THE TIME IN THE WORLD!', PINK);
   } else if (id === 'disguise') {
-    const b = p.drag || sim.nearest(sim.bodies, p, DRESS_REACH, (q) => !q.hidden && !q.cart && !(q.fancy > 0)) || sim.nearest(sim.bodies, p, DRESS_REACH, (q) => !q.hidden && !q.cart);
+    const b = p.drag || sim.nearest(sim.bodies, p, DRESS_REACH, (q) => !q.hidden && !q.cart && !q.stuck && !(q.fancy > 0)) || sim.nearest(sim.bodies, p, DRESS_REACH, (q) => !q.hidden && !q.cart && !q.stuck);
     if (!b || b.cart) return nope(p, b ? 'NOBODY SEES IT UNDER THE CLOTH!' : 'STAND BESIDE A BODY!');
     if (b.fancy > 0) return nope(b, 'ALREADY PERFECT!');
     b.fancy = DISGUISE_TIME;

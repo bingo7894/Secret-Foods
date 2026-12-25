@@ -8,10 +8,12 @@ import { neonLetters } from './neon.js';
 import { at, ball, box, cyl, rnd, slab } from './shapes.js';
 import { castleSet, hookPost, oldWell, sink } from './castle.js';
 import { smartKit } from './machines.js';
+import { fairSet } from './fair.js';
+import { ACTS } from './rides.js';
 import { GEAR } from '../shared/gear.js';
 
 /** Models that are built here instead of in Blender. */
-const BUILT_HERE = { hook_post: () => hookPost(1), hook_post2: () => hookPost(-1), old_well: oldWell, smart_kit: smartKit };
+const BUILT_HERE = { hook_post: () => hookPost(1), hook_post2: () => hookPost(-1), old_well: oldWell, smart_kit: smartKit, ...Object.fromEntries(Object.entries(ACTS).map(([id, act]) => [`ride_${id}`, act.model])) };
 
 const THEME = {
   road: {
@@ -37,6 +39,12 @@ const THEME = {
     trim: { skirt: '#8a5cc2', stripe: '#ffb52e', cap: '#efe6f7' },
     sky: { low: [1, 0.52, 0.36], high: [0.23, 0.12, 0.42], glow: [1, 0.7, 0.4], stars: 1.2 }, fog: ['#c9738a', 30, 88],
     hemi: ['#efe0ff', '#c08a78', 1], key: ['#ffe0b4', 1], rim: '#c79bff', base: [0.9, 0.86, 0.96],
+  },
+  fair: {
+    floor: { dining: 'ring', restroom: 'restroom', kitchen: 'kitchen', alley: 'midway' }, wall: 'wallTent', walk: 'midway',
+    trim: { skirt: '#6a3fb0', stripe: '#ffc933', cap: '#ffe9c2' },
+    sky: { low: [0.42, 0.2, 0.52], high: [0.05, 0.05, 0.22], glow: [1, 0.5, 0.42], stars: 1.8 }, fog: ['#6a3f86', 26, 78],
+    hemi: ['#e0d4ff', '#b07a90', 0.98], key: ['#ffdfb6', 0.94], rim: '#ff9ad0', base: [0.84, 0.8, 0.95],
   },
   market: { // the night shop
     floor: { market: 'market' }, wall: 'wallMarket', walk: 'walk',
@@ -80,6 +88,7 @@ export class Diner {
     this.baked = new Map();
     this.mat = uber({ set: true }); // everything that never moves
     this.liveMat = uber({ set: true });
+    this.rideMat = uber({ set: true }); // what moves on the rides stays bright when everything else goes dim
     this.tone = { hemi: 1, key: 1 };
     this.group = new THREE.Group();
     scene.add(this.group);
@@ -103,6 +112,8 @@ export class Diner {
     this.landings = [];
     this.anchor = null;
     this.wares = {};
+    this.rides = {}; // the moving parts of each one, by name
+    this.wheel = null;
     this.processor = this.chute = this.well = this.cart = null;
     this.floors();
     this.walls();
@@ -245,6 +256,7 @@ export class Diner {
     for (const s of map.stations) {
       if (s.kind === 'processor') this.processor = this.live(this.model(s.model), s.x, s.z);
       else this.put(s.model, s.x, s.z);
+      if (s.ride) this.rides[s.kind] = this.ride(s);
       if (s.kind === 'grill') this.smart.push(this.live(this.model('smart_kit'), s.x, s.z)); // only shown once it was bought
     }
     { // the sign at the door: closed on one side, open on the other
@@ -274,6 +286,17 @@ export class Diner {
     this.chute = map.chute && this.live(this.chuteBox(), map.chute.x, map.chute.z);
     this.well = map.well && this.live(this.model('old_well'), map.well.x, map.well.z);
     if (map.chute && !map.pit) this.target(map.chute.out.x, 0, map.chute.out.z); // the cellar has its own, see castle.js
+  }
+
+  /** Whatever moves on a ride: one mesh for each part. */
+  ride(s) {
+    if (!this.baked.has(s.kind)) this.baked.set(s.kind, ACTS[s.kind].parts());
+    return Object.fromEntries(Object.entries(this.baked.get(s.kind)).map(([name, [geo, [x, y, z]]]) => {
+      const m = this.live(geo.clone(), s.x, s.z);
+      m.material = this.rideMat;
+      m.position.set(s.x + x, y, s.z + z);
+      return [name, m];
+    }));
   }
 
   /** The urinal, between two screens. Its back is towards -z. */
@@ -574,6 +597,7 @@ export class Diner {
   }
 
   castle() { castleSet(this); }
+  fair() { fairSet(this); }
 
   // ---------------------------------------------------------------- the night shop
   market() {
@@ -846,6 +870,12 @@ export class Diner {
       for (const [a, b, k] of [[5.7, 1.35, 1.6], [5.7, 4.0, 1.6], [2.8, 3.3, 1.5]]) L.push({ x: a, z: b, r: k, c: [0.42, 0.22, 0.06], open: 1 });
       for (const s of map.stations) if (s.kind === 'hook') L.push({ x: s.x, z: s.z + 0.7, r: 1.7, c: [0.34, 0.02, 0.03], open: 1 }); // a red shine that nobody can explain
     }
+    if (map.theme === 'fair') {
+      const { backstage } = map.rooms;
+      L.push(pool(backstage, 2.4, [0.2, 0.1, 0.16]), { x: 0.15, z: 1.4, r: 3.2, c: [0.22, 0.16, 0.05] }, { x: 4.4, z: 1.7, r: 2.4, c: [0.24, 0.14, 0.12] });
+      for (const s of map.stations) if (s.ride) L.push({ x: s.x, z: s.z + 0.75, r: 1.9, c: [0.42, 0.18, 0.4], open: 1 });
+      for (const q of [-7.4, -4.4, 2.9, 6.3]) L.push({ x: q, z: 5.0, r: 1.3, c: [0.3, 0.2, 0.06], open: 1 }); // strings of lamps on the fence
+    }
     if (map.theme === 'road' && map.lamp) L.push({ x: 5.9, z: 2.6, r: 1.5, c: [0.25, 0.14, 0.06] });
     this.floorLight = bakeFloorLight(rect, [...map.walls, ...map.props], L, (...a) => map.clearFraction(...a), t.base, map.pit && [...this.around([rect.x, rect.x + rect.w, rect.z, rect.z + rect.d]), [map.rooms.cellar.x0, map.rim.x1, map.rooms.cellar.z0, map.rim.z1, -map.pit.deep]]);
     this.group.add(this.floorLight);
@@ -893,6 +923,7 @@ export class Diner {
     for (const m of this.smart) m.visible = smart;
     this.booster.position.y = this.processor.position.y + 0.62 + (busy && motion ? Math.abs(Math.sin(t * 47)) * 0.04 : 0);
     for (const [o, on] of [[this.chute, !well], [this.well, well]]) if (o) { const q = on && chute > 0 ? Math.sin(t * 34) * 0.07 * Math.min(1, chute) : 0; o.scale.set(1 + q, 1 - q, 1 + q); }
+    if (this.wheel && motion) this.wheel.rotation.z = t * 0.09;
     if (this.tread) this.treadTex.offset.x = (this.treadTex.offset.x - (this.map.belt.vx * dt * this.treadTex.repeat.x) / (this.map.belt.x1 - this.map.belt.x0)) % 1;
   }
 }

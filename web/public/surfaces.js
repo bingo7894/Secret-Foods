@@ -144,6 +144,17 @@ const PAINT = {
   cellarWall: () => surface(512, 1.6, 2, tiles(4, ['#8a79ad', '#7f6ea4', '#9484b6'], { grout: '#55477c', gap: 0.05, round: 0.1, gloss: 0.7, seed: 57, rows: 8, brickOffset: 0.5, drift: 0.1 })),
   yard: () => surface(512, 2.2, 1.8, tiles(5, ['#b9aec6', '#ada2bc', '#c5bbd0', '#a69ab6'], { grout: '#8a9a6a', gap: 0.07, round: 0.2, gloss: 0.8, seed: 59, brickOffset: 0.5, rows: 5, drift: 0.1 })),
   moor: () => matte(surface(256, 7, 0, patches(['#7a8f4a', '#8b9e50', '#a3ad58'], 4, 83))),
+  // Night fair
+  ring: () => surface(512, 3.2, 1.3, (u, v) => { // sawdust
+    const p = fbm(u, v, 4, 71), f = noise(u, v, 72, 72), q = noise(u, v, 46, 74), a = rgb('#eebd74'), b = rgb('#f8d79b'), t = step(0.3, 0.7, p), light = step(0.74, 0.86, f), dark = step(0.8, 0.9, q);
+    return [a.map((x, k) => mix(mix(mix(x, b[k], t), 255, light * 0.4), rgb('#c98a45')[k], dark * 0.55)), 1, 0.3 + 0.5 * light - 0.3 * dark, 0.9];
+  }),
+  midway: () => surface(512, 2.2, 1.8, tiles(5, ['#8c84bd', '#7f77b0', '#9a92ca', '#867eb6'], { grout: '#5a5290', gap: 0.07, round: 0.2, gloss: 0.7, seed: 63, brickOffset: 0.5, rows: 5, drift: 0.1 })),
+  wallTent: () => surface(512, 1.6, 1.2, (u) => { // striped canvas, a little fuller in the middle of every stripe
+    const s = u * 4, i = Math.floor(s) % 2, f = s - Math.floor(s), edge = Math.min(f, 1 - f);
+    return [rgb(i ? '#fff0d4' : '#e4454f'), 0.88 + 0.13 * step(0, 0.35, edge), step(0, 0.4, edge) * 0.6, 0.78];
+  }),
+  fairground: () => matte(surface(256, 8, 0, patches(['#4c4880', '#55518b', '#5f5a97'], 4, 65))),
   // Night shop
   market: () => surface(512, 3, 1.8, tiles(4, ['#8a5a9c', '#7a4c8e', '#9466a6', '#82539a'], { grout: '#4c2c5e', gap: 0.03, round: 0.09, gloss: 0.5, seed: 61 })),
   wallMarket: () => surface(512, 1.6, 1.8, tiles(2, ['#4f78a8', '#46709f', '#5b84b3'], { grout: '#2f4d78', gap: 0.03, round: 0.03, gloss: 0.6, seed: 44, rows: 7, brickOffset: 0.5, drift: 0.08 })),
@@ -296,40 +307,70 @@ export function bakeModel(root, { recolor, only, skip } = {}) {
 
 const VERT = `
 attribute vec4 aMat; varying vec4 vMat; varying vec3 vObj;
+#ifdef INNER
+uniform float uNear;
+#endif
 ` + FALL_HEAD;
 const DEFORM = 'vMat = aMat; vObj = position;';
 const FRAG = `
-varying vec4 vMat; varying vec3 vObj; uniform vec3 uRim; uniform vec4 uFlash; uniform float uGround, uPale;
+varying vec4 vMat; varying vec3 vObj; uniform vec3 uRim, uBurn; uniform vec4 uFlash; uniform float uGround, uPale, uGlow;
+#ifdef INNER
+uniform float uFade;
+#endif
 `;
+/** Added to the surface type of whatever belongs to a leg: those get a golden crust where the rest turns to coal. */
+export const LEG = 10;
 // Hand-painted look: everything is a little darker and cooler near the ground, wood gets a few broad grain bands.
 const DETAIL = `
-float dT = vMat.w;
+#ifdef INNER
+if (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > uFade) discard; // comes and goes like static
+#endif
+float dLeg = step(9.5, vMat.w), dT = vMat.w - dLeg * 10.0, dEmber = 0.0;
 diffuseColor.rgb *= mix(vec3(1.0), vec3(0.74, 0.72, 0.82), uGround * (1.0 - smoothstep(0.0, 0.55, vObj.y)));
 if (dT > 1.5 && dT < 2.5) {
   float g = vObj.y * 7.0 + sin(vObj.x * 5.0 + vObj.z * 3.0) * 0.35;
   diffuseColor.rgb *= 0.93 + 0.1 * smoothstep(0.35, 0.5, abs(fract(g) - 0.5));
 }
 diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11)) * vec3(0.8, 0.93, 0.98), uPale);
+if (uBurn.x > 0.0) { // a front of embers creeps down from the head: coal above it, and the legs come out golden and crisp
+  float n = sin(vObj.x * 29.0 + sin(vObj.z * 21.0) * 1.7) * sin(vObj.y * 25.0 + vObj.x * 11.0), m = sin(vObj.x * 71.0 + vObj.y * 53.0) * sin(vObj.z * 67.0 - vObj.y * 41.0);
+  float d = vObj.y + n * 0.055 + m * 0.02 - mix(1.7, -0.12, uBurn.x), burnt = smoothstep(-0.015, 0.03, d);
+  float net = abs(sin(vObj.x * 15.0 + sin(vObj.y * 12.0) * 2.1) + sin(vObj.y * 17.0 + sin(vObj.z * 14.0 + vObj.x * 5.0) * 2.1)), crack = smoothstep(0.2, 0.02, net);
+  vec3 coal = vec3(0.045, 0.034, 0.042) * (0.75 + 0.5 * n + 0.25 * m) + vec3(0.02, 0.018, 0.022) * smoothstep(0.55, 0.2, net);
+  vec3 crust = mix(vec3(0.62, 0.25, 0.045), vec3(0.24, 0.07, 0.012), smoothstep(0.15, 0.85, 0.5 + 0.5 * m * n + 0.35 * m)) * (1.0 + 0.35 * smoothstep(0.35, 0.9, m));
+  diffuseColor.rgb = mix(diffuseColor.rgb, mix(coal, crust, dLeg), burnt);
+  dEmber = (smoothstep(0.075, 0.0, abs(d - 0.012)) * step(uBurn.x, 0.985) + crack * burnt * uBurn.y * (0.75 + 0.5 * n)) * (1.0 - dLeg * 0.85);
+}
 `;
 
-/** One material per character (it can flash) or one shared by all static props. `ground`: how much darker the feet of things are. `set`: falls from the sky. */
-export function uber({ rim = '#000000', rimPower = 1, ground = 1, set = false } = {}) {
+/**
+ * One material per character (it can flash) or one shared by all static props. `ground`: how much darker the feet of things are.
+ * `set`: falls from the sky. `near`: shines through whatever is less than so many metres in front of it, like bones through a body,
+ * as much as uFade says.
+ */
+export function uber({ rim = '#000000', rimPower = 1, ground = 1, set = false, near = 0 } = {}) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true });
   const u = m.userData.u = {
     uRim: { value: new THREE.Color(rim).multiplyScalar(rimPower) },
     uFlash: { value: new THREE.Vector4(1, 1, 1, 0) },
     uGround: { value: ground },
     uPale: { value: 0 }, // 1: no colour left in the face
+    uBurn: { value: new THREE.Vector3() }, // how far down it has burnt, 0 to 1, and how hot the cracks still are
+    uGlow: { value: 1 }, // lamps can go down
+    uNear: { value: near },
+    uFade: { value: 1 },
     uDrop: set ? DROP : { value: 1e3 },
   };
+  if (near) m.defines.INNER = '';
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
-    sh.vertexShader = VERT + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${DEFORM}${FALL}`);
+    sh.vertexShader = VERT + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${DEFORM}${FALL}`)
+      .replace('#include <project_vertex>', '#include <project_vertex>\n#ifdef INNER\n{ vec4 dNear = projectionMatrix * (mvPosition + vec4(0.0, 0.0, uNear, 0.0)); gl_Position.z = dNear.z / dNear.w * gl_Position.w; }\n#endif');
     sh.fragmentShader = FRAG + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>\n${DETAIL}`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vMat.x, 0.04, 1.0);')
-      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMat.y;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vMat.z;')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = clamp(vMat.x, 0.04, 1.0);\nif (uBurn.x > 0.0) roughnessFactor = mix(roughnessFactor, mix(0.92, 0.42, dLeg), step(0.5, uBurn.x));')
+      .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vMat.y * (1.0 - step(0.5, uBurn.x));')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor.rgb * vMat.z * uGlow + vec3(2.6, 0.62, 0.08) * dEmber;')
       .replace('#include <opaque_fragment>', `
         float fr = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
         outgoingLight += uRim * fr * (0.35 + 0.65 * clamp(normal.y, 0.0, 1.0));

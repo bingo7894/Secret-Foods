@@ -165,7 +165,7 @@ export class Robot extends Cook {
     if (sim.lesson) return 'watch';
     if (p.lift || p.drag) return 'haul';
     if (this.foe || j?.foe || p.aim > 0) return 'hunt';
-    if (p.work >= 0) return sim.stations[p.work].kind === 'hook' ? 'gut' : 'cook';
+    if (p.work >= 0) return sim.stations[p.work].kind === 'hook' ? 'gut' : sim.stations[p.work].ride ? 'hunt' : 'cook';
     if (p.held) return isEvidence(p.held.k) || p.held.k === K.BURNT ? 'clean' : j?.guest ? 'serve' : 'cook';
     if (!j) return this.task;
     return j.what || (j.goo ? 'clean' : 'cook');

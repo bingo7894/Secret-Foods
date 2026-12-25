@@ -4,6 +4,7 @@
 import { S, K, P, ACT, DT, BURN_TIME, PLATE, RECIPES, SPECIES, accepts, dishOf, fits, isChoppable, isCutMeat, isEvidence, isGrilled, isPlate, partOf, partsOf, reachFor, sourceOf } from './sim.js';
 import { copSees } from './police.js';
 import { Nav, inside } from './world.js';
+import { riderOf } from './rides.js';
 import { dist } from './util.js';
 
 const navs = new WeakMap();
@@ -153,10 +154,20 @@ export class Cook {
     return there || sim.stations.some((s) => s.kind === 'hook' && s.body?.sp === b.sp && !s.body.flat) ? null : free;
   }
 
+  /** Somebody waits for what only a ride makes: the lever while nobody looks, or a place close by when a guest is on the way there. */
+  trap() {
+    const { sim } = this, kind = sim.wantedRide(), st = kind && sim.stations.find((s) => s.kind === kind);
+    if (!st || this.leave(st)) return null;
+    const c = riderOf(sim, st), quiet = () => !this.care || !sim.customers.some((w) => w !== c && sim.canSee(w, st));
+    if (c) return quiet() ? this.use(st, { what: 'hunt', ok: () => riderOf(sim, st) === c && quiet() }) : { at: () => this.front(st), near: 0.4, what: 'hunt' };
+    const soon = sim.customers.some((q) => q.where === kind && q.st === S.GOING_SMOKING);
+    return soon ? { at: () => this.front(st), near: 0.8, what: 'hunt' } : null;
+  }
+
   /** What to cook next. `want` lists dishes, most urgent first. Returns a job, or null when only waiting is left. */
   cook(want) {
     const { sim } = this, by = (list) => this.closest(list), all = (kind) => sim.stations.filter((s) => s.kind === kind), left = (s) => !this.leave(s);
-    const counters = all('plate'), boards = all('chop'), grills = all('grill'), proc = all('processor')[0], taken = new Set();
+    const counters = all('plate'), boards = all('chop'), grills = all('grill'), rides = sim.stations.filter((s) => s.ride), proc = all('processor')[0], taken = new Set();
     const others = this.mates().filter((q) => q.held).map((q) => q.held.k), crew = sim.bots.filter((b) => b !== this && b.job && !b.p.held);
     const planned = new Set(crew.map((b) => sim.stations[b.job.station])); // where the others are heading
     for (const s of sim.stations) if (this.leave(s)) planned.add(s);
@@ -179,14 +190,15 @@ export class Cook {
       for (const part of partsOf(need & ~have)) {
         if (others.some((k) => partOf(k) === part)) continue;
         if ([...boards, ...grills].some((s) => planned.has(s) && s.item && partOf(s.item.k) === part)) continue;
-        const ready = by([...boards, ...grills].filter((s) => s.item && partOf(s.item.k) === part)) || loose.find((i) => partOf(i.k) === part);
+        const ready = by([...boards, ...grills, ...rides].filter((s) => s.item && partOf(s.item.k) === part && !(s.ride && planned.has(s)))) || loose.find((i) => partOf(i.k) === part);
         if (ready) return ready.kind ? this.use(ready) : pick(ready);
         if (part === P.BUN) return this.use(by(all('bun')));
         const from = sourceOf(part), meat = from ? from.sp : -1;
-        if (from?.fill) { // off the hook and straight on the grill
-          const k = SPECIES[meat].fill, hooks = all('hook').filter(left), out = hooks.find((s) => s.item?.k === k) || loose.find((i) => i.k === k);
+        if (from?.fill || from?.ride) { // off the hook or the ride and straight on the grill
+          const k = from.ride ? from.raw : SPECIES[meat].fill, hooks = (from.ride ? rides : all('hook')).filter(left), out = hooks.find((s) => s.item?.k === k) || loose.find((i) => i.k === k);
           if (grills.some((s) => s.item?.k === k) || others.includes(k)) continue;
           if (out) { if (grills.some((s) => !s.item)) return out.kind ? this.use(out) : pick(out); continue; }
+          if (from.ride) continue; // somebody has to sit down there first, see trap
           const full = hooks.find((s) => s.body?.sp === meat && !s.body.flat && !s.item && ![...sim.players.values()].some((q) => q.work === sim.stations.indexOf(s)));
           if (full) return this.use(full);
           continue;
@@ -226,7 +238,7 @@ export class Cook {
   choose() {
     const { sim, p, cooks, hunts } = this, { map, cfg } = sim, by = (list) => this.closest(list), left = (o) => !this.leave(o);
     const one = (kind) => sim.stations[map.station(kind)], all = (kind) => sim.stations.filter((s) => s.kind === kind), grills = all('grill'), boards = all('chop'), counters = all('plate');
-    const proc = one('processor'), loose = sim.bodies.filter((b) => !b.hung || b.flat), subject = p.drag || loose.find((b) => !b.hidden) || loose[0], procFree = accepts(proc, subject ? subject.sp : sim.wanted());
+    const proc = one('processor'), loose = sim.bodies.filter((b) => (!b.hung || b.flat) && !b.stuck), subject = p.drag || loose.find((b) => !b.hidden) || loose[0], procFree = accepts(proc, subject ? subject.sp : sim.wanted());
     const spots = sim.hides.filter((h) => !h.body), cop = sim.raid?.cop, copNear = this.alarm;
     const wants = this.mine(sim.customers.filter((c) => !c.served && c.table >= 0 && c.st !== S.PANIC && c.st !== S.LEAVING));
     const seated = wants.filter((c) => c.st === S.SEATED).sort((a, b) => a.left - b.left);
@@ -263,7 +275,7 @@ export class Cook {
       return dish && wants.some((q) => q.dish === dish) ? this.wait > -6 ? { at: () => ({ x: map.tables[0].x, z: map.tables[0].z + 1 }), near: 0.5 } : room ? this.use(room) : null : room ? this.use(room) : drop;
     }
 
-    const body = hunts && by(sim.bodies.filter((b) => !b.hidden && !b.by && left(b))), clear = (o) => o.cart || !this.care || !this.risky(this.front(proc), o);
+    const body = hunts && by(sim.bodies.filter((b) => !b.hidden && !b.by && !b.stuck && left(b))), clear = (o) => o.cart || !this.care || !this.risky(this.front(proc), o);
     if (hunts) {
       if (cop && cop.st !== 'leave' && cop.call > 0 && !cop.helmet && !cop.used && dist(cop, p) < 6 && !copSees(sim, cop, p)) return { at: () => cop, near: 1.3, foe: cop, ok: () => sim.raid?.cop === cop };
       const witness = by(sim.customers.filter((c) => c.st === S.PANIC));
@@ -273,6 +285,8 @@ export class Cook {
       if (map.rooms.cellar && (goo || clue) && (!body || (inside(map.rooms.cellar, body) && body.wake > 12)) && !(this.down(p) && sim.bodies.some((b) => !b.hidden && this.down(b)))) return mop || { ...this.grab(clue), what: 'clean' }; // nobody finds the body down there, but they do find this
       if (body && (((procFree || this.hookFor(body)) && (clear(body) || (sim.cart === 0 && inside(map.rooms.restroom, body)))) || spots.some((h) => dist(h, body) < 5) || this.down(body))) return { at: () => body, near: 1.1, act: ACT.INTERACT, what: 'haul', ok: () => !body.by && !body.hidden };
       if (mop) return mop;
+      const roast = !body && sim.stations.find((s) => s.ride && s.item && left(s)); // whoever still sits there must not be seen
+      if (roast) return this.use(roast);
       if (body && proc.item && boards.some((b) => !b.item)) return this.use(proc); // the body has to go in there
       if (clue) return { ...this.grab(clue), what: 'clean' };
     }
@@ -307,6 +321,8 @@ export class Cook {
     }
     const next = cooks ? this.cook([...seated, ...wants.filter((c) => c.st !== S.SEATED)].map((c) => c.dish)) : null;
     if (!hunts) return next || this.rest(seated, counters);
+    const trap = !copNear && !loose.some((b) => !b.hung && !b.hidden) && !urgent.length && this.trap();
+    if (trap) return trap;
     const need = sim.wanted(), stash = by(sim.hides.filter((h) => h.body));
     if (stash && procFree && !copNear && clear(this.front(stash))) return this.use(stash, { near: 0.5, sure: true, what: 'haul' });
 

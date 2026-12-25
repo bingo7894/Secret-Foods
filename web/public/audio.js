@@ -121,6 +121,40 @@ const SFX = {
   thunder() { const t = now(); air(t, 0.16, 0.9, { f: 2600, to: 500, q: 0.4 }); air(t + 0.08, 2.1, 0.95, { f: 330, to: 70, q: 0.6, attack: 0.04 }); osc(74, t + 0.03, 1.7, 0.7, { to: 30 }); for (let i = 0; i < 5; i++) air(t + 0.35 + i * 0.24 + Math.random() * 0.1, 0.22, 0.4, { f: 240 - i * 25, to: 80, q: 0.7 }); },
   fanfare() { const t = now(); [[523, 0], [523, 0.14], [523, 0.28], [698, 0.42], [659, 0.7], [698, 0.84], [880, 0.98]].forEach(([f, d], i) => { const l = i === 3 || i === 6 ? 0.5 : 0.13; osc(f, t + d, l, 0.13, { type: 'sawtooth', attack: 0.015, wet: 0.4 }); osc(f * 1.5, t + d, l, 0.06, { type: 'square', attack: 0.015, wet: 0.4 }); }); },
   boo() { const t = now(); osc(330, t, 0.85, 0.34, { type: 'triangle', to: 190, attack: 0.1, wet: 0.9 }); osc(495, t, 0.85, 0.14, { to: 280, attack: 0.12, wet: 0.9 }); air(t, 0.7, 0.14, { f: 700, to: 300, q: 2, attack: 0.1 }); },
+  // ---- the rides of the night fair
+  hum() { // rollers under old vinyl, and somebody who enjoys it
+    const t = now();
+    for (let i = 0; i < 12; i++) osc(i % 2 ? 74 : 66, t + i * 0.1, 0.11, 0.3, { type: 'sawtooth', attack: 0.03 });
+    air(t, 1.2, 0.05, { f: 420, to: 520, q: 3, attack: 0.2 });
+    [392, 440, 494, 440, 587].forEach((f, i) => osc(f, t + 0.25 + i * 0.19, 0.22, 0.1, { type: 'triangle', to: f * 1.02, attack: 0.05, wet: 0.5 }));
+  },
+  lever() { const t = now(); for (let i = 0; i < 4; i++) { air(t + i * 0.032, 0.02, 0.4, { f: 3400 - i * 300, q: 3 }); osc(900 - i * 90, t + i * 0.032, 0.03, 0.14, { type: 'square', to: 500 }); } osc(170, t + 0.13, 0.26, 0.9, { to: 42 }); air(t + 0.13, 0.07, 0.5, { f: 1500, to: 300 }); osc(1310, t + 0.13, 0.4, 0.09, { wet: 0.7 }); },
+  zap() { // half a second of mains hum with teeth in it, and a voice that cannot hold a note any more
+    const t = now(), d = 0.6;
+    osc(50, t, d, 0.34, { type: 'sawtooth', to: 53, attack: 0.02 });
+    osc(101, t, d, 0.2, { type: 'square', to: 97, attack: 0.02 });
+    osc(1610, t, d, 0.035, { type: 'sawtooth', to: 1480, attack: 0.02 });
+    for (let i = 0; i < 11; i++) air(t + Math.random() * d, 0.02 + Math.random() * 0.03, 0.2 + Math.random() * 0.4, { f: 2600 + Math.random() * 5200, q: 1.6 });
+    const high = 430 + Math.random() * 160;
+    for (let i = 0; i < 9; i++) osc(high * (i % 2 ? 1.16 : 0.9), t + 0.03 + i * 0.058, 0.066, 0.1, { type: 'sawtooth', to: high * (i % 2 ? 0.94 : 1.12), attack: 0.012, wet: 0.5 });
+  },
+  ding() { // done! The bell of a kitchen clock, then it sizzles
+    const t = now();
+    osc(110, t, 0.5, 0.6, { to: 34 });
+    [[2217, 0.3, 1.5], [4434, 0.12, 0.9], [5910, 0.07, 0.6]].forEach(([f, v, l]) => osc(f, t + 0.12, l, v, { wet: 0.8 }));
+    air(t + 0.2, 1.7, 0.32, { f: 5400, to: 2900, q: 0.6, attack: 0.05 });
+    for (let i = 0; i < 7; i++) air(t + 0.3 + Math.random() * 1.2, 0.02, 0.3, { f: 3600 + Math.random() * 2400, q: 3 });
+    for (const [f, v] of [[587, 0.04], [622, 0.04], [880, 0.03]]) osc(f, t + 0.5, 1.4, v, { type: 'sawtooth', to: f * 0.98, attack: 0.12, wet: 0.9 }); // far away, somebody draws a bow across a string
+  },
+  crumble() { const t = now(); for (let i = 0; i < 18; i++) air(t + i * 0.035 + Math.random() * 0.03, 0.05, 0.34 * (1 - i / 22), { f: 1500 - i * 60 + Math.random() * 500, to: 300, q: 1.8 }); air(t + 0.25, 0.8, 0.3, { f: 700, to: 160, q: 0.6, attack: 0.1 }); osc(105, t + 0.3, 0.25, 0.45, { to: 40 }); },
+  rocket() { // up, a moment of nothing, and the whole sky
+    const t = now(), f = 620 + Math.random() * 260;
+    osc(f, t, 0.36, 0.06, { type: 'triangle', to: f * 3.4, attack: 0.03, wet: 0.5 });
+    air(t, 0.34, 0.14, { f: 1800, to: 5200, q: 1.4, attack: 0.04 });
+    osc(125, t + 0.38, 0.55, 0.75, { to: 30 });
+    air(t + 0.38, 0.5, 0.5, { f: 1100, to: 130, q: 0.5, wet: 0.4 });
+    for (let i = 0; i < 12; i++) air(t + 0.55 + Math.random() * 0.75, 0.022, 0.05 + Math.random() * 0.16, { f: 3200 + Math.random() * 4200, q: 2.4 });
+  },
   shove() { const t = now(); osc(210, t, 0.16, 0.7, { to: 70 }); air(t, 0.08, 0.4, { f: 1500 }); notes([784, 622, 494], 0.07, 0.12, 0.14, { type: 'square' }); },
   // ---- the surprises of each level
   warn() { notes([587, 554, 587, 554], 0.13, 0.16, 0.14, { type: 'triangle', wet: 0.4 }); },

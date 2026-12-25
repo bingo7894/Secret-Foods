@@ -6,6 +6,7 @@ import { gadgetOf } from '../shared/gadgets.js';
 import { bakeModel, merge } from './surfaces.js';
 import { ware } from './wares.js';
 import { filling, fillingPlate, isFillPlate } from './castle.js';
+import { rideFood } from './rides.js';
 
 const KIND = ['boar', 'deer', 'octo', 'cop'];
 const NAMES = {
@@ -46,7 +47,7 @@ export class Larder {
 
   /** The geometry of an item kind. */
   item(k) {
-    if (!this.made.has(k)) this.made.set(k, isFill(k) ? filling(k) : isFillPlate(k) ? fillingPlate(k - PLATE, (n) => this.thing(n)) : isPlate(k) ? this.plate(k - PLATE) : k === K.SODA ? bakeModel(this.models.item_lure_soda) : isGadget(k) ? this.ware(gadgetOf(k)).clone().scale(0.36, 0.36, 0.36) : this.thing(NAMES[k]));
+    if (!this.made.has(k)) this.made.set(k, rideFood(k, (n) => this.thing(n)) || (isFill(k) ? filling(k) : isFillPlate(k) ? fillingPlate(k - PLATE, (n) => this.thing(n)) : isPlate(k) ? this.plate(k - PLATE) : k === K.SODA ? bakeModel(this.models.item_lure_soda) : isGadget(k) ? this.ware(gadgetOf(k)).clone().scale(0.36, 0.36, 0.36) : this.thing(NAMES[k])));
     return this.made.get(k);
   }
 

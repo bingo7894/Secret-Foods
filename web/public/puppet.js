@@ -2,7 +2,7 @@
 // Models come from ../assets/blender/cast. They look along +z, their right hand is at -x and arms hang down at rest,
 // so turning an arm by -90 degrees about x points it forward.
 import * as THREE from 'three';
-import { merge, paint, uber } from './surfaces.js';
+import { LEG, merge, paint, uber } from './surfaces.js';
 
 /** Characters are drawn larger than their collision size: big heads and hands read better from the play camera. */
 export const BODY_SCALE = 1.2;
@@ -31,7 +31,9 @@ export function carve(root, { skip = [], recolor } = {}) {
     bones.push({ name: o.name, up: at.get(o.parent) ?? -1, p });
     for (const m of o.children) {
       if (!m.isMesh) continue;
-      geo.push(rigid(paint(m, m.matrixWorld, recolor), id));
+      const g = rigid(paint(m, m.matrixWorld, recolor), id);
+      if (/^Leg/.test(o.name)) { const { array } = g.attributes.aMat; for (let i = 3; i < array.length; i += 4) array[i] += LEG; }
+      geo.push(g);
     }
   });
   return { bones, geo: merge(geo), inverse: bones.map((b) => new THREE.Matrix4().makeTranslation(-b.p.x, -b.p.y, -b.p.z)) };
@@ -67,6 +69,14 @@ export class Puppet {
     this.settle(1);
   }
   get flash() { return this.mesh.material.userData.u.uFlash.value; }
+  /** Something more on the same bones, made for the rest position and tied to them with rigid(). It shares the skin's material unless it brings its own. */
+  wear(geo, mat = this.mesh.material) {
+    const m = new THREE.SkinnedMesh(geo, mat);
+    m.bind(this.skeleton, new THREE.Matrix4());
+    m.frustumCulled = false;
+    this.mesh.add(m);
+    return m;
+  }
   dispose() { this.skeleton.dispose(); this.mesh.material.dispose(); for (const g of this.extra) g.dispose(); }
 
   /** Start a pose from the rest position. The calls below add to it. */
@@ -139,6 +149,7 @@ export class Puppet {
 /**
  * o: phase, go (0..1 walking), T (seconds), held (has something in hand), drag, push (the cart), charge 0..1, work (at the board),
  * hook: { cut 0..1, pull 0..1, turn (which pull it is), beat 0..1 (how far that one is) } while they gut somebody, see butcher.js,
+ * lever: { t: seconds since they pulled it, done } at a ride, see rides.js,
  * act: { k: 'strike' | 'mop' | 'toss' | 'catch' | 'snooze' | 'clang' | 'serve', t: seconds since }, down 0..1, happy, sad,
  * aim 0..1 (about to throw), daze (seconds left with stars around the head)
  */
@@ -271,6 +282,18 @@ export function poseChef(p, o) {
       p.squash = Math.sin(k * Math.PI) * 0.05;
       rate = 46;
     }
+  } else if (o.lever) { // down with it! Then they watch, and enjoy this far too much
+    const k = ease(clamp(o.lever.t / 0.18)), joy = ease(clamp((o.lever.t - 0.45) * 2.5)), w = Math.sin(T * 15);
+    p.show('Knife', 0);
+    p.show('Sheath');
+    p.turn('ArmR', lerp(-2.45, -0.95, k), 0, lerp(-0.1, 0.35, k));
+    p.turn('ArmL', lerp(-0.4, -2.55 + w * 0.22, joy), 0, 0.3 + joy * 0.25);
+    p.turn('Body', lerp(-0.12, 0.34, k) * (1 - joy) - 0.1 * joy, 0, w * 0.035 * joy);
+    p.turn('Head', -0.2 * joy + w * 0.05 * joy, 0, w * 0.06 * joy);
+    p.show('Open', 0.5 + joy * 0.8);
+    p.brows(1);
+    p.squash = Math.abs(w) * 0.03 * joy;
+    rate = o.lever.t < 0.3 ? 40 : 24;
   } else if (o.work) { // chopping, one stroke per beat of the sound
     const w = Math.abs(Math.sin(T * 14.28));
     p.turn('ArmR', -0.95 - w * 0.95, 0, 0.12);
@@ -411,6 +434,16 @@ export function poseGuest(p, o) {
       p.show('Open', 0.7);
       p.squash = 0.07 + Math.sin(T * 34) * 0.006;
       rate = 30;
+      break;
+    case 'gaze': // nobody has eyes for anything else
+      if (o.seated) sit(p, sp);
+      p.turn('ArmR', o.seated ? -1.05 : -2.5 + Math.sin(t * 2.1) * 0.12, 0, o.seated ? 0.12 : 0.25); // over there!
+      p.turn('ArmL', o.seated ? -1.05 : -0.2, 0, o.seated ? -0.12 : 0.3);
+      p.turn('Body', -0.1);
+      p.turn('Head', -0.42, Math.sin(t * 0.9) * 0.3, Math.sin(t * 1.3) * 0.06);
+      p.show('Eyes', 1.15);
+      p.show('Open', 0.75);
+      p.brows(-1.3);
       break;
     case 'fright': // petrified: stares, and shakes from head to toe
       if (o.seated) sit(p, sp);

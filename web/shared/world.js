@@ -28,7 +28,13 @@ const KINDS = {
   // The body hangs on one side, the bucket for the filling stands in front on the other one (`side`), all measured from the middle.
   hook: { title: 'Hook', itemY: 0.5, model: 'hook_post', w: 1.15, d: 1.1, side: 1, bodyX: -0.24, itemX: 0.27, itemZ: 0.42, if: 'hook' },
   soda: { title: 'Chili soda', itemY: 0.88, model: 'prop_soda_machine', if: 'soda' },
+  // Rides are places for a break as well: guests walk up to `step` and sit down on `seat` (x, height, z), both seen from the middle.
+  chair: { title: 'Massage chair', itemY: 0.62, itemZ: 0.3, model: 'ride_chair', w: 1.3, d: 1.15, ride: true, step: [0, 1.05], seat: [0, 0.36, 0.06], if: 'chair' },
+  mind: { title: 'Mind reader', itemY: 0.62, itemZ: 0.3, model: 'ride_mind', w: 1.3, d: 1.15, ride: true, step: [0, 1.05], seat: [0, 0.36, 0.06], if: 'mind' },
+  facial: { title: 'Beauty booth', itemY: 0.62, itemZ: 0.3, model: 'ride_facial', w: 1.3, d: 1.15, ride: true, step: [0, 1.05], seat: [0, 0.36, 0.06], if: 'facial' },
 };
+/** Where somebody sits on a ride, seen from its middle: [x, y, z]. */
+export const seatOf = (ride) => KINDS[ride].seat;
 const HIDES = {
   stall: { name: 'Stall', model: 'prop_restroom_stall', lid: 'Stall_Door', w: 0.96, d: 1.06, if: 'stall' },
   dumpster: { name: 'Dumpster', model: 'prop_dumpster', lid: 'Dumpster_Lid', w: 1.22, d: 0.84, if: 'dumpster' },
@@ -221,6 +227,50 @@ const LAYOUTS = {
     bounds: [-7.0, 5.8, -3.9, 4.8], span: [-7.9, 6.7],
     onWall: { board: -0.4, clock: -2.9, pans: 0, poster: -5.29 },
   },
+  /**
+   * Levels 14 and up: a fair at night. The kitchen is in a wagon in the west, the guests eat in the big top, and the rides stand
+   * along the midway in the east. A passage behind the scenes joins kitchen and rides, and no guest ever looks in there.
+   */
+  fair: {
+    theme: 'fair', rim: { x0: -7.75, x1: 6.45, z1: 5.25 },
+    ducks: [{ x: 3.35, z: 4.8 }, { x: -7.3, z: 4.8 }, { x: 2.45, z: 4.8 }],
+    entrance: { x: -0.2, z: 4.85 }, mat: { x: -0.2, z: 4.96 }, openSign: { x: -1.4, z: 4.72 },
+    gate: { x: 2.9, z: 1.7 }, // to the rides
+    patrol: [post(0.1, 0.4, N), post(-5.3, 3.0, W), post(4.2, 1.7, N)],
+    inspect: [post(0.1, 1.9, SOUTH), post(4.2, 1.7, N), post(-0.6, -3.2, W), post(-4.8, -2.5, W), post(-5.6, 2.8, SOUTH)],
+    walls: [
+      ...alongX(-4.55, -7.89, 6.58, 1.3), ...alongZ(-7.75, -4.65, 5.37, 0.92), ...alongZ(6.45, -4.65, 5.37, 0.62),
+      ...alongX(5.25, -7.8, 6.5, 0.44, [[-1.0, 0.6]], 'wall', 0.24),
+      ...alongX(0.6, -7.7, -2.47, 0.72, [[-6.6, -5.55]], 'wall', 0.26), ...alongZ(-4.4, 0.73, 5.25, 0.72, [[2.3, 3.6]]),
+      ...alongZ(-2.6, -2.55, 0.73, 0.66, [[-1.55, -0.25]]), ...alongX(-2.55, -2.73, 3.03, 0.6, [], 'trim'), ...alongZ(2.9, -2.41, 5.25, 0.66, [[1.0, 2.4]]),
+    ],
+    tables: [table(0.9, -1.3), table(-0.95, 1.45), table(1.55, 3.45), table(-3.35, 3.95), table(-3.2, 1.35)],
+    restroom: { door: { x: -4.4, z: 2.95 }, spots: [post(-6.93, 3.3, W), post(-7.1, 1.62, N)], mid: { x: -5.6, z: 3.0 } },
+    sink: { x: -7.1, z: 1.05 }, urinal: { x: -7.45, z: 3.3, w: 0.4, d: 0.56, r: Math.PI / 2 },
+    cart: { if: 'cart', x: -5.02, z: 4.68, w: 0.92, d: 0.76 },
+    sign: { if: 'sign', dock: { x: -4.0, z: 2.0 }, deploy: { x: -4.36, z: 2.95 } },
+    radio: { if: 'radio', x: 2.4, z: -2.1 },
+    spawns: [{ x: -5.6, z: -2.5 }, { x: -4.6, z: -2.5 }, { x: -6.45, z: -2.5 }, { x: -3.6, z: -2.5 }],
+    stations: [
+      st('chop', -7.1, -3.65), st('chop', -6.15, -3.65, { if: 'chop2' }), st('grill', -5.15, -3.65), st('grill', -4.3, -3.65, { if: 'grill2' }),
+      st('lettuce', -7.28, -2.35), st('tomato', -7.28, -1.69), st('carrot', -7.28, -1.03), st('bun', -7.28, -0.37), st('plate', -5.2, -1.4), st('plate', -4.34, -1.4, { if: 'plate2' }),
+      st('incinerator', -3.4, 0.05), st('processor', 1.3, -3.95), st('soda', -2.05, -2.05), st('chair', 5.35, -1.55), st('mind', 5.35, 0.85), st('facial', 5.35, 3.2),
+    ],
+    hides: [st('stall', -5.02, 1.28, { out: { x: -5.5, z: 2.4 } }), st('dumpster', 5.72, -3.72, { out: { x: 5.0, z: -2.8 } })],
+    blocks: [{ kind: 'tarp', x: 5.05, z: 3.65, w: 2.0, d: 1.8, not: 'facial' }, { kind: 'popcorn', x: 6.0, z: 1.2, w: 0.56, d: 0.7, not: 'mind' }], // something big under a tarpaulin, and a popcorn cart
+    lights: [[6.45, -4.4], [6.45, 5.1]],
+    rooms: {
+      restroom: { name: 'Restroom', x0: -7.7, x1: -4.4, z0: 0.6, z1: 5.3, at: [-5.9, 4.2] },
+      kitchen: { name: 'Kitchen', x0: -7.7, x1: -2.6, z0: -4.6, z1: 0.6, at: [-4.7, -2.5] },
+      backstage: { name: 'Backstage', floor: 'kitchen', x0: -2.6, x1: 2.9, z0: -4.6, z1: -2.55, at: [-0.7, -3.4] },
+      dining: { name: 'Big top', x0: -4.4, x1: 2.9, z0: -2.55, z1: 5.3, at: [0.2, 0.2], floors: [[-2.6, 2.9, -2.55, 5.3], [-4.4, -2.6, 0.6, 5.3]] },
+      alley: { name: 'Midway', x0: 2.9, x1: 6.5, z0: -4.7, z1: 5.5, at: [4.2, 0.9] },
+    },
+    staff: [{ x: -5.15, z: -2.05, w: 5.1, d: 5.3 }, { x: 0.15, z: -3.65, w: 5.6, d: 2.2 }],
+    edges: [{ x: -0.2, z: 5.6, w: 2.4, d: 0.3 }],
+    bounds: [-7.0, 5.8, -3.9, 4.8], span: [-7.9, 6.7],
+    onWall: { board: -5.6, clock: -3.3, pans: 0, poster: 4.1 },
+  },
   /** Between two shifts: the night shop, see market.js. Tools along the back wall, things for one shift in the middle, the big machines and the way out in the east. */
   shop: {
     theme: 'market', rim: { x0: -6.5, x1: 6.5, z1: 3.7 },
@@ -245,21 +295,29 @@ export const inside = (r, p) => p.x > r.x0 && p.x < r.x1 && p.z > r.z0 && p.z < 
 
 class DinerMap {
   constructor(layout, tables, has) {
-    const def = LAYOUTS[layout], on = (o) => !!o && (!o.if || has.includes(o.if));
+    const def = LAYOUTS[layout], on = (o) => !!o && (!o.if || has.includes(o.if)) && !has.includes(o.not);
     Object.assign(this, def, { layout, tables: def.tables.slice(0, tables) });
     this.stations = def.stations.map((s) => ({ w: 0.78, d: 0.68, ...KINDS[s.kind], ...s })).filter(on);
     this.hides = def.hides.map((h) => ({ ...HIDES[h.kind], ...h })).filter(on);
+    this.blocks = (def.blocks || []).filter(on);
     for (const k of ['sign', 'radio', 'chute', 'well', 'belt', 'cart']) this[k] = on(def[k]) ? def[k] : null;
     for (const k of ['restroom', 'smoke']) if (def[k]) { // where guests stand on a break, and which way they look
       const { fx, fz, spots, mid = spots[spots.length - 1] } = def[k];
       this[k] = { ...def[k], mid, spots: spots.map((s) => ({ fx, fz, ...s })) };
     }
+    this.rides = this.stations.filter((s) => s.ride).map((s) => s.kind);
+    for (const s of this.stations) if (s.ride) {
+      const at = { x: s.x + s.step[0], z: s.z + s.step[1] }, [x, y, z] = s.seat;
+      this[s.kind] = { door: def.gate, mid: at, spots: [{ ...at, fx: 0, fz: 1 }], seat: { x: s.x + x, y, z: s.z + z } };
+    }
+    /** Is there a place for a break besides the restroom? */
+    this.outing = !!this.smoke || this.rides.length > 0;
     this.toss ??= 2.5;
     this.stands ??= null; // only in the shop
     const size = (o, w, d) => o && { x: o.x, z: o.z, w, d };
     this.props = [ // block movement, not sight
       ...this.tables.map((t) => size(t, 1.34, 0.82)), ...this.stations.map((s) => size(s, s.w, s.d)), ...this.hides, size(this.openSign, 0.84, 0.26), size(this.sink, 0.74, 0.48), size(this.urinal, this.urinal?.w ?? 0.56, this.urinal?.d ?? 0.4),
-      size(this.lamp, 0.22, 0.22), size(this.ashtray, 0.34, 0.34), size(this.radio, 0.5, 0.36), this.chute, this.well, this.cart, ...(this.blocks || []), ...(this.stands || []), this.till,
+      size(this.lamp, 0.22, 0.22), size(this.ashtray, 0.34, 0.34), size(this.radio, 0.5, 0.36), this.chute, this.well, this.cart, ...this.blocks, ...(this.stands || []), this.till,
     ].filter(Boolean);
     this.sight = this.walls.map(box);
     this.barrier = [...this.sight, ...this.edges.map(box)];

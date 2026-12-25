@@ -1,7 +1,7 @@
 // The levels: every map can be walked, the numbers make sense, nothing breaks. The bots are in campaign.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Sim, S, ACT, P, RECIPES, DT } from '../shared/sim.js';
+import { Sim, S, ACT, ANYBODY, P, RECIPES, DT } from '../shared/sim.js';
 import { partsOf } from '../shared/food.js';
 import { Nav } from '../shared/world.js';
 import { LEVELS, WORLDS, clampLevel, mapOf } from '../shared/levels.js';
@@ -12,7 +12,7 @@ import { run, seat, setup } from './kit.js';
 const numbers = LEVELS.map((_, i) => i + 1);
 
 test('level table: sane numbers, and nothing is used before it exists', () => {
-  const known = new Set(['hook', 'hook2', 'belt', 'chute', 'well', 'dumpster', 'radio', 'sign', 'soda', 'stall', 'carrot', 'chop2', 'plate2', 'grill2']);
+  const known = new Set(['chair', 'mind', 'facial', 'hook', 'hook2', 'belt', 'chute', 'well', 'dumpster', 'radio', 'sign', 'soda', 'stall', 'carrot', 'chop2', 'plate2', 'grill2']);
   const crate = { [P.LETTUCE]: 'lettuce', [P.TOMATO]: 'tomato', [P.CARROT]: 'carrot', [P.BUN]: 'bun' };
   LEVELS.forEach((l, i) => {
     assert.ok(WORLDS[l.world], l.name);
@@ -26,7 +26,8 @@ test('level table: sane numbers, and nothing is used before it exists', () => {
     assert.ok(meats.includes(-1), `${l.name}: no salad`);
     for (const m of meats) assert.ok(m < 0 || l.mix.some((sp) => sp !== m), `${l.name}: a dish nobody orders, since nobody eats their own kind`);
     for (const sp of l.mix) assert.ok(l.hungry || meats.includes(sp) || (i === 0 && sp === 1), `${l.name}: guests of kind ${sp} are good for nothing`); // on the first evening deer only come to eat
-    for (const sp of meats) assert.ok(sp < 0 || l.mix.includes(sp), `${l.name}: a dish nobody can be made into`);
+    for (const sp of meats) assert.ok(sp < 0 || sp === ANYBODY || l.mix.includes(sp), `${l.name}: a dish nobody can be made into`);
+    for (const id of l.menu) if (RECIPES[id].ride) assert.ok(kinds.has(RECIPES[id].ride), `${l.name}: no ${RECIPES[id].ride} for ${id}`);
     assert.ok(!(l.rude && l.police), `${l.name}: rude guests and police together`);
     const { tally } = new Sim({ level: i + 1 });
     for (const id of l.twists) assert.ok(TWIST_IDS.includes(id), `${l.name}: ${id}`);
@@ -48,7 +49,7 @@ test('maps: chefs and guests can get everywhere they need to', () => {
       for (let a = 0; a < 16; a++) for (const d of [0.75, 1, 1.3]) near.push({ x: o.x + Math.cos(a * 0.3927) * d, z: o.z + Math.sin(a * 0.3927) * d });
       assert.ok(near.some((q) => chef.free(q.x, q.z) && !map.wallBetween(q.x, q.z, o.x, o.z) && chef.path(from, q)), `${name}: cannot reach ${o.kind || o.title || 'tool'} at ${o.x},${o.z}`);
     }
-    const goals = [...map.tables.flatMap((t) => t.seats.map((s) => ({ x: s.ax, z: s.az }))), ...map.restroom.spots, ...(map.smoke?.spots || []), ...map.patrol];
+    const goals = [...map.tables.flatMap((t) => t.seats.map((s) => ({ x: s.ax, z: s.az }))), ...map.restroom.spots, ...(map.smoke?.spots || []), ...map.rides.flatMap((k) => map[k].spots), ...map.patrol];
     for (const q of goals) {
       assert.ok(map.guests.path(map.entrance, q), `${name}: no way in to ${q.x},${q.z}`);
       assert.ok(map.guests.path(q, map.entrance), `${name}: no way out from ${q.x},${q.z}`);
@@ -56,12 +57,12 @@ test('maps: chefs and guests can get everywhere they need to', () => {
   }
 });
 
-test('guests finish restroom and smoking trips, and flee from anywhere, on every level', () => {
+test('guests finish trips to the restroom, outside and to every ride, and flee from anywhere, on every level', () => {
   for (const n of numbers) {
     const { sim } = setup({ level: n });
     sim.time = 1e9;
     sim.map.tables.forEach((_, table) => {
-      for (const smoke of sim.map.smoke ? [false, true] : [false]) {
+      for (const smoke of ['restroom', ...(sim.map.smoke ? ['smoke'] : []), ...sim.map.rides]) {
         sim.customers = [];
         const c = seat(sim, 0, table);
         c.left = 1e9;
@@ -69,13 +70,13 @@ test('guests finish restroom and smoking trips, and flee from anywhere, on every
         let away = false, back = false;
         for (let i = 0; i < 45 / DT && !back; i++) {
           sim.step();
-          if (c.st === (smoke ? S.IN_SMOKING : S.IN_RESTROOM)) away = true;
+          if (c.st === (smoke === 'restroom' ? S.IN_RESTROOM : S.IN_SMOKING)) away = true;
           if (away && c.st === S.SEATED) back = true;
         }
-        assert.ok(back, `level ${n}, table ${table}, smoke ${smoke}`);
+        assert.ok(back, `level ${n}, table ${table}, ${smoke}`);
       }
     });
-    for (const q of [...sim.map.restroom.spots, ...(sim.map.smoke?.spots || []), ...sim.map.tables.map((t) => ({ x: t.seats[0].ax, z: t.seats[0].az }))]) {
+    for (const q of [...sim.map.restroom.spots, ...(sim.map.smoke?.spots || []), ...sim.map.rides.flatMap((k) => sim.map[k].spots), ...sim.map.tables.map((t) => ({ x: t.seats[0].ax, z: t.seats[0].az }))]) {
       sim.customers = [];
       sim.floor = 0;
       const c = Object.assign(sim.spawnCustomer(0, 0), q, { st: S.ENTERING });

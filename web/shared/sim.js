@@ -4,7 +4,7 @@
 import { ALIEN_R, SEAT_Y, inside } from './world.js';
 import { clampLevel, goalsFor, levelConfig, mapOf } from './levels.js';
 import {
-  BOAR, DEER, OCTO, COP, K, PLATE, RECIPES, SPECIES, isFill, partsOf, sourceOf, speciesOf, chopped, dishOf, fits, isChoppable, isCutMeat, isEvidence, isGadget, isGrilled, isPlate, isRawMeat, isRawVeg, itemName, partOf,
+  ANYBODY, BOAR, DEER, OCTO, COP, K, PLATE, RECIPES, SPECIES, grilled, isFill, partsOf, rideOf, sourceOf, speciesOf, chopped, dishOf, fits, isChoppable, isCutMeat, isEvidence, isGadget, isGrilled, isPlate, isRawMeat, isRawVeg, itemName, partOf,
 } from './food.js';
 import { S, VISION_HALF_ANGLE, dist, lerpAngle, r2, r3, shuffle } from './util.js';
 import { CLOCK_TIME, COFFEE_PACE, GLOVE_PULL, LONGER_NAP, MUSIC_PATIENCE, SHOE_PACE, kindOfGear, validGear, validKit } from './gear.js';
@@ -18,6 +18,7 @@ import {
   FEAST, WOLF_PLATES, arrivalPace, attend, breakStreak, chat, chatTarget, daresOf, feed, groundOf, guestPace, payFor, planTwists, running, sightOf, updateTwists, wakePace,
 } from './twists.js';
 import { newRaccoon, raccoonSnapshot, shoo } from './raccoon.js';
+import { RIDES, emptied, getOff, pull, relax, rideFree, sitDown, strap, updateRides } from './rides.js';
 import { BOT, BOT_SLOT, ORDERS, Robot, robotSpot } from './robot.js';
 import { AIM_PACE, CATCH_R, DAZE_TIME, HEAD, SAFE_TIME, ahead, aimStep, arcY, catches, flight, restSpot, takes, tossSpot } from './toss.js';
 
@@ -116,9 +117,13 @@ const LESSONS = {
   belt: { guest: 'restroom', sp: BOAR, done: (s) => s.tried.has('belt') },
   hang: { guest: 'restroom', sp: BOAR, done: (s) => s.tried.has('hang') },
   unzip: { done: (s) => s.tried.has('unzip') },
+  zap: { guest: 'chair', sp: BOAR, done: (s) => s.tried.has('zap') },
+  legs: { done: (s) => s.tried.has('legs') },
 };
+/** What a scripted guest says on the way to their break. */
+const breakLabel = (place) => RIDES[place]?.call || (place === 'smoke' ? 'Smoke Break...' : 'Restroom...');
 
-const GOLD = '#FFD23F', RED = '#FF3B30', GREEN = '#5CE66E', ORANGE = '#FF8A4E', SKY = '#7AE0FF', GREY = '#B0A8A0';
+const GOLD = '#FFD23F', RED = '#FF3B30', GREEN = '#5CE66E', ORANGE = '#FF8A4E', SKY = '#7AE0FF', GREY = '#B0A8A0', PINK = '#FF74B8';
 
 /** The processor takes one body at a time, and never mixes two kinds of meat. */
 export const accepts = (st, sp) => st.proc < 0 && (!st.item || st.item.k === K.RAW_BOAR + sp);
@@ -133,8 +138,9 @@ export const paceOf = (p, dragged, splats, ground, feet = BAREFOOT) => (p.down >
 
 const kindOf = (i) => (i ? i.k ?? i[1] : -1); // an item in the sim, or [id, kind] in a snapshot
 /** How useful the interact key is at this station, 0 to 1. `has` is what lies there, both are item kinds or -1. */
-export function useful(kind, { item, body }, held, drag) {
+export function useful(kind, { item, body, rider }, held, drag) {
   const has = kindOf(item);
+  if (RIDES[kind] && !isPlate(held)) return drag ? !body && !item && !rider : held < 0 && (!!rider || has >= 0);
   if (kind === 'hook') return drag ? !body && !item : held < 0 && (!!body || has >= 0);
   if (drag) return kind === 'processor';
   const bin = BINS[kind], here = bin !== undefined ? partOf(bin) : has >= 0 ? partOf(has) : 0;
@@ -174,6 +180,7 @@ export function handTarget(p, map, s) {
   if (map.radio) look('radio', map.radio, 1.55);
   s.hides.forEach((h, i) => { if (h && h.body !== null) look('hide', map.hides[i], 1.95, 0.4, i); });
   for (const b of s.bodies) {
+    if (b.stuck) continue; // nobody gets them off a ride
     if (!b.hidden && !b.by) look('body', b, 1.55, b.cart ? 0 : 0.6); // a parked cart does not get in the way of the counters
     else if (b.by && b.by !== p.id && !b.help && !b.cart) look('body', b, 1.45, 0.3); // the other chef could use a hand
   }
@@ -193,9 +200,13 @@ export function putTarget(p, map, s) {
   return best;
 }
 
-/** What the use key does at `p`: take or use `hand` when there is something closer than the `station` (an index or -1). */
+/** What the use key does at `p`: take or use `hand` when there is something closer than the `station` (an index or -1). With a body in tow: `put` is where it would go, unless the station takes it. */
 export function reachFor(p, map, s) {
   const { i, gap } = closestStation(p, map, s.stations), hand = p.held || p.drag ? null : handTarget(p, map, s);
+  if (p.drag) {
+    const st = map.stations[i], put = st?.kind === 'processor' || st?.kind === 'hook' ? null : putTarget(p, map, s);
+    return put && !(st?.ride && dist(p, st) < dist(p, put.o)) ? { station: -1, hand, put } : { station: i, hand, put: null };
+  }
   if (!hand) return { station: i, hand };
   return i >= 0 && gap <= hand.gap && useful(map.stations[i].kind, s.stations[i], -1, false) ? { station: i, hand: null } : { station: -1, hand };
 }
@@ -402,7 +413,7 @@ export class Sim {
       gone: [0, 0, 0, 0], rude: 0, date: 0, escaped: 0, woke: 0, slow: 0, wrong: 0, special: 0, dizzy: 0, clang: 0, cart: 0, bumped: 0,
       best: 0, peak: 0, panics: 0, hits: 0, dark: 0, happy: 0, sodas: 0, loot: 0, party: 0, radio: 0, chute: 0, washed: 0, loved: 0, couples: 0, critic: 0, floated: 0, wolf: 0, chats: 0, team: 0, duck: 0,
       cakes: 0, dressed: 0, lawyer: 0, bumps: 0, shots: 0, catches: 0, ouch: 0, fined: 0, horror: 0, spotless: 0,
-      hung: 0, links: 0, donuts: 0, storm: 0, feast: 0, boo: 0,
+      hung: 0, links: 0, donuts: 0, storm: 0, feast: 0, boo: 0, fried: 0, rocket: 0,
     };
     this.streak = 0; // happy guests in a row
     this.twist = null; // the surprise that is going on, see twists.js
@@ -417,7 +428,7 @@ export class Sim {
     this.inspect = null; // see inspector.js
     this.visits = this.peace = 0;
     this.hot = this.checked = this.copCooked = false;
-    this.stuffed = false; // the last meat order was for a filling
+    this.stuffed = false; // the last meat order was for a filling, or for something off a ride
     this.bag = []; // orders to come, see nextOrder
     this.spawnTimer = 0;
     this.breakTimer = 0;
@@ -540,17 +551,27 @@ export class Sim {
     if (this.breakTimer <= 0) this.sendOnBreak();
   }
 
-  /** The species whose meat somebody is waiting for while there is none left in the kitchen, or -1. */
-  wanted() {
+  /** The guests whose meat, filling or thigh is not in the house yet, first come first. */
+  lacking() {
     const stock = { meat: [0, 0, 0, 0], fill: [0, 0, 0, 0] }, put = (sp, fill, n = 1) => { if (sp >= 0) stock[fill ? 'fill' : 'meat'][sp] += n; };
+    const ride = Object.fromEntries(this.map.rides.map((k) => [k, 0]));
     for (const { k } of this.allItems()) {
-      if (isPlate(k)) for (const from of partsOf(k - PLATE).map(sourceOf)) { if (from) put(from.sp, from.fill); } else put(speciesOf(k), isFill(k));
+      if (isPlate(k)) for (const from of partsOf(k - PLATE).map(sourceOf)) { if (from?.ride) ride[from.ride]++; else if (from) put(from.sp, from.fill); }
+      else if (rideOf(k)) ride[rideOf(k)]++;
+      else put(speciesOf(k), isFill(k));
     }
-    for (const b of this.bodies) { put(b.sp, false, SPECIES[b.sp].yield); if (!b.flat && this.map.station('hook') >= 0) put(b.sp, true); }
-    for (const s of this.stations) { if (s.proc >= 0) put(s.proc, false, SPECIES[s.proc].yield); if (s.more) put(speciesOf(s.item.k), false, s.more); }
-    for (const c of this.inside()) if (!c.served && c.meat >= 0 && --stock[RECIPES[c.dish].fill ? 'fill' : 'meat'][c.meat] < 0) return c.meat;
-    return -1;
+    for (const b of this.bodies) if (!b.stuck) { put(b.sp, false, SPECIES[b.sp].yield); if (!b.flat && this.map.station('hook') >= 0) put(b.sp, true); }
+    for (const s of this.stations) {
+      if (s.proc >= 0) put(s.proc, false, SPECIES[s.proc].yield);
+      if (s.ride) ride[s.kind] += s.more + (s.body && !s.done ? RIDES[s.kind].pieces : 0); // still attached, or not done yet
+      else if (s.more) put(speciesOf(s.item.k), false, s.more);
+    }
+    return this.inside().filter((c) => !c.served && c.meat >= 0 && (RECIPES[c.dish].ride ? --ride[RECIPES[c.dish].ride] < 0 : --stock[RECIPES[c.dish].fill ? 'fill' : 'meat'][c.meat] < 0));
   }
+  /** The species whose meat somebody is waiting for while there is none left in the kitchen, or -1. */
+  wanted() { const c = this.lacking().find((q) => !RECIPES[q.dish].ride); return c ? c.meat : -1; }
+  /** The ride that has to run for somebody's order, or ''. */
+  wantedRide() { const c = this.lacking().find((q) => RECIPES[q.dish].ride); return c ? RECIPES[c.dish].ride : ''; }
 
   /** The nicest empty table if there is one, else the free chair across from a guest who came alone. */
   freeSeat(pair = false) {
@@ -594,19 +615,27 @@ export class Sim {
     if (!this.bag.length) { this.bag = shuffle(this.cfg.hungry ? ['meat', 'salad'] : ['meat', 'salad', 'salad'], () => this.rng()); if (!this.turn && this.bag[0] === 'meat') this.bag.reverse(); }
     const theirs = menu.filter((id) => RECIPES[id].meat >= 0 && RECIPES[id].meat !== sp), busy = !theirs.length || this.inside().filter((c) => !c.served && c.meat >= 0).length >= meats;
     const i = busy ? this.bag.findIndex((b) => b === 'salad') : 0, kind = i < 0 ? 'salad' : this.bag.splice(i, 1)[0];
-    const other = theirs.filter((id) => !!RECIPES[id].fill !== this.stuffed), list = kind === 'salad' ? salads : other.length ? other : theirs;
+    const rare = (id) => !!(RECIPES[id].fill || RECIPES[id].ride), other = theirs.filter((id) => rare(id) !== this.stuffed), list = kind === 'salad' ? salads : other.length ? other : theirs;
     const dish = list[Math.floor(this.rng() * list.length)];
-    if (kind === 'meat') this.stuffed = !!RECIPES[dish].fill;
+    if (kind === 'meat') this.stuffed = rare(dish);
     return dish;
   }
 
   /** Now and then one guest at a time leaves the table. When meat is needed, it is somebody who can supply it. */
   sendOnBreak() {
     const away = this.customers.filter((c) => ON_BREAK.includes(c.st) || AWAY.includes(c.st));
-    if (away.length >= 1 || this.wet > 0 && !this.map.smoke) { this.breakTimer = 1.5; return; }
+    if (away.length >= 1 || this.wet > 0 && !this.map.outing) { this.breakTimer = 1.5; return; }
     const free = this.customers.filter((c) => c.st === S.SEATED && !c.served && c.sat > 3 && !c.wolf && !(c.love > 0) && !(c.mind.scared > 0) && !this.mateAway(c));
+    const first = this.lacking()[0], ride = first && RECIPES[first.dish].ride;
+    if (ride && rideFree(this, ride)) { // rather somebody else than the one who ordered it
+      const own = (c) => RECIPES[c.dish].ride === ride, c = free.sort((a, b) => own(a) - own(b))[0];
+      if (c) this.goBreak(c, ride, RIDES[ride].call, PINK);
+      this.lazy = false;
+      this.breakTimer = c ? this.rand(9, 13) : 1.5;
+      return;
+    }
     const need = this.wanted(), fit = free.filter((c) => c.sp === need).sort((a, b) => (a.meat >= 0) - (b.meat >= 0)); // rather somebody whose order costs little
-    const good = free.filter((c) => this.cfg.menu.some((id) => RECIPES[id].meat === c.sp)); // whoever is no dish tonight stays where they are
+    const good = free.filter((c) => this.cfg.menu.some((id) => [c.sp, ANYBODY].includes(RECIPES[id].meat))); // whoever is no dish tonight stays where they are
     const c = need >= 0 ? fit[0] : good[Math.floor(this.rng() * good.length)];
     if (!c) { this.breakTimer = need >= 0 ? 1.5 : 3; return; }
     this.startBreak(c);
@@ -646,10 +675,10 @@ export class Sim {
       this.star = c.id;
       c.spit = 1.5;
     }
-    if (c.st === S.SEATED && c.sat > 1.2 && L.guest !== 'seat' && (L.guest === 'smoke' || !this.taken(c))) this.goBreak(c, L.guest === 'smoke', L.guest === 'smoke' ? 'Smoke Break...' : 'Restroom...', SKY);
+    if (c.st === S.SEATED && c.sat > 1.2 && L.guest !== 'seat' && (L.guest !== 'restroom' || !this.taken(c))) this.goBreak(c, L.guest, breakLabel(L.guest), SKY);
   }
   /** The scripted guest waits for the knife, however long that takes. */
-  holds(c) { return c.id === this.star && ['knife', 'hide', 'alley', 'chute', 'belt', 'hang'].includes(this.lesson); }
+  holds(c) { return c.id === this.star && ['knife', 'hide', 'alley', 'chute', 'belt', 'hang', 'zap'].includes(this.lesson); }
   /** No meat of this species is left and none is on its way. */
   wantedIn(sp) {
     return !this.bodies.length && !this.stations.some((s) => s.proc === sp) && !this.allItems().some(({ k }) => (!isFill(k) && speciesOf(k) === sp) || (isPlate(k) && (k - PLATE) & partOf(K.GRL_BOAR + sp)));
@@ -680,7 +709,7 @@ export class Sim {
       if (st.kind === 'grill' && st.item) {
         st.prog += dt;
         if (isCutMeat(st.item.k) && st.prog >= cookTime(this.gear)) {
-          st.item.k += 4; // chopped -> grilled
+          st.item.k = grilled(st.item.k);
           st.prog = 0;
           this.sfx('serve');
         } else if (isGrilled(st.item.k) && st.prog >= BURN_TIME && !this.gear.includes('grill')) {
@@ -701,6 +730,7 @@ export class Sim {
         }
       }
     }
+    if (this.map.rides.length) updateRides(this, dt);
     this.wet = Math.max(0, this.wet - dt);
     this.radio = Math.max(0, this.radio - dt);
     this.noise = Math.max(0, this.noise - dt);
@@ -789,10 +819,10 @@ export class Sim {
     const at = this.map.entrance;
     const c = {
       id: this.nextId++, sp, table, seat, dish: '', meat: -1, x: at.x, z: at.z, y: 0, r: Math.atan2(-at.x, -at.z), fx: 0, fz: -1,
-      st: S.ENTERING, left: 0, max: 1, sat: 0, secluded: 12, smokeNext: this.turn % 2 === 1 && !!this.map.smoke, pace: this.rand(0.92, 1.1), v: 0, stuck: 0,
+      st: S.ENTERING, left: 0, max: 1, sat: 0, secluded: 12, smokeNext: this.turn % 2 === 1 && this.map.outing, pace: this.rand(0.92, 1.1), v: 0, stuck: 0,
       served: 0, eat: 0, no: 0, scan: 0.25, way: [], label: 'Entering...', col: '#FFFFFF', mv: false,
       stun: 0, shock: 0, notice: 0, look: 0, at: 0, urge: false, rude, spit: this.rand(4, 8), shoved: false, pair: 0, date: 0, sweet: false, where: '', alone: 0, searched: false,
-      vip: false, wolf: false, fed: 0, howl: 0, love: 0, chat: 0, chatBy: '', talked: false, mind: newMind(), refused: '', fright: 0, booed: false,
+      vip: false, wolf: false, fed: 0, howl: 0, love: 0, chat: 0, chatBy: '', talked: false, mind: newMind(), refused: '', fright: 0, booed: false, on: '',
     };
     c.fx = Math.sin(c.r);
     c.fz = Math.cos(c.r);
@@ -807,7 +837,7 @@ export class Sim {
   }
   chairOf(c) { return this.map.tables[c.table].seats[c.seat]; }
   approach(c) { const q = this.chairOf(c); return { x: q.ax, z: q.az }; }
-  walk(c, to) { c.way = this.map.guests.path(c, to) || [to]; c.shoved = false; c.stuck = 0; }
+  walk(c, to) { c.way = this.map.guests.path(c, to) || this.map.roam.path(c, to) || [to]; c.shoved = false; c.stuck = 0; } // whoever wakes up behind the scenes finds the way out as well
 
   removeCustomer(c) { this.customers = this.customers.filter((x) => x !== c); }
   say(c, label, col) { c.label = label; c.col = col; }
@@ -886,6 +916,7 @@ export class Sim {
       if (!hold) c.secluded -= dt;
       this.say(c, hold ? 'Alone!' : `Alone for ${Math.max(0, Math.ceil(c.secluded))}s`, '#FF6A4E');
       const odd = curious(this, c), jumpy = c.sp === DEER && c.st === S.IN_RESTROOM;
+      if (c.on) { if (c.secluded <= 0) { relax(this, c); this.returnToSeat(c); } return; } // sits there with closed eyes
       if (jumpy) c.look += dt;
       if (!c.mv && spot) { // the back to the room, unless something odd is going on. Jumpy guests check behind them now and then
         const back = jumpy && c.look % GLANCE_EVERY > GLANCE_EVERY - GLANCE ? Math.PI + Math.sin((c.look % GLANCE_EVERY) * 4) * 0.5 : 0;
@@ -937,6 +968,7 @@ export class Sim {
 
   standUp(c) {
     if (c.st === S.SEATED) Object.assign(c, this.approach(c));
+    getOff(this, c);
     c.y = 0;
     c.sat = 0;
     c.eat = 0;
@@ -958,6 +990,7 @@ export class Sim {
         break;
       case S.GOING_RESTROOM:
       case S.GOING_SMOKING: {
+        if (RIDES[c.where]) { if (!sitDown(this, c)) { this.popup(c, 1.9, 'NOT FREE? WHAT A PITY!', GOLD); this.returnToSeat(c); } break; }
         const { fx, fz } = this.map[c.where].spots[c.at];
         if (c.where === 'restroom' && c.at) this.sfx('splash');
         Object.assign(c, { st: c.st === S.GOING_SMOKING ? S.IN_SMOKING : S.IN_RESTROOM, secluded: this.lesson === 'sign' ? 1.5 : c.hurry || this.wanted() >= 0 ? this.rand(10, 14) : this.rand(4.5, 7), fx, fz, r: Math.atan2(fx, fz), v: 0, hurry: false });
@@ -991,7 +1024,7 @@ export class Sim {
     }
   }
 
-  /** Everyone at, or on the way to, the restroom ('restroom') or the smoking spot ('smoke'). */
+  /** Everyone at, or on the way to, the restroom ('restroom'), the smoking spot ('smoke') or a ride. */
   crowd(place) { return this.customers.filter((c) => c.where === place && ON_BREAK.includes(c.st)); }
 
   /** Whoever is in the restroom, or on the way there, has it for themselves: there is one urinal, one sink and one door. `c` does not count. */
@@ -1000,30 +1033,39 @@ export class Sim {
     return this.customers.find((o) => o !== c && (inside(room, o) || (o.where === 'restroom' && (ON_BREAK.includes(o.st) || AWAY.includes(o.st)))));
   }
 
-  goBreak(c, smoke, label, col) {
-    const place = smoke ? 'smoke' : 'restroom', { spots } = this.map[place];
-    c.at = smoke ? Math.min(this.crowd(place).length, spots.length - 1) : SPECIES[c.sp].he ? 0 : 1;
+  /** `place`: 'restroom', 'smoke' or a ride. Also true for smoking and false for the restroom. */
+  goBreak(c, place, label, col) {
+    if (typeof place !== 'string') place = place ? 'smoke' : 'restroom';
+    const { spots } = this.map[place], out = place !== 'restroom';
+    c.at = out ? Math.min(this.crowd(place).length, spots.length - 1) : SPECIES[c.sp].he ? 0 : 1;
     this.standUp(c);
-    c.st = smoke ? S.GOING_SMOKING : S.GOING_RESTROOM;
+    c.st = out ? S.GOING_SMOKING : S.GOING_RESTROOM;
     c.where = place;
     c.urge = false;
     this.walk(c, spots[c.at]);
-    c.smokeNext = !smoke && !!this.map.smoke;
+    c.smokeNext = !out && this.map.outing;
     this.say(c, label, col);
   }
 
+  /** Where they can go besides the restroom right now: outside to smoke, or to one of the rides. */
+  outside() {
+    const { map } = this;
+    if (!map.rides.length) return map.smoke && !this.crowd('smoke').length ? 'smoke' : '';
+    const free = map.rides.filter((k) => rideFree(this, k));
+    return free.length ? free[Math.floor(this.rng() * free.length)] : '';
+  }
   /** One guest at a time per place, so waiting in the right spot pays off. */
   startBreak(c) {
-    const shut = this.wet > 0 || !!this.taken(c), busy = !this.map.smoke || this.crowd('smoke').length > 0;
-    if (shut && busy) return false;
-    if (busy || (!c.smokeNext && !shut)) this.goBreak(c, false, 'Restroom...', SKY);
-    else this.goBreak(c, true, 'Smoke Break...', '#FF74B8');
+    const shut = this.wet > 0 || !!this.taken(c), out = this.outside();
+    if (shut && !out) return false;
+    if (!out || (!c.smokeNext && !shut)) this.goBreak(c, 'restroom', breakLabel('restroom'), SKY);
+    else this.goBreak(c, out, breakLabel(out), PINK);
     return true;
   }
 
   forceBreak(c, smoke) {
     if (c.served || c.wolf || c.st === S.PANIC || c.st === S.LEAVING) return false;
-    if (smoke) this.goBreak(c, true, 'Radio! Outside!', '#FF74B8');
+    if (smoke) this.goBreak(c, true, 'Radio! Outside!', PINK);
     else if (this.taken(c)) { // crosses their legs and waits for the door
       c.urge = true;
       this.popup(c, 2.2, 'OCCUPIED?! HURRY UP IN THERE!', GOLD);
@@ -1035,6 +1077,7 @@ export class Sim {
 
   returnToSeat(c) {
     if (c.table < 0) return this.startLeaving(c); // already ate, the chair is free for somebody else
+    getOff(this, c);
     this.walk(c, this.approach(c));
     c.st = S.ENTERING;
     this.badge(c);
@@ -1240,7 +1283,8 @@ export class Sim {
   }
 
   interactDragging(p) {
-    const st = this.stations[stationTarget(p, this.map, this.stations)];
+    const { station, put } = reachFor(p, this.map, this), st = this.stations[station];
+    if (st?.ride) return strap(this, p, st);
     if (st && st.kind === 'processor') {
       if (!accepts(st, p.drag.sp)) return this.popup(st, 1.5, st.proc >= 0 ? 'STILL BUSY!' : 'TAKE THE OTHER MEAT OUT FIRST!', '#FF5A4E');
       const b = p.drag, loud = this.gear.includes('turbo');
@@ -1266,7 +1310,7 @@ export class Sim {
       this.sfx('hang');
       return this.popup(st, 1.95, b.flat ? 'BACK ON THE HOOK!' : 'NOBODY GETS OFF THIS HOOK!', SKY);
     }
-    const put = putTarget(p, this.map, this), b = p.drag;
+    const b = p.drag;
     if (!put) return this.dropBody(p);
     const { o } = put;
     if (put.kind === 'cart') {
@@ -1319,6 +1363,7 @@ export class Sim {
     st.item = st.more > 0 ? this.makeItem(it.k) : null; // a big catch comes out one piece at a time
     st.more = Math.max(0, st.more - 1);
     if (st.proc < 0) st.prog = 0;
+    if (st.ride && !st.item) emptied(this, st);
     return it;
   }
 
@@ -1370,6 +1415,11 @@ export class Sim {
         this.popup(st, 1.6, 'NOTHING BUT SKIN!', GOLD);
         return true;
       }
+    }
+    if (st.ride && !st.item) {
+      if (st.body) return nope('NOT DONE YET!');
+      if (held) return nope('EMPTY HANDS FIRST!');
+      return pull(this, p, st) || nope('NOBODY SITS HERE! WAIT FOR A GUEST');
     }
     if (st.kind === 'incinerator' && held && (isEvidence(k) || k === K.BURNT)) {
       p.held = null;
@@ -1431,6 +1481,7 @@ export class Sim {
   chopOn(p, dt) {
     const st = this.stations[p.work];
     if (st?.kind === 'hook') return this.gutOn(p, st, dt);
+    if (st?.ride) { if (p.mv || !st.body || st.done) p.work = -1; return; } // it runs by itself, see rides.js
     if (p.mv || p.held || p.drag || p.charge > 0 || !st?.item || !isChoppable(st.item.k)) { p.work = -1; return; }
     const need = chopTime(st.item.k, this.gear), was = Math.floor(st.prog / 0.22);
     p.r = lerpAngle(p.r, Math.atan2(st.x - p.x, st.z - p.z), Math.min(1, dt * 14));
@@ -1616,7 +1667,26 @@ export class Sim {
     this.removeCustomer(c);
     leaveGap(this, c, c.table);
     if (c.st === S.SEATED) { Object.assign(c, this.approach(c)); this.tally.dark++; } // only in a blackout
+    getOff(this, c);
     this.knockOut(c);
+  }
+
+  /** What counts for everybody who does not come back, however it happened. */
+  lose(c) {
+    this.bonks++;
+    this.tally.gone[c.sp]++;
+    if (c.rude) this.tally.rude++;
+    if (this.twist?.boom > 0) this.tally.storm++;
+    if (running(this.twist) === 'fireworks') this.tally.rocket++;
+    if (c.pair) this.tally.date++;
+    this.breakTimer = Math.max(this.breakTimer, this.cfg.lull); // time to clean up before the next visitor
+    this.spawnTimer = Math.max(this.spawnTimer, 2.5);
+    for (const w of this.customers) w.alone = Math.min(w.alone, DATE_WAIT - this.cfg.lull); // even one who misses a date
+  }
+  newBody(c) {
+    const b = { id: this.nextId++, sp: c.sp, x: c.x, z: c.z, r: 0, hidden: false, cart: false, by: 0, help: 0, wake: Infinity, wakeMax: 0, snoozed: false };
+    this.bodies.push(b);
+    return b;
   }
 
   /** `c` goes down, whoever saw it panics, and there is a mess to clean up. */
@@ -1624,15 +1694,8 @@ export class Sim {
     if (!this.witness(c)) this.popup(c, 1.5, 'KNOCKED OUT! DRAG THEM AWAY!', GOLD);
     this.sfx('bonk');
     this.events.push({ t: 'f', x: r2(c.x), z: r2(c.z) });
-    this.bonks++;
-    this.tally.gone[c.sp]++;
-    if (c.rude) this.tally.rude++;
-    if (this.twist?.boom > 0) this.tally.storm++;
-    if (c.pair) this.tally.date++;
-    this.breakTimer = Math.max(this.breakTimer, this.cfg.lull); // time to clean up before the next visitor
-    this.spawnTimer = Math.max(this.spawnTimer, 2.5);
-    for (const w of this.customers) w.alone = Math.min(w.alone, DATE_WAIT - this.cfg.lull); // even one who misses a date
-    this.bodies.push({ id: this.nextId++, sp: c.sp, x: c.x, z: c.z, r: 0, hidden: false, cart: false, by: 0, help: 0, wake: Infinity, wakeMax: 0, snoozed: false });
+    this.lose(c);
+    this.newBody(c);
     const { evidence, goo } = SPECIES[c.sp];
     if (evidence !== null) this.items.push(Object.assign(this.makeItem(evidence), this.land(c, { x: c.x + 0.42, z: c.z + 0.15 }, 0.12), { y: 0.05 }));
     for (const [dx, dz] of goo) {
@@ -1746,13 +1809,13 @@ export class Sim {
       })),
       customers: this.customers.map((c) => ({
         id: c.id, sp: c.sp, x: r3(c.x), y: c.y, z: r3(c.z), r: r3(c.r), st: c.st, mv: c.mv, table: c.table, seat: c.seat, dish: c.dish, meat: c.meat,
-        left: Math.ceil(c.left), max: Math.ceil(c.max), eat: c.eat > 0, rude: c.rude, pair: c.pair, served: c.served, label: c.label, col: c.col, stun: c.stun > 0, see: r2(c.wolf ? 0 : sightOf(this, c)), vip: c.vip, wolf: c.wolf, more: c.wolf ? WOLF_PLATES - c.fed : 0, howl: c.wolf ? r2(c.howl) : 0, love: r2(Math.max(0, c.love)), chat: c.chat > 0, talked: c.talked, no: c.no > 0, slip: c.slip > 0, scared: c.fright > 0, at: c.at, urge: c.urge, wary: c.mind.left > 0, huh: c.st === S.PANIC ? 0 : r2(Math.min(1, c.notice / this.cfg.notice)),
+        left: Math.ceil(c.left), max: Math.ceil(c.max), eat: c.eat > 0, rude: c.rude, pair: c.pair, served: c.served, label: c.label, col: c.col, stun: c.stun > 0, see: r2(c.wolf ? 0 : sightOf(this, c)), vip: c.vip, wolf: c.wolf, more: c.wolf ? WOLF_PLATES - c.fed : 0, howl: c.wolf ? r2(c.howl) : 0, love: r2(Math.max(0, c.love)), chat: c.chat > 0, talked: c.talked, no: c.no > 0, slip: c.slip > 0, scared: c.fright > 0, at: c.at, urge: c.urge, wary: c.mind.left > 0, huh: c.st === S.PANIC ? 0 : r2(Math.min(1, c.notice / this.cfg.notice)), ...(c.on && { on: c.on }),
       })),
       items: this.items.map((i) => ({ id: i.id, k: i.k, x: r3(i.x), y: r3(i.y), z: r3(i.z), fly: !!i.fly })),
-      bodies: this.bodies.filter((b) => !b.hidden).map((b) => ({ id: b.id, sp: b.sp, x: r3(b.x), z: r3(b.z), r: r3(b.r), by: b.by, help: b.help || 0, cart: !!b.cart, fancy: r2(b.fancy || 0), wake: b.wakeMax ? r2(b.wake) : null, snoozed: b.snoozed, flat: !!b.flat })),
+      bodies: this.bodies.filter((b) => !b.hidden).map((b) => ({ id: b.id, sp: b.sp, x: r3(b.x), z: r3(b.z), r: r3(b.r), by: b.by, help: b.help || 0, cart: !!b.cart, fancy: r2(b.fancy || 0), wake: b.wakeMax ? r2(b.wake) : null, snoozed: b.snoozed, flat: !!b.flat, ...(b.cut && { cut: b.cut }), ...(b.stuck && { stuck: b.stuck }) })),
       splats: this.splats.map((g) => ({ id: g.id, x: r2(g.x), z: r2(g.z) })),
       goos: this.goos.map((g) => ({ id: g.id, sp: g.sp, x: r3(g.x), z: r3(g.z), scrub: g.scrub })),
-      stations: this.stations.map((s) => ({ item: s.item ? [s.item.id, s.item.k] : null, prog: r2(s.prog), proc: s.proc, more: s.more, ...(s.kind === 'hook' && { body: s.body && { id: s.body.id, sp: s.body.sp, flat: !!s.body.flat } }) })),
+      stations: this.stations.map((s) => ({ item: s.item ? [s.item.id, s.item.k] : null, prog: r2(s.prog), proc: s.proc, more: s.more, ...((s.kind === 'hook' || s.ride) && { body: s.body && { id: s.body.id, sp: s.body.sp, flat: !!(s.body.flat || s.done), ...(s.body.cut && { cut: s.body.cut }) } }), ...(s.ride && { rider: s.rider || 0 }) })),
       hides: this.hides.map(({ body: b }) => (b ? { left: r2(b.wake), max: r2(b.wakeMax), snoozed: b.snoozed } : null)),
     };
   }

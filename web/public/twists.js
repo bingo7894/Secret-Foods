@@ -1,6 +1,7 @@
 // How the surprises look: darkness, disco lights, the tide, floating, and the visitors. The rules are in shared/twists.js.
 import * as THREE from 'three';
-import { TWISTS } from '../shared/twists.js';
+import { ROCKET_EVERY, TWISTS } from '../shared/twists.js';
+import { S } from '../shared/util.js';
 import { Puppet, carve, poseCupid, poseRaccoon } from './puppet.js';
 import { BUBBLE, GLOW, STAR } from './fx.js';
 import { disguise } from './wares.js';
@@ -15,6 +16,8 @@ const CROWN = [[0, 0.52, 0.0], [0, 0.505, -0.01], [0, 0.70, -0.05]], NECK = [[0,
 /** Where glasses sit: height and distance in front of the head bone, and how wide the face is. */
 const FACE = [[0.27, 0.36, 1.05], [0.29, 0.33, 0.95], [0.34, 0.37, 1.2], [0.27, 0.32, 1]];
 const PARTY = ['#ff4f9a', '#4fd6ff', '#ffd23f', '#8a6bff', '#5ce66e'];
+/** The colours of the rockets, in this order, and how long they fly before they burst. */
+const FIRE = ['#ff5a8a', '#ffc23a', '#4fc8ff', '#7dff8a', '#c48aff'], RISE = 0.36;
 
 const FLOOR_VERT = 'varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }';
 const END = `
@@ -27,7 +30,8 @@ export class Party {
     this.view = view;
     this.kinds = { raccoon: carve(models.raccoon), cupid: carve(models.cupid), inspector: carve(models.inspector) };
     this.light = { hemi: 1, key: 1, env: 1 };
-    this.dark = this.glitz = this.float = this.cheer = this.gloom = this.gold = 0;
+    this.dark = this.glitz = this.float = this.cheer = this.gloom = this.gold = this.night = 0;
+    this.shots = []; // rockets on their way, and those that burst a moment ago
     this.lampColor = new THREE.Color();
 
     // The sea: a sheet that rolls in from the front of the diner, with foam along its edge.
@@ -67,16 +71,36 @@ export class Party {
     }));
     this.dance.position.y = 0.045;
     this.dance.renderOrder = 1;
+    // What the rockets throw on the ground. Of each one: x, z, seconds since it burst, and how far its rays are turned.
+    this.sky = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: FLOOR_VERT,
+      uniforms: { uAt: { value: [0, 1, 2].map(() => new THREE.Vector4(0, 0, 9, 0)) }, uCol: { value: [0, 1, 2].map(() => new THREE.Color()) }, uA: { value: 0 } },
+      fragmentShader: `varying vec3 vW; uniform vec4 uAt[3]; uniform vec3 uCol[3]; uniform float uA;
+        void main() {
+          vec3 c = vec3(0.0);
+          for (int i = 0; i < 3; i++) {
+            float t = uAt[i].z;
+            if (t < 0.0 || t > 2.5) continue;
+            vec2 q = vW.xz - uAt[i].xy;
+            float r = length(q), k = smoothstep(0.0, 0.14, t) * exp(-t * 2.3), far = 1.0 + 6.0 * (1.0 - exp(-t * 2.2));
+            float ray = pow(0.5 + 0.5 * cos((atan(q.y, q.x) + uAt[i].w) * 14.0), 5.0) * smoothstep(far, far * 0.7, r) * smoothstep(far * 0.25, far * 0.65, r);
+            c += uCol[i] * k * (0.34 * exp(-r * r * 0.03) + 0.62 * ray);
+          }
+          gl_FragColor = vec4(c * uA, 1.0);${END}
+        }`,
+    }));
+    this.sky.position.y = 0.046;
+    this.sky.renderOrder = 1;
     this.ball = new THREE.Mesh(view.larder.thing('disco_ball').clone(), view.itemMat);
     this.ball.castShadow = true;
     this.duck = new THREE.Mesh(view.larder.thing('duck').clone(), view.itemMat);
     this.duck.castShadow = true;
     this.ghostGeo = ghostShape();
     this.ghostMat = Object.assign(uber({ rim: '#a98cff', rimPower: 1.1, ground: 0 }), { transparent: true, opacity: 0.9 });
-    for (const o of [this.sea, this.dance, this.ball, this.duck]) { o.visible = false; scene.add(o); }
+    for (const o of [this.sea, this.dance, this.sky, this.ball, this.duck]) { o.visible = false; scene.add(o); }
   }
   /** Shown once while the game loads, so that their shaders are ready when they are needed. */
-  warm(on) { for (const o of [this.sea, this.dance, this.ball, this.duck]) o.visible = on; }
+  warm(on) { for (const o of [this.sea, this.dance, this.sky, this.ball, this.duck]) o.visible = on; }
 
   /** Fit the sheets to the rooms of a new map. */
   setMap(map) {
@@ -86,6 +110,9 @@ export class Party {
     this.sea.position.x = (x1 + d.x0) / 2;
     this.sea.position.z = (d.z0 + d.z1 + 0.7) / 2;
     this.dance.scale.set(d.x1 - d.x0, 1, d.z1 - d.z0);
+    this.sky.scale.set(map.rim.x1 - map.rim.x0, 1, map.rim.z1 + 4.6);
+    this.sky.position.x = (map.rim.x0 + map.rim.x1) / 2;
+    this.sky.position.z = (map.rim.z1 - 4.6) / 2;
     this.dance.position.x = (d.x0 + d.x1) / 2;
     this.dance.position.z = (d.z0 + d.z1) / 2;
     this.mid = { x: map.tables[1].x, z: (d.z0 + d.z1) / 2 };
@@ -129,10 +156,12 @@ export class Party {
     const boom = id === 'thunder' ? tw.boom : 0, flash = boom > 2.05 ? (boom - 2.05) / 0.35 : 0;
     to('gloom', id === 'thunder' ? 1 : id === 'ghost' ? 0.75 : soon === 'thunder' || soon === 'ghost' ? 0.4 : 0, 3);
     to('gold', id === 'feast' ? 1 : 0, 4);
-    const { dark, glitz, gloom, gold } = this, L = this.light, lit = flash * (still ? 0.25 : 1);
+    to('night', id === 'fireworks' ? 1 : soon === 'fireworks' ? 0.5 : 0, 3);
+    const { dark, glitz, gloom, gold, night } = this, L = this.light, lit = flash * (still ? 0.25 : 1), fire = this.rockets(s, id === 'fireworks' ? tw.max - tw.left : -1, T, dt, still);
     L.hemi = (1 - 0.84 * dark) * (1 - 0.55 * glitz) * (1 - 0.5 * gloom) + lit * 1.1;
     L.key = (1 - 0.95 * dark) * (1 - 0.72 * glitz) * (1 - 0.74 * gloom) + lit * 0.9;
-    L.env = (1 - 0.72 * dark) * (1 - 0.4 * glitz);
+    L.env = (1 - 0.72 * dark) * (1 - 0.4 * glitz) * (1 - 0.25 * night);
+    if (night > 0.01) { L.hemi *= 1 - 0.4 * night + 0.45 * fire; L.key *= 1 - 0.62 * night + 0.3 * fire; }
 
     if (gloom > 0.02 && dark < 0.02 && glitz < 0.02) {
       diner.siren = true;
@@ -184,6 +213,43 @@ export class Party {
       this.duck.scale.set(1.15 + beat * 0.12, 1.15 - beat * 0.14, 1.15 + beat * 0.12);
       if (Math.random() < dt * 1.1) fx.emit({ x: duck.x, y: 0.5, z: duck.z, spread: 0.16, up: 0.4, life: 0.7, size: 0.2, kind: STAR, color: '#fff1a8' });
     }
+  }
+
+  /**
+   * A rocket every ROCKET_EVERY seconds, in step with its sound. Everything about it follows from its number, so that all screens
+   * show the same sky. `since`: seconds since the first one, -1 when there are none. Returns how bright it is right now.
+   */
+  rockets(s, since, T, dt, still) {
+    const { fx, diner, map, quiet, falling } = this.view, n = since < 0 ? -1 : Math.floor(since / ROCKET_EVERY), any = (k) => Math.abs(Math.sin((n + 1) * 78.23 + k * 37.7) * 4375.85) % 1;
+    if (n >= 0 && this.shots.at(-1)?.n !== n) this.shots.push({ n, at: T, x: lerp(map.rim.x0 + 1.4, map.rim.x1 - 1.4, (n * 0.618 + 0.35) % 1), y: 3.0 + any(1) * 0.9, z: -1.9 + any(2) * 1.7, c: FIRE[n % FIRE.length], turn: any(3) * 6.28, burst: false });
+    this.shots = this.shots.filter((o) => T - o.at < RISE + 2.5).slice(-3);
+    this.sky.visible = this.shots.length > 0;
+    let best = 0;
+    this.shots.forEach((o, i) => {
+      const age = T - o.at - RISE, u = this.sky.material.uniforms, { x, y, z, c } = o;
+      u.uAt.value[i].set(x, z, age, o.turn);
+      u.uCol.value[i].set(c);
+      if (age < 0) { // a streak of sparks from behind the tents
+        const k = 1 - (age / RISE) ** 2;
+        if (!quiet && !falling) fx.emit({ x: x + (1 - k) * 0.5, y: lerp(0.4, y, k), z: lerp(-5.6, z, k), n: 2, spread: 0.05, up: -0.7, life: 0.4, size: 0.16, kind: GLOW, color: ['#ffe2a0', c] });
+        return;
+      }
+      if (!o.burst) {
+        o.burst = true;
+        if (!quiet && !falling) {
+          for (const [h, m] of [[-0.8, 6], [-0.35, 11], [0.15, 12], [0.6, 9], [0.93, 4]]) fx.emit({ x, y, z, n: still ? m >> 1 : m, vel: 5.2 * Math.sqrt(1 - h * h), up: 4.8 * h, drag: 2.7, g: 1, life: 1.15, size: 0.34, grow: -0.55, kind: GLOW, color: [c, c, '#fff4d0'] });
+          fx.emit({ n: 1, x, y, z, kind: GLOW, size: 2.4, life: 0.22, color: c, alpha: still ? 0.3 : 0.7 });
+          fx.emit({ x, y, z, n: still ? 3 : 8, spread: 0.4, vel: 1.7, up: 0.9, drag: 1.1, g: 1.5, life: 2.1, size: 0.14, kind: STAR, color: [c, '#fff1a8'] });
+          const fans = s.customers.filter((q) => q.st === S.SEATED && !q.on), fan = fans[o.n % (fans.length || 1)];
+          if (fan) this.view.event({ t: 'p', x: fan.x, y: 2.0, z: fan.z, text: o.n % 2 ? 'AAAH!' : 'OOOH!', c });
+        }
+      }
+      const k = clamp(age / 0.14) * Math.exp(-age * 2.3);
+      if (k > best) { best = k; if (!this.view.drain) { diner.siren = true; diner.rim.color.set(c); diner.rim.intensity = 0.8 + (still ? 0.8 : 2.4) * k; } }
+    });
+    for (let i = this.shots.length; i < 3; i++) this.sky.material.uniforms.uAt.value[i].z = 9;
+    this.sky.material.uniforms.uA.value = still ? 0.45 : 1;
+    return best * (still ? 0.3 : 1);
   }
 
   /** The visitors that walk and fly: raccoon and cupid. Called while the characters are drawn. */
@@ -242,7 +308,8 @@ export class Party {
 
   /** Back to an ordinary night, at once. */
   reset() {
-    this.dark = this.glitz = this.float = this.cheer = this.gloom = this.gold = 0;
+    this.dark = this.glitz = this.float = this.cheer = this.gloom = this.gold = this.night = 0;
+    this.shots = [];
     this.warm(false);
   }
 }
