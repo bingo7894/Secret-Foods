@@ -153,7 +153,7 @@ function tongue() {
   add(tube(pts.map(([x, y, z]) => [x, y, z * 0.62 + 0.024]), 0.008, { n: 16, sides: 5 }), '#a82d58', 0.3);
   return done();
 }
-function fly() {
+export function fly() {
   const [add, done] = kit();
   add(ball(1, 10, 8).scale(0.03, 0.027, 0.042), '#1a1424', 0.4);
   add(at(ball(0.017, 8, 6), 0, 0.005, 0.042), '#7a1f30', 0.4);

@@ -13,17 +13,19 @@
 //   fireworks everybody at the fair looks up and nobody sees what goes on down here
 //   parade    a tiny car full of clowns drives past: all guests stop and stare at it, so they all look the same way. What happens
 //             behind their backs stays unseen, and even somebody at a table can be knocked out
+//   trance    a hypnotist's spiral turns on the floor: nobody sees anything else, and one or two walk to a ride by themselves
 //   ghost     the castle ghost floats from guest to guest. Whoever it says BOO to is too scared to move or see for a while
 //   howler    a guest turns into a hungry monster that wants three plates of anything
 //
 // A running event is `sim.twist` = { id, soon, left, max, who }: first `soon` counts down (the warning), then `left`.
 import { BOAR, DEER, OCTO, RECIPES, SPECIES, K, isEvidence } from './food.js';
 import { inside } from './world.js';
-import { S, dist, lerpAngle } from './util.js';
+import { S, dist, lerpAngle, shuffle } from './util.js';
 import { raccoonDraws, updateRaccoon } from './raccoon.js';
 import { CANDLE_SIGHT, JAR_TIP } from './gear.js';
 import { curious } from './minds.js';
 import { CALL_SIGHT } from './rooster.js';
+import { rideFree } from './rides.js';
 
 const [GOLD, RED, GREEN, SKY, PINK, ORANGE] = ['#FFD23F', '#FF3B30', '#5CE66E', '#7AE0FF', '#FF74B8', '#FF9B3D'];
 
@@ -41,6 +43,7 @@ export const TWISTS = {
   ghost: { at: [0.78, 0.5, 0.12], soon: 3, last: 16, warn: 'IT IS GETTING COLD IN HERE...', go: 'THE CASTLE GHOST!', sound: 'float' },
   fireworks: { at: [0.76, 0.44, 0.14], soon: 3, last: 9, warn: 'THE FIREWORKS ARE ABOUT TO START...', go: 'FIREWORKS! EVERYBODY LOOKS UP!', sound: 'rocket' },
   parade: { at: [0.78, 0.48, 0.18], soon: 3, last: 12, warn: 'DO YOU HEAR THAT HONKING?', go: 'CLOWNS! ALL EYES ON THE STREET!', sound: 'honk' },
+  trance: { at: [0.76, 0.46, 0.16], soon: 3, last: 10, warn: 'A SOFT VOICE: LOOK AT THE SPIRAL...', go: 'YOU ARE GETTING VERY SLEEPY...', sound: 'trance' },
   critic: { at: [0.62], free: true }, // comes in by the door, whatever else is going on
 };
 export const DARK_SIGHT = 0.35; // share of the usual range in a blackout
@@ -71,7 +74,7 @@ export const running = (tw) => (tw && tw.soon <= 0 ? tw.id : '');
 /** Where the car with the clowns is right now, or null: along the street in front of the entrance, from west to east. */
 export const paradeAt = (map, tw) => (running(tw) === 'parade' ? { x: map.rim.x0 - 2.4 + (map.rim.x1 - map.rim.x0 + 4.8) * (1 - tw.left / tw.max), z: map.rim.z1 + 0.46 } : null);
 /** The same for a guest: nobody can take their eyes off it, except those who run for their lives. */
-export const clowns = (sim, c) => (c.wolf || c.on || c.st === S.PANIC || c.st === S.LEAVING || c.z > sim.map.rim.z1 ? null : paradeAt(sim.map, sim.twist));
+export const clowns = (sim, c) => (c.wolf || c.blank || c.on || c.st === S.PANIC || c.st === S.LEAVING || c.z > sim.map.rim.z1 ? null : paradeAt(sim.map, sim.twist));
 const inWater = (map, q) => inside(map.rooms.dining, q) || (!!map.rooms.alley && inside(map.rooms.alley, q));
 
 /** What the floor under `q` does. Shared with the online client, which predicts its own chef. */
@@ -82,7 +85,7 @@ export function groundOf(map, tw, q) {
 /** How far a guest sees right now, as a share of what their species can. */
 export function sightOf(sim, c) {
   const id = running(sim.twist);
-  return id === 'disco' || id === 'fireworks' || sim.twist?.boom > 0 || c.fright > 0 || c.on ? 0 : (id === 'blackout' ? DARK_SIGHT : 1) * (c.vip ? CRITIC_SIGHT : 1) * (c.phone > 0 ? CALL_SIGHT : 1) * (sim.extras.includes('candles') ? CANDLE_SIGHT : 1);
+  return id === 'disco' || id === 'fireworks' || id === 'trance' || sim.twist?.boom > 0 || c.fright > 0 || c.on || c.blank || c.spell ? 0 : (id === 'blackout' ? DARK_SIGHT : 1) * (c.vip ? CRITIC_SIGHT : 1) * (c.phone > 0 ? CALL_SIGHT : 1) * (sim.extras.includes('candles') ? CANDLE_SIGHT : 1);
 }
 export const guestPace = (sim) => ({ zero: 0.7, tide: 0.85, happy: 1.15 })[running(sim.twist)] || 1;
 export const arrivalPace = (sim) => (running(sim.twist) === 'happy' ? HAPPY_PACE : 1);
@@ -94,7 +97,7 @@ export function planTwists(cfg) {
 }
 
 // ------------------------------------------------------------------ the clock of the surprises
-const seated = (sim, ok = () => true) => sim.customers.filter((c) => c.st === S.SEATED && !c.served && !c.wolf && !c.vip && ok(c));
+const seated = (sim, ok = () => true) => sim.customers.filter((c) => c.st === S.SEATED && !c.served && !c.wolf && !c.vip && !c.blank && ok(c));
 const middle = ({ map }) => ({ x: map.rooms.dining.at[0], z: map.rooms.dining.at[1] });
 
 /** Announce an event. Returns false when it has to wait, because nobody is there for it to happen to. */
@@ -107,6 +110,7 @@ export function startTwist(sim, id, soon = TWISTS[id].soon) {
     if (!list.length) return false;
     who = list[Math.floor(sim.rng() * list.length)].id;
   }
+  if (id === 'trance' && !seated(sim, (c) => c.sat > 1).length) return false;
   sim.twist = { id, soon, left: T.last, max: T.last, who };
   if (soon > 0) {
     sim.sfx('warn');
@@ -135,6 +139,7 @@ function go(sim) {
   if (tw.id === 'feast') for (const g of sim.customers) if (g.meat < 0 && g.table >= 0 && !g.served && !g.wolf && !g.vip && g.st !== S.PANIC && g.st !== S.LEAVING) { sim.order(g, FEAST); g.refused = ''; }
   if (tw.id === 'cupid') { c.love = T.last; sim.say(c, 'In love!', PINK); }
   if (tw.id === 'howler') { transform(sim, c); sim.twist = null; }
+  if (tw.id === 'trance') spellbind(sim);
 }
 
 function stop(sim) {
@@ -172,6 +177,19 @@ function storm(sim, tw, dt) {
   tw.boom = BOOM;
   sim.sfx('thunder');
   sim.popup(middle(sim), 2.2, 'KABOOM! NOBODY DARES TO LOOK!', SKY);
+}
+
+// ------------------------------------------------------------------ the hypnotist
+/** One guest for every free ride, two at the most: they get up and go there as if somebody had asked them to. */
+function spellbind(sim) {
+  const list = shuffle(seated(sim, (c) => !(c.love > 0) && !c.urge), () => sim.rng());
+  for (const ride of shuffle(sim.map.rides.filter((k) => rideFree(sim, k)), () => sim.rng()).slice(0, 2)) {
+    const c = list.find((q) => sim.fancies(q, ride));
+    if (!c) continue;
+    list.splice(list.indexOf(c), 1);
+    sim.goBreak(c, ride, 'Yes, master...', PINK);
+    c.spell = true;
+  }
 }
 
 // ------------------------------------------------------------------ the ghost
@@ -221,8 +239,10 @@ function wash(sim, tw, dt) {
 // ------------------------------------------------------------------ guests who turn their heads
 /** The point a seated guest stares at instead of their plate, or null. */
 function attention(sim, c) {
+  if (c.blank) return null;
   const car = clowns(sim, c);
   if (car) return car;
+  if (running(sim.twist) === 'trance') return sim.map.ring || middle(sim);
   const chefs = [...sim.players.values()];
   if (c.love > 0) return chefs.reduce((a, p) => (!a || dist(p, c) < dist(a, c) ? p : a), null);
   if (c.chat > 0) return sim.players.get(c.chatBy) || null;

@@ -49,6 +49,10 @@ export const NEWS = {
   facial: ['The free facial', 'Under the cucumbers nobody sees a thing. Pull the lever, and the mask keeps the face. The rest never wakes up: hide it!'],
   crispy: ['Crispy Face', 'Take the face to the grill until it is golden, then add lettuce and tomato. It looks at whoever eats it.'],
   parade: ['Surprise: the clown parade', 'All guests turn to the street and stare. Strike behind their backs, even at a table! Officers do not care for clowns.'],
+  mind: ['The mind reader', 'Guests shut their eyes and hope for good news. Pull the lever and a small saw takes off the lid. Then help yourself.'],
+  blank: ['Nobody at home', 'Lid on, and back to the table. They see nothing, miss nobody, and eat and pay for any dish you put in front of them.'],
+  thought: ['Food for Thought', 'Fry the brain and serve it with tomato and carrot. Any guest will do. Nobody has a second one, though.'],
+  trance: ['Surprise: hypnosis', 'A spiral turns on the floor. Nobody sees anything else, and one or two guests walk to a ride all by themselves.'],
   streak: ['Happy streak', 'From the third happy guest in a row every meal pays extra. A slow order or a scream ends it. Nobody takes a dish they did not order.'],
   blackout: ['Surprise: blackout', 'The lights go out twice. Guests see almost nothing then, so you can even knock out somebody at a table.'],
   happy: ['Surprise: happy hour', 'Every dish pays half as much again, guests pour in, and the soda machine is filled up. Have plates ready!'],
@@ -87,7 +91,14 @@ function scenes(view) {
     }
     return list;
   };
+  /** Somebody who has been at the mind reader. */
+  const blank = (sp, o) => { const p = guest(sp, 'blank', o), scars = view.rides.scars(p, sp, ['mind']); for (const n of ['Eyes', 'Open']) p.show(n, 0); p.settle(1); view.rides.wear(scars, 1.3, 1, { alive: true }); return p; };
+  const sleeper = (sp, o) => { const p = guest(sp, 'spell', o); party.entrance({ pup: p }, sp, true, 1, true); p.settle(1); return p; };
   return {
+    mind: () => [[view.rides.portrait('mind', DEER), 0, 0, 0, 0.25, 1]],
+    blank: () => [[blank(BOAR), 0, 0, 0, 0.35, 1]],
+    thought: () => [[item(PLATE + RECIPES.thought.parts), 0, 0, 0, 0.35, 1]],
+    trance: () => [[sleeper(OCTO), -0.5, 0, -0.1, 0.45, 0.95], [sleeper(DEER), 0.55, 0, 0.1, 0.2, 0.95]],
     cellar: () => [...hung(BOAR, -0.35), [chef({ happy: true, T: 0.25 }), 0.95, 0, 0.35, -0.5, 0.85]],
     hotdog: () => [...hung(BOAR, -0.2, 0, 0.55), [item(PLATE + RECIPES.hotdog.parts), 0.98, 0, 0.75, 0.25, 1.5]],
     hook2: () => [...hung(DEER, -0.62), ...hung(BOAR, 0.72, 0.25)],

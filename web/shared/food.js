@@ -91,6 +91,7 @@ export const RECIPES = {
   noodles: { name: 'Ink Noodles', parts: P.INK | P.TOMATO | P.CARROT, price: 150, meat: OCTO, fill: true },
   thighs: { name: 'Thunder Thighs', parts: P.THIGH | P.LETTUCE | P.CARROT, price: 115, meat: ANYBODY, ride: 'chair' },
   crispy: { name: 'Crispy Face', parts: P.FACE | P.LETTUCE | P.TOMATO, price: 120, meat: ANYBODY, ride: 'facial' },
+  thought: { name: 'Food for Thought', parts: P.BRAIN | P.TOMATO | P.CARROT, price: 130, meat: ANYBODY, ride: 'mind' },
   special: { name: 'Officer Special', parts: P.COP, price: 90, meat: COP }, // nobody orders it, everybody accepts it
 };
 export const partsOf = (mask) => Object.values(P).filter((b) => mask & b);

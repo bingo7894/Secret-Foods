@@ -82,6 +82,7 @@ export class Puppet {
   /** Start a pose from the rest position. The calls below add to it. */
   rest() {
     this.want.fill(0);
+    this.lids = 0; // 1: the eyes are shut
     this.kind.bones.forEach((b, i) => { this.want[i * N + 6] = HIDDEN.has(b.name) ? 0 : 1; });
     this.squash = 0;
   }
@@ -140,7 +141,7 @@ export class Puppet {
       b.rotation.set(now[a], now[a + 1], now[a + 2]);
       b.position.set(rest.x + now[a + 3], rest.y + now[a + 4], rest.z + now[a + 5]);
       const s = Math.max(now[a + 6], 1e-4);
-      b.scale.set(s, i * N === this.index.Eyes ? s * blink : s, s);
+      b.scale.set(s, i * N === this.index.Eyes ? s * Math.min(blink, 1 - 0.87 * this.lids) : s, s);
     });
     this.flat = (this.flat || 0) + (this.squash - (this.flat || 0)) * q;
     this.mesh.scale.set(this.size * (1 + this.flat * 0.55), this.size * (1 - this.flat), this.size * (1 + this.flat * 0.55));
@@ -339,7 +340,7 @@ export function poseGuest(p, o) {
 function guestPose(p, o) {
   const { T, go, sp, pose } = o, [step, roll] = GAIT[sp] || GAIT[0], t = T + p.seed * 3;
   p.rest();
-  p.walk(o.phase, go, pose === 'panic' ? 1.1 : step, roll);
+  p.walk(o.phase, go, pose === 'panic' ? 1.1 : pose === 'blank' ? step * 0.55 : step, roll);
   p.turn('Body', go * 0.09);
   p.move('Body', 0, Math.sin(t * 2.2) * 0.006, 0);
   if (sp === 2) for (const [i, n] of ['LegL', 'LegR2', 'LegR', 'LegL2'].entries()) p.turn(n, Math.sin(t * 2.6 + i * 1.6) * 0.12, 0, Math.cos(t * 2.6 + i * 1.6) * 0.08); // tentacles never rest
@@ -504,6 +505,29 @@ function guestPose(p, o) {
       p.turn('Body', Math.sin(T * 5) * 0.1, 0, Math.cos(T * 5) * 0.16);
       p.turn('Head', Math.cos(T * 5) * 0.2, 0, Math.sin(T * 5) * 0.25);
       break;
+    case 'blank': { // nobody at home: the arms hang, the head rolls, the feet barely leave the floor. The face is in mind.js
+      const s = Math.sin(t * 1.1);
+      if (o.seated) sit(p, sp);
+      p.arms(o.seated ? -0.12 : -0.3, 0.05);
+      p.turn('ArmL', swing * 0.22 + s * 0.05);
+      p.turn('ArmR', -swing * 0.22 - s * 0.05);
+      p.turn('Body', o.seated ? 0 : 0.1, 0, s * 0.05);
+      p.turn('Head', o.seated ? -0.2 : -0.04, s * 0.1, (o.seated ? 0 : 0.13) + s * 0.1); // chin up, so that everybody sees that smile
+      p.brows(-0.9);
+      rate = 9;
+      break;
+    }
+    case 'spell': { // walks in their sleep, or sits there and lets the voice talk. The eyes are in twists.js
+      const s = Math.sin(t * 0.3 + T * 1.3);
+      if (o.seated) sit(p, sp);
+      p.arms(o.seated ? -0.85 : -1.5 + s * 0.04, o.seated ? -0.08 : -0.06);
+      p.turn('Body', -0.03, 0, s * 0.05);
+      p.turn('Head', -0.08, 0, s * 0.13);
+      p.show('Open', 0.5);
+      p.brows(-1);
+      rate = 8;
+      break;
+    }
     case 'happy':
       p.turn('ArmL', -swing * 0.6, 0, 0.3);
       p.turn('ArmR', -2.6 + Math.sin(T * 13) * 0.3, 0, -0.35); // waves goodbye

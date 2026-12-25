@@ -1171,7 +1171,7 @@ export class View {
       const panic = c.st === S.PANIC, seated = c.st === S.SEATED, m = seated || c.on ? mix(a.customers, c) : apart(mix(a.customers, c), c), o = this.ent(`c${c.id}`, () => this.makeGuest(c.sp, c.id)), u = o.userData;
       o.position.set(m.x, m.y, m.z);
       o.rotation.set(0, m.r, 0);
-      u.phase += dt * (panic ? 21 : c.sp === CHICK ? 13.5 : c.sp === 1 ? 12.5 : 10.5);
+      u.phase += dt * (panic ? 21 : c.blank ? 8.5 : c.sp === CHICK ? 13.5 : c.sp === 1 ? 12.5 : 10.5);
       u.go = lerp(u.go || 0, c.mv ? 1 : 0, Math.min(1, dt * 10));
       const shocked = panic && !c.mv && !c.stun, still = u.go < 0.35;
       if (c.vip && !u.hat) party.dressCritic(u, c.sp);
@@ -1179,9 +1179,11 @@ export class View {
       party.hover(o, c.id, T);
       const spot = map.restroom.spots[c.at] || map.restroom.mid, facing = Math.sin(m.r) * spot.fx + Math.cos(m.r) * spot.fz > 0.6; // some look over their shoulder while they wash
       const inside = c.mv ? 'walk' : c.at === 0 ? 'pee' : facing ? 'wash' : 'look';
-      const pose = c.on ? 'ride' : c.stun ? 'stun' : c.scared ? 'fright' : b.twist?.boom > 0 && !panic ? 'cover' : event === 'disco' && !panic ? 'dance' : event === 'fireworks' && !panic && still && !(c.eat || c.wolf) ? 'gaze' : event === 'parade' && still && !c.wolf && !panic && c.st !== S.LEAVING ? 'stare' : c.wolf && c.howl > 12.8 && !c.served && c.more ? 'howl' : shocked ? 'shock' : panic ? 'panic' : seated ? (c.eat ? 'eat' : 'sit') : c.st === S.IN_RESTROOM ? inside : c.st === S.IN_SMOKING ? 'smoke' : (c.st === S.LOOKING || c.st === S.CHECKING) && still ? 'look' : c.st === S.LEAVING && c.served ? 'happy' : 'walk';
+      const pose = c.on ? 'ride' : c.blank && !c.eat ? 'blank' : c.stun ? 'stun' : c.scared ? 'fright' : b.twist?.boom > 0 && !panic ? 'cover' : event === 'disco' && !panic ? 'dance' : event === 'fireworks' && !panic && still && !(c.eat || c.wolf) ? 'gaze' : event === 'parade' && still && !c.wolf && !panic && c.st !== S.LEAVING ? 'stare' : c.wolf && c.howl > 12.8 && !c.served && c.more ? 'howl' : shocked ? 'shock' : panic ? 'panic' : c.spell || (event === 'trance' && seated && !c.eat && !c.wolf) ? 'spell' : seated ? (c.eat ? 'eat' : 'sit') : c.st === S.IN_RESTROOM ? inside : c.st === S.IN_SMOKING ? 'smoke' : (c.st === S.LOOKING || c.st === S.CHECKING) && still ? 'look' : c.st === S.LEAVING && c.served ? 'happy' : 'walk';
       const rate = c.on ? this.rides.enjoy(u.pup, c.on, c, T) : poseGuest(u.pup, { sp: c.sp, phase: u.phase, go: u.go, T, pose, seated, hurry: seated && !c.served ? 1 - c.left / c.max : 0, huh: c.huh, no: c.no, urge: c.urge && !c.eat, mad: !!c.rude || (c.wolf && !c.served), phone: c.phone });
       if (u.hat || u.fur) u.pup.show('Top', 0); // their own hat makes room
+      if (c.blank) for (const n of ['Eyes', 'KO', 'Open']) u.pup.show(n, 0); // a ride gave them another face
+      party.entrance(u, c.sp, !c.blank && !c.stun && !panic && (c.spell || (event === 'trance' && seated && !c.wolf)), T, calm.matches);
       if (c.wolf) {
         u.grow = Math.min(1, (u.grow || 0) + dt * 2);
         o.scale.setScalar(1 + 0.2 * ease(u.grow) + 0.12 * Math.sin(u.grow * Math.PI));
@@ -1189,6 +1191,10 @@ export class View {
         if (!c.served && chance(4)) fx.emit({ x: m.x, y: m.y + 1.5, z: m.z, spread: 0.45, up: 0.5, life: 0.9, size: 0.22, grow: 0.6, color: ['#7d6cb8', '#c9bdf2'], alpha: 0.6 });
       }
       u.pup.settle(dt, rate);
+      if (c.cut) { // what it did to them is there to stay. Somebody who still sits on it gets it right now
+        if (!u.scars) { u.own.push(...(u.scars = this.rides.scars(u.pup, c.sp, c.cut))); u.shut = c.on && c.on === c.cut.at(-1) ? 0 : 9; }
+        this.rides.wear(u.scars, T, dt, { alive: true, fresh: u.shut += dt, go: u.go, phase: u.phase });
+      }
       // At a table the body turns half towards the camera so the face shows; the vision cone stays true.
       u.turn = lerp(u.turn || 0, seated && event !== 'parade' ? -Math.sign(Math.sin(m.r)) * 0.85 : 0, Math.min(1, dt * 8)); // the parade is where the camera is
       u.pup.mesh.rotation.y = u.turn;
@@ -1253,11 +1259,11 @@ export class View {
       else if (panic) this.label(`c${c.id}`, c.label.replace(/^! /, ''), m.x, y, m.z, { cls: 'bad', size: 1.12 });
       else if (seated && !c.served) {
         const table = map.tables[c.table], high = table.z < -2, side = Math.sign(m.x - table.x); // along the back wall the suspicion meter would cover it
-        const plates = chefs.filter((q) => q.held && dishOf(q.held[1])), fits = (q) => c.wolf || c.dish === dishOf(q.held[1]) || dishOf(q.held[1]) === 'special';
+        const plates = chefs.filter((q) => q.held && dishOf(q.held[1])), fits = (q) => c.wolf || c.blank || c.dish === dishOf(q.held[1]) || dishOf(q.held[1]) === 'special';
         const waiter = plates.find((q) => Math.hypot(q.x - m.x, q.z - m.z) < 2.05), cake = !c.wolf && c.left < c.max * 0.7 && offers(m, 'cake', GIVE_REACH);
-        this.bubble(`o${c.id}${c.wolf ? `w${c.more}` : ''}`, c.wolf ? `<b>x${c.more}</b>` : this.pictures.img(`dish:${c.dish}`), c.wolf ? c.more / 3 : c.left / c.max, high ? m.x + side * 0.85 : m.x + side * 0.16, (high ? m.y + 0.95 : y + 0.14) + (c.wolf || c.vip ? 0.35 : 0), m.z, c.wolf ? 'wolf' : c.sp === CHICK ? 'boss' : '', plates.some(fits));
-        const tag = waiter ? (fits(waiter) ? '[E] Serve' : 'Not their order') : cake ? '[F] Give them cake' : talk ? '[E] Small talk' : c.wolf ? `The Howler, ${c.more} more` : c.urge ? 'Waits for the restroom' : c.vip ? 'Food critic' : c.love > 0 ? `In love! ${Math.ceil(c.love)}s` : c.chat ? 'Listening to you' : '';
-        if (tag) this.label(`c${c.id}`, tag, m.x + side * 0.3, m.y + 0.5, m.z + 0.35, { cls: waiter ? (fits(waiter) ? 'act' : 'bad') : talk || cake ? 'act' : c.wolf || c.urge ? 'bad' : 'good', size: 0.92 });
+        this.bubble(`o${c.id}${c.wolf ? `w${c.more}` : c.blank ? 'b' : ''}`, c.wolf ? `<b>x${c.more}</b>` : c.blank ? '<b>ANY</b>' : this.pictures.img(`dish:${c.dish}`), c.wolf ? c.more / 3 : c.left / c.max, high ? m.x + side * 0.85 : m.x + side * 0.16, (high ? m.y + 0.95 : y + 0.14) + (c.wolf || c.vip ? 0.35 : 0), m.z, c.wolf ? 'wolf' : c.blank ? 'any' : c.sp === CHICK ? 'boss' : '', plates.some(fits));
+        const tag = waiter ? (fits(waiter) ? '[E] Serve' : 'Not their order') : cake ? '[F] Give them cake' : talk ? '[E] Small talk' : c.wolf ? `The Howler, ${c.more} more` : c.blank ? 'Eats anything' : c.urge ? 'Waits for the restroom' : c.vip ? 'Food critic' : c.love > 0 ? `In love! ${Math.ceil(c.love)}s` : c.chat ? 'Listening to you' : '';
+        if (tag) this.label(`c${c.id}`, tag, m.x + side * 0.3, m.y + 0.5, m.z + 0.35, { cls: waiter ? (fits(waiter) ? 'act' : 'bad') : (talk && !c.blank) || cake ? 'act' : c.wolf || c.urge ? 'bad' : 'good', size: 0.92 });
       }
       else if (c.on) { if (!near(map[c.on].mid, 1.6)) this.label(`c${c.id}`, c.label, m.x, 2.5, m.z, { cls: 'act' }); } // from close by the ride says what to do
       else if (c.st === S.IN_RESTROOM || c.st === S.IN_SMOKING) {
@@ -1766,6 +1772,8 @@ export class View {
       case 'legs': return held.some(partOf) ? at('plate') : loose(partOf) || at('chair', 2.3);
       case 'peel': return dragging || star?.on ? at('facial', 2.3) : body ? pt(body) : pt(star, 2.1);
       case 'skin': return held.includes(K.FACE) || all('grill').some((o) => o.k === K.FACE) ? pt((all('grill').find((o) => o.k === K.FACE) || all('grill').find((o) => o.k < 0) || all('grill')[0]).q) : loose((k) => k === K.FACE) || at('facial', 2.3);
+      case 'saw': return dragging || star?.on ? at('mind', star?.on ? 3.1 : 2.3) : body ? pt(body) : pt(star, 2.1);
+      case 'scoop': return held.includes(K.BRAIN) ? pt((all('grill').find((o) => o.k < 0) || all('grill')[0]).q) : loose((k) => k === K.BRAIN) || (this.lens.on && map.stations[this.lens.n]?.kind === 'mind' ? null : at('mind', 2.3)); // no arrow across the face in the close look, the prompt names the key
       case 'belt': return body && map.onBelt(body) ? null : bring({ x: map.belt.x0 + 1.6, z: (map.belt.z0 + map.belt.z1) / 2, h: 0.9 });
       case 'soda': return held.includes(K.SODA) ? pt(star, 2.1) : at('soda');
       case 'radio': return pt(map.radio, 1.3);

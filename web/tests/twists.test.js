@@ -20,15 +20,15 @@ const walk = (sim, p, mx, mz, sec) => { const x = p.x, z = p.z; for (let i = 0; 
 
 test('events: announced, then running, then over, each at its share of the clock', () => {
   for (const [i, l] of LEVELS.entries()) for (const id of l.twists.filter((t) => TWISTS[t]?.last)) {
-    const { sim } = setup({ level: i + 1, twists: true }), T = TWISTS[id];
+    const { sim } = setup({ level: i + 1, twists: true }), T = TWISTS[id], needs = ['cupid', 'trance'].includes(id); // these wait for somebody at a table
     sim.raccoon.wait = Infinity;
     sim.due = sim.due.filter((d) => d.id === id);
     assert.equal(sim.due.length, T.at.length);
-    if (id === 'cupid') Object.assign(seat(sim, BOAR, 0), { left: 999 });
+    if (needs) Object.assign(seat(sim, BOAR, 0), { left: 999 });
     sim.time = T.at[0] * l.time + 1;
     run(sim, 0.9);
     assert.equal(sim.twist, null, `${id} too early`);
-    if (id === 'cupid') sim.customers[0].sat = 5;
+    if (needs) sim.customers[0].sat = 5;
     run(sim, 0.3);
     assert.deepEqual([sim.twist.id, running(sim.twist)], [id, '']);
     run(sim, T.soon);

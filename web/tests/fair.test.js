@@ -9,7 +9,7 @@ import { at, lay, popups, press, run, seat, setup, stand, station, swing, use, w
 
 const FAIR = LEVELS.map((l, i) => (l.world === 4 ? i + 1 : 0)).filter(Boolean);
 /** Somebody sits on the ride. */
-function rider(kind = 'chair', sp = BOAR, level = 14) {
+function rider(kind = 'chair', sp = BOAR, level = LEVELS.findIndex((l) => l.has.includes(kind)) + 1) {
   const game = setup({ level }), { sim, map } = game, c = Object.assign(seat(sim, sp, 0, { dish: 'garden' }), { left: 40, max: 80 });
   sim.goBreak(c, kind, '', '');
   Object.assign(c, map[kind].spots[0], { way: [] });

@@ -17,12 +17,12 @@
 //   lever                 { x, z, r }: where the chef is drawn while they work the lever, seen from the middle
 //   prepare(kind, sp)     measure and build what all victims of one species share, once (called ahead, while the opening card is up)
 //   dress(pup, sp, view)  what a happy guest gets to wear, hung on their bones. Returns it, so that it can be taken off again. May be missing
-//   enjoy(pup, o, sp)     the pose of a happy guest. Returns how quickly to get there, like all poses in puppet.js
+//   enjoy(pup, o, sp)     the pose of a happy guest (blank: one without a brain). Returns how quickly to get there, like all poses in puppet.js
 //   pose(pup, o, look)    the pose of whoever is strapped in
 //   Look                  class (pup, sp, view): everything that a victim gets on top of that. set(o) after every pose, dispose()
 //   shot(o), light(o)     camera and lights of the close look, see Lens in butcher.js. A shot can be `alone`: without the chef
 //   room()                what is behind the ride in it, without the ride
-//   splat(o)              0 to 1: how much has landed on the glass
+//   splat(o)              0 to 1: how much has landed on the glass. goo(sp): its colour, if it is another one than usual
 //   fx(o, w)              particles: w = { x, z, emit, shake, chance }, positions are up to the act
 //   drain(o), glow        how much power it takes from the whole fair, and the colour of its light
 //   say                   { idle, pull, strap, busy }: what to do there
@@ -33,11 +33,12 @@ import { RIDES } from '../shared/rides.js';
 import { seatOf } from '../shared/world.js';
 import { chair } from './zap.js';
 import { facial } from './facial.js';
+import { mind } from './mind.js';
 import { murk } from './butcher.js';
 import { Puppet } from './puppet.js';
 import { merge } from './surfaces.js';
 
-export const ACTS = { chair, facial };
+export const ACTS = { chair, facial, mind };
 
 const clamp = (v, a = 0, b = 1) => Math.min(Math.max(v, a), b);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -100,9 +101,9 @@ export class Rides {
     g.add(pup.mesh);
     return g;
   }
-  /** What is still to be seen of earlier rides on somebody, wherever they are now. Call wear() with it after every pose. */
+  /** What is still to be seen of earlier rides on somebody, wherever they are now. Call wear() with it after every pose. more: for the living, what an act wants to know of how they get along. */
   scars(pup, sp, cut) { return cut.map((id) => new ACTS[id].Look(pup, sp, this.view)); }
-  wear(scars, T, dt) { for (const l of scars) l.set({ T, dt, calm: calm.matches, on: true, t: 99, k: 1, time: 1, done: true, since: 99, left: 0, over: 0, rider: 0, hit: () => false, lying: true }); }
+  wear(scars, T, dt, more = {}) { for (const l of scars) l.set({ ...more, T, dt, calm: calm.matches, on: true, t: 99, k: 1, time: 1, done: true, since: 99, left: 0, over: 0, rider: 0, hit: () => false, lying: true }); }
 
   /** Draw all rides between the snapshots a and b. */
   sync(a, b, t, dt, chance) {
@@ -154,7 +155,7 @@ export class Rides {
     const act = ACTS[id], { dressed } = this;
     if (act.dress && !dressed.has(pup)) dressed.set(pup, { all: act.dress(pup, c.sp, this.view) });
     if (act.dress) dressed.get(pup).T = T;
-    return act.enjoy(pup, { T, calm: calm.matches }, c.sp);
+    return act.enjoy(pup, { T, calm: calm.matches, blank: c.blank }, c.sp);
   }
   /** Where a chef is drawn who works at station n, or null. */
   hands(n) {
@@ -178,7 +179,7 @@ export class Rides {
     const shot = act.shot(o);
     return {
       key: def.kind, at: { x: def.x, y: 0, z: def.z }, list: [g, !shot.alone && chef, ...Object.values(view.diner.rides[def.kind]), view.fx.points],
-      shot, light: act.light(o, view.diner.lamp.visible), share: o.k, splat: act.splat(o), goo: murk(o.sp, 0.46),
+      shot, light: act.light(o, view.diner.lamp.visible), share: o.k, splat: act.splat(o), goo: act.goo?.(o.sp) ?? murk(o.sp, 0.46),
     };
   }
 }

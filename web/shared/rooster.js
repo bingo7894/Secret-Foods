@@ -1,6 +1,7 @@
 // The chicken businessman: in a hurry, generous, and on the phone half of the night. His numbers are in SPECIES, see food.js.
 //   deals    he takes a call at the table now and then, and always when he leaves it. Meanwhile he hardly looks around him
-//   hotline  where there is police, he calls them on the spot when he has seen too much, and only then runs. A throw cuts him off
+//   hotline  where there is police, he calls them on the spot when he has seen too much, and only then runs. A throw cuts him off.
+//            Once they are on the way his escape raises no more suspicion: one witness, one punishment
 //   case     his briefcase is evidence and burns like a hat. On a chop board it is cut open instead, for the cash that is in it
 import { callPolice } from './police.js';
 import { S } from './util.js';
@@ -26,7 +27,7 @@ function shout(sim, c) {
 /** Every tick: when he picks up, how long he talks, and what he shouts. */
 export function deals(sim, c, dt) {
   const away = AWAY.includes(c.st), free = away || (c.st === S.SEATED ? !c.served && !c.urge : c.st === S.LEAVING && c.served > 0);
-  if (!free || c.wolf || c.love > 0 || c.chat > 0) { c.phone = 0; return; }
+  if (!free || c.wolf || c.blank || c.love > 0 || c.chat > 0) { c.phone = 0; return; }
   if (c.phone > 0) {
     const was = Math.ceil(c.phone / LINE_EVERY);
     c.phone = Math.max(0, c.phone - dt);
@@ -45,7 +46,7 @@ export function hotline(sim, c, dt) {
   const was = Math.ceil(c.dial / BEEP_EVERY);
   c.dial = Math.max(0, c.dial - dt);
   if (c.dial > 0) { if (Math.ceil(c.dial / BEEP_EVERY) < was) sim.sfx('dial'); return true; }
-  if (callPolice(sim, 'THE CHICKEN CALLED THE POLICE!')) { sim.raid.siren += HEAD_START; sim.tally.hotline++; }
+  if (callPolice(sim, 'THE CHICKEN CALLED THE POLICE!')) { c.called = true; sim.raid.siren += HEAD_START; sim.tally.hotline++; }
   else sim.popup(c, 2, BUSY, WHITE, { who: c.id });
   sim.say(c, '! RUN!', RED);
   return false;

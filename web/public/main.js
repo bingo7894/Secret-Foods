@@ -60,6 +60,8 @@ const LESSONS = {
   legs: `Extra crispy! Take off both thighs with {use}, they need no grill. The rest falls to ash: sweep it up with {knife}.`,
   peel: `Cucumbers on the eyes, and they hum. When your guest sits in the beauty booth, pull the lever with {use}.`,
   skin: `What a fresh face! Take it off the mask with {use} and grill it. The rest never wakes up, but it is still a body: hide it or grind it.`,
+  saw: `Your guest wants to know the future. Follow them, and when they sit on the throne pull the lever with {use}.`,
+  scoop: `Take the brain with {use} and fry it on the grill. Look who gets up again! From now on they see nothing and eat <b>anything</b>.`,
   belt: `Knock your guest out, drag the body onto the belt and let go with {use}. It rides to the kitchen.`,
 };
 const event = (id) => (s) => s.twist?.id === id;
@@ -77,6 +79,8 @@ const HINTS = [
   ['Fireworks', event('fireworks'), 'All guests look up and nobody sees what you do down here. The police and the inspector do, they are on duty.'],
   ['Clowns!', event('parade'), 'All guests stare at the car. Strike the furthest one, even at a table!'],
   ['Faceless', (s) => s.bodies.some((q) => q.cut?.includes('facial')), 'Nobody wakes up from that, but every guest who sees it will scream. Hide it, grind it, or give it a ride in the massage chair.'],
+  ['Hypnosis', event('trance'), 'Nobody looks at anything but the spiral, and somebody is walking to a ride already. The police and the inspector are wide awake.'],
+  ['Nobody at home', (s) => s.customers.some((c) => c.blank && !c.served && c.st === S.SEATED), 'This guest has left their brain at the mind reader. They see nothing, and they eat and pay for any finished dish you bring.'],
   ['The king\'s feast', event('feast'), 'All salad orders are now Rainbow Salads: lettuce, tomato and carrot. They pay half as much again.'],
   ['The ghost', event('ghost'), 'Whoever it says BOO to freezes for five seconds and sees nothing. Follow it, and strike when nobody else is looking.'],
   ['Food critic', (s) => s.customers.some((c) => c.vip && !c.served), 'The guest with the tall hat wants a Rainbow Salad, fast and correct. Keep everything clean around that table.'],
@@ -127,7 +131,7 @@ const say = (text) => { $('msg').textContent = text; };
 const SCREENS = ['pause', 'card', 'over', 'pick', 'crew', 'menu']; // the first one that is open lies on top
 const onTop = () => SCREENS.find((id) => !$(id).hidden);
 const playing = () => !!game && !onTop() && !view.falling;
-const RUMBLE = { bump: [0.35, 60], bonk: [0.9, 140], clang: [0.6, 90], shove: [0.7, 160], ouch: [0.9, 180], lever: [0.5, 80], zap: [0.6, 260], suck: [0.25, 180], stretch: [0.4, 220], peel: [0.9, 160], catch: [0.4, 60], thud: [0.3, 70], busted: [0.8, 400] };
+const RUMBLE = { bump: [0.35, 60], bonk: [0.9, 140], clang: [0.6, 90], shove: [0.7, 160], ouch: [0.9, 180], lever: [0.5, 80], zap: [0.6, 260], clamp: [0.5, 60], saw: [0.3, 1200], pop: [0.8, 90], snap: [0.4, 50], plop: [0.5, 80], lid: [0.3, 60], suck: [0.25, 180], stretch: [0.4, 220], peel: [0.9, 160], catch: [0.4, 60], thud: [0.3, 70], busted: [0.8, 400] };
 const calm = matchMedia('(prefers-reduced-motion:reduce)');
 function onEvent(e) {
   if (e.t === 's') { sfx(e.n); if (RUMBLE[e.n] && !calm.matches) rumble(...RUMBLE[e.n]); }
@@ -629,9 +633,11 @@ let lastCash = 0, openedAt = null; // clock when the doors opened
 /** Order tickets are kept between frames so each one drops in only once. Before opening, tonight's menu hangs there. */
 const tickets = new Map();
 const wolfHtml = (c) => `${view.pictures.img('howler')}<p>Any plate</p><b title="Table">${c.table + 1}</b><strong></strong>`;
+/** Nobody at home: they eat whatever is put in front of them. */
+const blankHtml = (c) => `<div class="time"><i></i></div>${view.pictures.img('blank')}<p>Any plate</p><b title="Table">${c.table + 1}</b>`;
 function orders(s) {
   const list = s.state === 'prep' ? view.cfg.menu.map((dish) => ({ id: `m${s.level}:${dish}`, dish }))
-    : s.customers.filter((c) => !c.served && c.table >= 0 && c.st !== S.LEAVING && c.st !== S.PANIC).map((c) => (c.wolf ? { ...c, id: `${c.id}w` } : c));
+    : s.customers.filter((c) => !c.served && c.table >= 0 && c.st !== S.LEAVING && c.st !== S.PANIC).map((c) => (c.wolf ? { ...c, id: `${c.id}w` } : c.blank ? { ...c, id: `${c.id}b` } : c));
   for (const c of list) if (tickets.get(c.id)?.dish !== c.dish && tickets.has(c.id)) { tickets.get(c.id).remove(); tickets.delete(c.id); } // the king changed their mind
   for (const [id, el] of tickets) if (!list.some((c) => c.id === id)) { el.remove(); tickets.delete(id); }
   for (const c of list) {
@@ -639,8 +645,8 @@ function orders(s) {
     if (!el) {
       el = document.createElement('div');
       const more = c.max && !c.wolf ? Math.round(((SPECIES[c.sp].pays || 1) - 1) * 100) : 0;
-      el.className = `order panel${c.max ? '' : ' recipe'}${c.wolf ? ' wolf' : ''}${c.vip ? ' vip' : ''}${more ? ' boss' : ''}`;
-      el.innerHTML = c.wolf ? wolfHtml(c) : `${c.max ? '<div class="time"><i></i></div>' : ''}${recipeHtml(c.dish)}${c.max ? `<b title="Table">${c.table + 1}</b>` : ''}${more ? `<em title="Pays more">+${more}%</em>` : ''}`;
+      el.className = `order panel${c.max ? '' : ' recipe'}${c.wolf ? ' wolf' : c.blank ? ' any' : ''}${c.vip ? ' vip' : ''}${more ? ' boss' : ''}`;
+      el.innerHTML = c.wolf ? wolfHtml(c) : c.blank ? blankHtml(c) : `${c.max ? '<div class="time"><i></i></div>' : ''}${recipeHtml(c.dish)}${c.max ? `<b title="Table">${c.table + 1}</b>` : ''}${more ? `<em title="Pays more">+${more}%</em>` : ''}`;
       el.dish = c.dish;
       if (c.max && c.meat >= 0) el.title = c.meat === ANYBODY ? `Needs any guest and the ${view.map.stations.find((q) => q.kind === RECIPES[c.dish].ride)?.title.toLowerCase()}` : `Needs ${RECIPES[c.dish].fill ? 'filling' : 'meat'}: ${SPECIES[c.meat].name}`;
       $('orders').append(el);
@@ -700,6 +706,7 @@ const EVENTS = {
   thunder: ['Dark clouds', 'Thunderstorm!', 'Claps make them cover their eyes'], feast: ['The king raises his cup', 'Royal feast!', 'Rainbow Salad pays x1.5'], ghost: ['It is getting cold', 'The castle ghost!', 'BOO makes them freeze'],
   fireworks: ['Rockets are ready', 'Fireworks!', 'Everybody looks up'],
   parade: ['Somebody is honking', 'Clown parade!', 'All eyes on the street'],
+  trance: ['A soft voice speaks', 'Hypnosis!', 'Somebody walks to a ride'],
 };
 function banner(s) {
   const tw = s.state === 'active' && s.twist, [warn, name, text] = EVENTS[tw?.id] || [], on = !!tw && tw.soon <= 0;

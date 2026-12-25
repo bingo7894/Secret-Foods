@@ -5,8 +5,10 @@ import { S } from '../shared/util.js';
 import { Puppet, carve, poseCupid, poseRaccoon } from './puppet.js';
 import { BUBBLE, GLOW, STAR } from './fx.js';
 import { disguise } from './wares.js';
-import { ghostShape } from './castle.js';
+import { ghostShape, kit } from './castle.js';
 import { clownCar } from './fair.js';
+import { eyes } from './butcher.js';
+import { at as put, ball, tube } from './shapes.js';
 import { uber } from './surfaces.js';
 
 const clamp = (v, a = 0, b = 1) => Math.min(Math.max(v, a), b);
@@ -25,13 +27,22 @@ const END = `
   #include <tonemapping_fragment>
   #include <colorspace_fragment>`;
 
+/** Eyes that have looked at the spiral for too long. Radius 1, looks to +z. */
+function spiralEye() {
+  const [add, done] = kit(), dome = (r) => 0.52 * Math.sqrt(Math.max(0, 1 - r * r));
+  add(put(ball(1, 26, 18).scale(1, 1, 0.5), 0, 0, 0), '#fff6ff', 0.15, 0, 0.1);
+  for (const s of [0, Math.PI]) add(tube(Array.from({ length: 22 }, (_, i) => { const r = 0.05 + (i / 21) * 0.86, a = s + r * 7.4; return [Math.cos(a) * r, Math.sin(a) * r, dome(r) - 0.02]; }), 0.095, { n: 60, sides: 6 }).scale(1, 1, 0.9), '#6b2fc0', 0.25, 0, 0.12);
+  add(new THREE.TorusGeometry(0.97, 0.07, 7, 34), '#241019', 0.4);
+  return done();
+}
+
 export class Party {
   constructor(view) {
     const { models, scene } = view;
     this.view = view;
     this.kinds = { raccoon: carve(models.raccoon), cupid: carve(models.cupid), inspector: carve(models.inspector) };
     this.light = { hemi: 1, key: 1, env: 1 };
-    this.dark = this.glitz = this.float = this.cheer = this.gloom = this.gold = this.night = 0;
+    this.dark = this.glitz = this.float = this.cheer = this.gloom = this.gold = this.night = this.haze = 0;
     this.shots = []; // rockets on their way, and those that burst a moment ago
     this.lampColor = new THREE.Color();
 
@@ -92,16 +103,31 @@ export class Party {
     }));
     this.sky.position.y = 0.046;
     this.sky.renderOrder = 1;
+    // The hypnotist's spiral grows out of the middle of the ring and turns slowly, one round in twelve seconds.
+    this.whirl = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, vertexShader: FLOOR_VERT, uniforms: { uT: { value: 0 }, uA: { value: 0 }, uAt: { value: new THREE.Vector3(0, 0, 2) } },
+      fragmentShader: `varying vec3 vW; uniform float uT, uA; uniform vec3 uAt;
+        void main() {
+          vec2 q = vW.xz - uAt.xy; float r = length(q) / uAt.z;
+          if (r > uA) discard;
+          float s = sin(atan(q.y, q.x) * 2.0 + 13.0 * sqrt(r + 0.02) - uT), w = 0.1 + 0.28 * smoothstep(0.35, 0.0, r);
+          vec3 c = mix(vec3(0.17, 0.045, 0.42), vec3(0.93, 0.72, 1.0), smoothstep(-w, w, s));
+          c = mix(c, vec3(1.0, 0.8, 0.35), smoothstep(0.09, 0.05, r));
+          gl_FragColor = vec4(c, smoothstep(uA, uA - 0.07, r) * 0.9);${END}
+        }`,
+    }));
+    this.whirl.position.y = 0.047;
+    this.whirl.renderOrder = 1;
     this.ball = new THREE.Mesh(view.larder.thing('disco_ball').clone(), view.itemMat);
     this.ball.castShadow = true;
     this.duck = new THREE.Mesh(view.larder.thing('duck').clone(), view.itemMat);
     this.duck.castShadow = true;
     this.ghostGeo = ghostShape();
     this.ghostMat = Object.assign(uber({ rim: '#a98cff', rimPower: 1.1, ground: 0 }), { transparent: true, opacity: 0.9 });
-    for (const o of [this.sea, this.dance, this.sky, this.ball, this.duck]) { o.visible = false; scene.add(o); }
+    for (const o of [this.sea, this.dance, this.sky, this.whirl, this.ball, this.duck]) { o.visible = false; scene.add(o); }
   }
   /** Shown once while the game loads, so that their shaders are ready when they are needed. */
-  warm(on) { for (const o of [this.sea, this.dance, this.sky, this.ball, this.duck]) o.visible = on; }
+  warm(on) { for (const o of [this.sea, this.dance, this.sky, this.whirl, this.ball, this.duck]) o.visible = on; }
 
   /** Fit the sheets to the rooms of a new map. */
   setMap(map) {
@@ -118,6 +144,10 @@ export class Party {
     this.dance.position.z = (d.z0 + d.z1) / 2;
     this.mid = { x: map.tables[1].x, z: (d.z0 + d.z1) / 2 };
     this.dance.material.uniforms.uMid.value.set(this.mid.x, this.mid.z);
+    const { x, z, r } = map.ring || { ...this.mid, r: 2 };
+    this.whirl.position.set(x, 0.047, z);
+    this.whirl.scale.set(2 * r, 1, 2 * r);
+    this.whirl.material.uniforms.uAt.value.set(x, z, r);
   }
 
   /** Something to wear, fixed to a bone: the name of a model, or a geometry. */
@@ -133,6 +163,17 @@ export class Party {
   dressWolf(u, sp) {
     u.fur = this.wear(u.pup, 'wolf_head', 'Head', CROWN[sp]);
     this.wear(u.pup, 'wolf_fur', 'Body', NECK[sp]);
+  }
+
+  /** Somebody who cannot look away any more. on: right now. */
+  entrance(u, sp, on, T, still) {
+    if (on && !u.spiral) {
+      const e = (this.stare ??= {})[sp] ??= eyes(u.pup.kind);
+      u.spiral = [1, -1].map((s) => { const m = this.wear(u.pup, this.spiralGeo ??= spiralEye(), 'Head', [s * e.x, e.y, e.z - e.r * 0.2]); m.scale.setScalar(e.r * 1.14); m.castShadow = false; m.rotation.set(0, s * e.turn * 0.8, 0, 'YXZ'); return m; });
+    }
+    if (!u.spiral) return;
+    if (on) u.pup.show('Eyes', 0);
+    for (const [i, m] of u.spiral.entries()) { m.visible = on; m.rotation.z = still ? i : (i ? 1 : -1) * T * 1.6; }
   }
 
   /** How high something floats right now. `seed` keeps everybody out of step. */
@@ -157,6 +198,7 @@ export class Party {
     const boom = id === 'thunder' ? tw.boom : 0, flash = boom > 2.05 ? (boom - 2.05) / 0.35 : 0;
     to('gloom', id === 'thunder' ? 1 : id === 'ghost' ? 0.75 : soon === 'thunder' || soon === 'ghost' ? 0.4 : 0, 3);
     to('gold', id === 'feast' ? 1 : 0, 4);
+    to('haze', id === 'trance' ? 1 : 0, 2.2);
     to('night', id === 'fireworks' ? 1 : soon === 'fireworks' ? 0.5 : 0, 3);
     const { dark, glitz, gloom, gold, night } = this, L = this.light, lit = flash * (still ? 0.25 : 1), fire = this.rockets(s, id === 'fireworks' ? tw.max - tw.left : -1, T, dt, still);
     L.hemi = (1 - 0.84 * dark) * (1 - 0.55 * glitz) * (1 - 0.5 * gloom) + lit * 1.1;
@@ -164,6 +206,18 @@ export class Party {
     L.env = (1 - 0.72 * dark) * (1 - 0.4 * glitz) * (1 - 0.25 * night);
     if (night > 0.01) { L.hemi *= 1 - 0.4 * night + 0.45 * fire; L.key *= 1 - 0.62 * night + 0.3 * fire; }
 
+    const { haze } = this;
+    this.whirl.visible = haze > 0.01;
+    if (this.whirl.visible) { // half as bright, and violet. Nothing blinks
+      const u = this.whirl.material.uniforms, { x, z, r } = { x: u.uAt.value.x, z: u.uAt.value.y, r: u.uAt.value.z };
+      L.hemi *= 1 - 0.36 * haze;
+      L.key *= 1 - 0.42 * haze;
+      u.uA.value = ease(haze) * 1.02;
+      u.uT.value = still ? 0 : T * 1.05;
+      if (!this.view.drain) { diner.siren = true; diner.rim.color.set('#b07bff'); diner.rim.intensity = 0.8 + 1.4 * haze; }
+      const a = Math.random() * 6.28, d = Math.sqrt(Math.random()) * r;
+      if (haze > 0.5 && Math.random() < dt * (still ? 2 : 7)) fx.emit({ x: x + Math.cos(a) * d, y: 0.15, z: z + Math.sin(a) * d, up: 0.75, vel: 0.08, drag: 0.2, life: 1.9, size: 0.2, kind: STAR, color: ['#d9b8ff', '#ffe9a0', '#ff9ad5'], alpha: 0.85 });
+    }
     if (gloom > 0.02 && dark < 0.02 && glitz < 0.02) {
       diner.siren = true;
       diner.rim.color.set(id === 'ghost' ? '#8affd8' : '#9fb4ff');
@@ -334,7 +388,7 @@ export class Party {
 
   /** Back to an ordinary night, at once. */
   reset() {
-    this.dark = this.glitz = this.float = this.cheer = this.gloom = this.gold = this.night = 0;
+    this.dark = this.glitz = this.float = this.cheer = this.gloom = this.gold = this.night = this.haze = 0;
     this.shots = [];
     if (this.clowns) this.clowns.visible = false;
     this.warm(false);

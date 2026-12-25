@@ -63,6 +63,7 @@ next pad that presses a button takes over.
 | Thunder Thighs | crispy thigh of anybody, lettuce, carrot | $115 |
 | CEO Burger | bun, grilled chicken, carrot | $100 |
 | Crispy Face | grilled face of anybody, lettuce, tomato | $120 |
+| Food for Thought | fried brain of anybody, tomato, carrot | $130 |
 | Officer Special | grilled officer; nobody orders it, everybody takes it | $90 |
 
 Vegetables: crate, chop board (stay there), plate. Meat: processor, chop board, grill, plate. A plate can be carried to the
@@ -86,10 +87,15 @@ blood: what comes out has the colour of the species.
 - **The massage chair** (level 14, `shared/rides.js`, `public/zap.js`). A ride: guests leave the table for a free massage, or a body is
   strapped in. One pull at the lever and it runs by itself for a few seconds. Then both thighs come off, done and crispy, and the
   rest falls to ash. The meat may be from anybody, so any guest will do.
-
 - **The free facial** (level 15, `public/facial.js`, `public/skin.js`). The mask comes down on whoever sits in the booth and takes the
   whole face along. The face goes on the grill. The rest never wakes up, but every guest who sees it screams: hide it, grind it, or give
   it a ride in the massage chair.
+- **The mind reader** (level 16, `public/mind.js`). Clamps, a saw around the skull, a plunger, and the brain comes out. It goes on the
+  grill. The guest gets the lid back on with a few staples and returns to the table: sees nothing, misses nobody, and eats and pays for
+  any dish. Somebody whose face is gone can lose the brain as well.
+
+Dishes from rides take turns, the newest one first. Whoever waits for such a dish never sits down on the ride that makes it, so there is
+always somebody else to take it from.
 
 **To add a ride:** an entry in `RIDES` in `shared/rides.js` (time, item, pieces, what is left, words, sounds), the station in `KINDS` in
 `shared/world.js`, the dish in `shared/food.js`, and an act in `public/rides.js`: its moving parts, and what it does to the body at every
@@ -116,6 +122,7 @@ Every level has a surprise of its own. A banner announces it three seconds ahead
 | 13 | Castle ghost, 16 s, three times | floats from guest to guest; whoever it says BOO to is petrified for 5 s |
 | 14 | Fireworks, 9 s, three times | all guests look up and see nothing down here. Police and inspector are on duty |
 | 15 | Clown parade, 12 s, three times | all guests stop and stare at the car in the street; somebody at a table can be knocked out behind their backs |
+| 16 | Hypnosis, 10 s, three times | nobody sees anything or loses patience, and one or two walk to a ride by themselves |
 
 **Dares:** two small goals per level plus a hidden golden duck. Each pays $100 into the savings the first time, if the shift is not
 raided. They are on the opening card, as three marks under the takings, on the pause panel, and on the level board.
@@ -187,7 +194,7 @@ was too little for a star.
 
 ## Levels
 
-Fifteen levels in five places replace the five nights. One star opens the next level, less means playing it again. Progress and finished lessons are
+Sixteen levels in five places replace the five nights. One star opens the next level, less means playing it again. Progress and finished lessons are
 kept in the browser (`localStorage`); `?levels=all` opens every level for testing. `RULES` in `public/progress.js` goes up
 when old results can no longer be compared: best cash and lessons then start over, stars stay.
 
@@ -196,17 +203,19 @@ when old results can no longer be compared: best cash and lessons then start ove
 | 1 | Opening Night | Roadside diner, closed off | prep, salads, the knife, burgers, cleaning up | 170 / 390 / 680 |
 | 2 | Quiet, Please | same | restroom stall, deer, carrots | 190 / 430 / 720 |
 | 3 | Fizz Rush | same, third table, second grill and board | chili soda, Rainbow Salad | 260 / 600 / 1080 |
-| 4 | Back Alley | the alley opens | alley and dumpster, throwing | 280 / 620 / 1020 |
-| 5 | Boar Disco | same | radio, police | 260 / 560 / 1000 |
+| 4 | Back Alley | the alley opens | alley and dumpster, throwing | 290 / 680 / 1110 |
+| 5 | Boar Disco | same | radio, police | 260 / 650 / 1160 |
 | 6 | Low Tide | Seaside grill, split kitchen | laundry chute, Octo-folk | 240 / 520 / 860 |
-| 7 | Date Night | same | couples, wet floor sign | 180 / 400 / 680 |
+| 7 | Date Night | same | couples, wet floor sign | 200 / 470 / 720 |
 | 8 | Rude Awakening | same | spitters and shovers, no police | 220 / 480 / 820 |
-| 9 | Belt Up | Moon base | one-way belt, officers can be cooked | 270 / 570 / 940 |
-| 10 | Full Moon | same | everything at once, five guests | 300 / 650 / 1150 |
+| 9 | Belt Up | Moon base | one-way belt, officers can be cooked | 290 / 630 / 1030 |
+| 10 | Full Moon | same | everything at once, five guests | 310 / 650 / 1200 |
 | 11 | Down Below | Old castle with a sunken cellar | the hook, Boar Hot Dog | 240 / 540 / 940 |
 | 12 | Royal Appetite | same | a second hook, Hunter Platter | 310 / 680 / 1220 |
 | 13 | Midnight Feast | same, fifth table | Ink Noodles, stuffed officers | 330 / 760 / 1400 |
 | 14 | Shock Therapy | Midnight fair | the massage chair, Thunder Thighs | 280 / 620 / 1100 |
+| 15 | Face Value | same, fifth table | the free facial, Crispy Face | 280 / 600 / 1000 |
+| 16 | Open Minded | same | the mind reader, Food for Thought, guests without a brain | 300 / 600 / 1100 |
 
 New things are taught in short lessons with the clock stopped (for 90 s at most) and suspicion held below 60, once per
 player ("Show lessons again" on the level board brings them back).
@@ -280,7 +289,7 @@ One to four chefs, each with a colour, a face and a ring of their own.
 | `public/view.js` | Characters, items, labels, camera and effects for one snapshot. No game rules |
 | `public/twists.js` | How the surprises look: darkness, disco floor, the sea, floating, raccoon and cupid |
 | `public/puppet.js`, `larder.js`, `wares.js` | Character poses, written in code and blended; what food, plates and the things from the shop look like |
-| `public/butcher.js`, `rides.js`, `zap.js` | What the hook and the rides do to a guest, and the close look at it |
+| `public/butcher.js`, `rides.js`, `zap.js`, `facial.js`, `skin.js`, `mind.js` | What the hook and the rides do to a guest, and the close look at it |
 | `public/diner.js`, `castle.js`, `fair.js`, `machines.js`, `shapes.js` | The set of each place, the big machines, and the simple shapes they are made of |
 | `public/surfaces.js`, `neon.js`, `fx.js` | Painted textures and materials, the logo lettering, particles and post effects |
 | `tests/` | `*.test.js` run side by side; `bot.js` plays whole shifts, `kit.js` holds helpers |

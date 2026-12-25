@@ -122,6 +122,9 @@ const LESSONS = {
   legs: { done: (s) => s.tried.has('legs') },
   peel: { guest: 'facial', sp: DEER, done: (s) => s.tried.has('peel') },
   skin: { done: (s) => s.tried.has('skin') && !s.allItems().some((i) => i.k === K.FACE) }, // well done, or burnt: raw no more
+  saw: { guest: 'mind', sp: DEER, done: (s) => s.tried.has('saw') },
+  // Fried, or no longer there: on the grill counts, and so does a brain that somebody has thrown away.
+  scoop: { done: (s) => s.tried.has('scoop') && (s.stations.some((q) => q.kind === 'grill' && q.item?.k === K.BRAIN) || !s.allItems().some((i) => i.k === K.BRAIN)) },
 };
 /** What a scripted guest says on the way to their break. */
 const breakLabel = (place) => RIDES[place]?.call || (place === 'smoke' ? 'Smoke Break...' : 'Restroom...');
@@ -417,6 +420,7 @@ export class Sim {
       best: 0, peak: 0, panics: 0, hits: 0, dark: 0, happy: 0, sodas: 0, loot: 0, party: 0, radio: 0, chute: 0, washed: 0, loved: 0, couples: 0, critic: 0, floated: 0, wolf: 0, chats: 0, team: 0, duck: 0,
       cakes: 0, dressed: 0, lawyer: 0, bumps: 0, shots: 0, catches: 0, ouch: 0, fined: 0, horror: 0, spotless: 0,
       hung: 0, links: 0, donuts: 0, storm: 0, feast: 0, boo: 0, fried: 0, rocket: 0, cases: 0, hotline: 0, peeled: 0, parade: 0,
+      scooped: 0, brainy: 0, trance: 0,
     };
     this.streak = 0; // happy guests in a row
     this.twist = null; // the surprise that is going on, see twists.js
@@ -432,6 +436,8 @@ export class Sim {
     this.visits = this.peace = 0;
     this.hot = this.checked = this.copCooked = false;
     this.stuffed = false; // the last meat order was for a filling, or for something off a ride
+    this.treats = []; // dishes from rides that are still to come in this round
+    this.treated = false;
     this.bag = []; // orders to come, see nextOrder
     this.spawnTimer = 0;
     this.breakTimer = 0;
@@ -521,8 +527,10 @@ export class Sim {
   }
 
   // ---------------------------------------------------------------- the guest director
+  /** All guests, with those who sit at the mind reader's and will be back in a moment: their place at the table is not free. */
+  get company() { const away = this.bodies.filter((b) => b.guest); return away.length ? [...this.customers, ...away.map((b) => b.guest)] : this.customers; }
   /** Guests who still count as company: not running, not on their way out. */
-  inside() { return this.customers.filter((c) => c.table >= 0 && c.st !== S.LEAVING && c.st !== S.PANIC); }
+  inside() { return this.company.filter((c) => c.table >= 0 && c.st !== S.LEAVING && c.st !== S.PANIC); }
   /** How many guests fit in at once. Every further chef brings one more, and so do flyers. */
   get room() { return this.cfg.max + Math.max(0, this.people.length - 1) + (this.extras.includes('flyers') ? 1 : 0); }
   /**
@@ -578,14 +586,14 @@ export class Sim {
 
   /** The nicest empty table if there is one, else the free chair across from a guest who came alone. */
   freeSeat(pair = false) {
-    const at = this.map.tables.map((_, i) => this.customers.filter((c) => c.table === i));
+    const all = this.company, at = this.map.tables.map((_, i) => all.filter((c) => c.table === i));
     let empty = -1, best = -Infinity;
     at.forEach((l, i) => { const nice = l.length ? -Infinity : comfort(this, i); if (nice > best) { best = nice; empty = i; } });
     if (empty >= 0) return [empty, 0];
     const half = pair ? -1 : at.findIndex((l) => l.length === 1 && !l[0].pair);
     return half < 0 ? null : [half, 1 - at[half][0].seat];
   }
-  freeTable() { return this.map.tables.findIndex((_, i) => !this.customers.some((c) => c.table === i)); }
+  freeTable() { const all = this.company; return this.map.tables.findIndex((_, i) => !all.some((c) => c.table === i)); }
 
   /** Let the next guest in, or a couple. Rude guests and couples are never inside together, nor rude guests and police. */
   arrive() {
@@ -619,9 +627,19 @@ export class Sim {
     const theirs = menu.filter((id) => RECIPES[id].meat >= 0 && RECIPES[id].meat !== sp), busy = !theirs.length || this.inside().filter((c) => !c.served && c.meat >= 0).length >= meats;
     const i = busy ? this.bag.findIndex((b) => b === 'salad') : 0, kind = i < 0 ? 'salad' : this.bag.splice(i, 1)[0];
     const rare = (id) => !!(RECIPES[id].fill || RECIPES[id].ride), other = theirs.filter((id) => rare(id) !== this.stuffed), list = kind === 'salad' ? salads : other.length ? other : theirs;
-    const dish = list[Math.floor(this.rng() * list.length)];
+    const dish = list.every((id) => RECIPES[id].ride) ? this.nextTreat(list) : list[Math.floor(this.rng() * list.length)];
     if (kind === 'meat') this.stuffed = rare(dish);
     return dish;
+  }
+  /** Dishes from rides take turns, so that every ride has something to do. The newest one, last on the menu, comes first and twice as often. */
+  nextTreat(list) {
+    if (!this.treats.length) {
+      const star = list[list.length - 1], first = !this.treated;
+      this.treats = shuffle([...list, star], () => this.rng());
+      if (first) this.treats.sort((a, b) => (b === star) - (a === star)).splice(1, 1); // once now, and once in the next round
+      this.treated = true;
+    }
+    return this.treats.shift();
   }
 
   /** Now and then one guest at a time leaves the table. When meat is needed, it is somebody who can supply it. */
@@ -630,8 +648,8 @@ export class Sim {
     if (away.length >= 1 || this.wet > 0 && !this.map.outing) { this.breakTimer = 1.5; return; }
     const free = this.customers.filter((c) => c.st === S.SEATED && !c.served && c.sat > 3 && !c.wolf && !(c.love > 0) && !(c.mind.scared > 0) && !this.mateAway(c));
     const first = this.lacking()[0], ride = first && RECIPES[first.dish].ride;
-    if (ride && rideFree(this, ride)) { // rather somebody else than the one who ordered it
-      const own = (c) => RECIPES[c.dish].ride === ride, c = free.sort((a, b) => own(a) - own(b))[0];
+    if (ride && rideFree(this, ride)) {
+      const c = free.find((q) => this.fancies(q, ride));
       if (c) this.goBreak(c, ride, RIDES[ride].call, PINK);
       this.lazy = false;
       this.breakTimer = c ? this.rand(9, 13) : 1.5;
@@ -681,7 +699,7 @@ export class Sim {
     if (c.st === S.SEATED && c.sat > 1.2 && L.guest !== 'seat' && (L.guest !== 'restroom' || !this.taken(c))) this.goBreak(c, L.guest, breakLabel(L.guest), SKY);
   }
   /** The scripted guest waits for the knife, however long that takes. */
-  holds(c) { return c.id === this.star && ['knife', 'hide', 'alley', 'chute', 'belt', 'hang', 'zap', 'peel'].includes(this.lesson); }
+  holds(c) { return c.id === this.star && ['knife', 'hide', 'alley', 'chute', 'belt', 'hang', 'zap', 'peel', 'saw'].includes(this.lesson); }
   /** No meat of this species is left and none is on its way. */
   wantedIn(sp) {
     return !this.bodies.length && !this.stations.some((s) => s.proc === sp) && !this.allItems().some(({ k }) => (!isFill(k) && speciesOf(k) === sp) || (isPlate(k) && (k - PLATE) & partOf(grilledOf(sp))));
@@ -701,7 +719,7 @@ export class Sim {
     this.suspicion = Math.min(this.suspicion, 15);
     this.spawnTimer = 1;
     this.breakTimer = this.rand(6, 10);
-    for (const c of this.customers) if (c.st === S.IN_RESTROOM || c.st === S.IN_SMOKING) c.secluded = this.rand(8, 12);
+    for (const c of this.customers) if ((c.st === S.IN_RESTROOM || c.st === S.IN_SMOKING) && !c.blank) c.secluded = this.rand(8, 12);
     this.popup({ x: this.map.rooms.dining.at[0], z: this.map.rooms.dining.at[1] }, 1.6, 'THE CLOCK IS TICKING!', GREEN);
     this.sfx('pass');
   }
@@ -912,7 +930,7 @@ export class Sim {
       if (c.urge && this.wet <= 0 && !this.taken(c)) { this.goBreak(c, false, 'FINALLY!', '#FF6B6B'); c.hurry = true; return; }
       if (!c.served && !c.wolf) {
         if (c.rude === 'spit' && (c.spit -= dt) <= 0) this.spitOut(c);
-        if (!this.lesson && running(this.twist) !== 'disco') c.left -= dt; // nobody loses patience during a lesson, or on the dance floor
+        if (!this.lesson && !['disco', 'trance'].includes(running(this.twist))) c.left -= dt; // nobody loses patience during a lesson, on the dance floor or in a trance
         if (c.left <= 0) {
           this.addSusp(8);
           this.tally.slow++;
@@ -927,7 +945,8 @@ export class Sim {
     } else if (c.st === S.IN_RESTROOM || c.st === S.IN_SMOKING) {
       const hold = this.holds(c), spot = this.map[c.where]?.spots[c.at];
       if (!hold) c.secluded -= dt;
-      this.say(c, hold ? 'Alone!' : `Alone for ${Math.max(0, Math.ceil(c.secluded))}s`, '#FF6A4E');
+      if (c.on && c.blank) this.say(c, '...', '#FFFFFF');
+      else this.say(c, hold ? 'Alone!' : `Alone for ${Math.max(0, Math.ceil(c.secluded))}s`, '#FF6A4E');
       const odd = curious(this, c), jumpy = c.sp === DEER && c.st === S.IN_RESTROOM;
       if (c.on) { if (c.secluded <= 0) { relax(this, c); this.returnToSeat(c); } return; } // sits there with closed eyes
       if (jumpy) c.look += dt;
@@ -990,6 +1009,7 @@ export class Sim {
 
   badge(c) {
     if (c.served) this.say(c, 'YUM!', GREEN);
+    else if (c.blank) this.say(c, 'Eats anything!', GOLD);
     else this.say(c, `Wants: ${RECIPES[c.dish].name}`, GOLD);
   }
 
@@ -1027,8 +1047,9 @@ export class Sim {
         break;
       case S.PANIC:
         this.removeCustomer(c);
-        this.floor = Math.min(MAX_FLOOR, this.floor + 15);
         this.tally.escaped++;
+        if (c.called) { this.popup(this.map.entrance, 1.5, 'THE CHICKEN GOT AWAY!', RED); break; } // the police are here because of him, he costs no more than that
+        this.floor = Math.min(MAX_FLOOR, this.floor + 15);
         this.addSusp(this.cfg.escape);
         this.sfx('alert');
         this.popup(this.map.entrance, 1.5, `WITNESS ESCAPED! FLOOR ${this.floor}%!`, RED);
@@ -1061,16 +1082,19 @@ export class Sim {
     this.say(c, label, col);
   }
 
-  /** Where they can go besides the restroom right now: outside to smoke, or to one of the rides. */
-  outside() {
+  /** Would `c` sit down on this ride? Nobody goes twice to one that has already taken something from them, and nobody becomes the dish they wait for themselves. */
+  fancies(c, ride) { return !c.cut?.includes(ride) && (c.served || RECIPES[c.dish]?.ride !== ride); }
+
+  /** Where `c` can go besides the restroom right now: outside to smoke, or to one of the rides. */
+  outside(c) {
     const { map } = this;
     if (!map.rides.length) return map.smoke && !this.crowd('smoke').length ? 'smoke' : '';
-    const free = map.rides.filter((k) => rideFree(this, k));
+    const free = map.rides.filter((k) => rideFree(this, k) && this.fancies(c, k));
     return free.length ? free[Math.floor(this.rng() * free.length)] : '';
   }
   /** One guest at a time per place, so waiting in the right spot pays off. */
   startBreak(c) {
-    const shut = this.wet > 0 || !!this.taken(c), out = this.outside();
+    const shut = this.wet > 0 || !!this.taken(c), out = this.outside(c);
     if (shut && !out) return false;
     if (!out || (!c.smokeNext && !shut)) this.goBreak(c, 'restroom', breakLabel('restroom'), SKY);
     else this.goBreak(c, out, breakLabel(out), PINK);
@@ -1090,6 +1114,7 @@ export class Sim {
   }
 
   returnToSeat(c) {
+    c.spell = false;
     if (c.table < 0) return this.startLeaving(c); // already ate, the chair is free for somebody else
     getOff(this, c);
     this.walk(c, this.approach(c));
@@ -1166,7 +1191,7 @@ export class Sim {
     c.st = S.LEAVING;
     c.table = -1;
     this.walk(c, this.map.entrance);
-    this.say(c, 'Bye!', '#FFFFFF');
+    this.say(c, c.blank ? 'Byeeee...' : 'Bye!', '#FFFFFF');
   }
 
   panic(c, reason) {
@@ -1231,7 +1256,7 @@ export class Sim {
     const held = p.held;
     if (held) {
       const dish = dishOf(held.k), hungry = (c) => !c.served && c.st === S.SEATED;
-      const diner = (dish && this.nearest(this.customers, p, 2.05, (c) => hungry(c) && (c.dish === dish || c.wolf || dish === 'special'))) || this.nearest(this.customers, p, 2.05, hungry);
+      const diner = (dish && (this.nearest(this.customers, p, 2.05, (c) => hungry(c) && !c.blank && (c.dish === dish || c.wolf || dish === 'special')) || this.nearest(this.customers, p, 2.05, (c) => hungry(c) && c.blank))) || this.nearest(this.customers, p, 2.05, hungry);
       if (diner && held.k === K.SODA) {
         if (diner.wolf || diner.urge) { this.sfx('sign'); return this.popup(diner, 1.8, diner.urge ? 'NO MORE! I AM WAITING FOR THE DOOR!' : 'IT WANTS FOOD, NOT SODA!', GOLD); }
         p.held = null;
@@ -1357,8 +1382,8 @@ export class Sim {
     this.sfx('hide');
     this.popup(spot, 1.5, 'BODY HIDDEN!', SKY);
   }
-  /** A body that is out of sight for the first time will wake up after a while. */
-  startClock(b) { if (!b.wakeMax && !b.flat) b.wake = b.wakeMax = this.rand(25, 30) + (this.gear.includes('pillow') ? LONGER_NAP : 0); }
+  /** A body that is out of sight for the first time will wake up after a while. Not after a ride. */
+  startClock(b) { if (!b.wakeMax && !b.flat && !b.cut) b.wake = b.wakeMax = this.rand(25, 30) + (this.gear.includes('pillow') ? LONGER_NAP : 0); }
 
   /** Put one more part on a plate. */
   addPart(plate, part, at) {
@@ -1532,11 +1557,13 @@ export class Sim {
     this.popup(st, 1.95, eggs ? `SPLORCH! GOLDEN EGGS! +$${EGG_PAY}` : `SPLORCH! ${sp === COP ? 'DONUTS' : sp === OCTO ? 'INK NOODLES' : 'SAUSAGES'}!`, GOLD);
   }
 
-  /** Guests only take what they ordered. The Officer Special is the one dish nobody can say no to, and the Howler eats anything. */
+  /** Guests only take what they ordered. The Officer Special is the one dish nobody can say no to, and the Howler eats anything. So does whoever has no brain to complain with. */
   serve(p, c, dish) {
     const { price } = RECIPES[dish], wild = dish === 'special';
-    if (c.dish !== dish && !wild && !c.wolf) return this.refuse(c, dish);
+    if (c.dish !== dish && !wild && !c.wolf && !c.blank) return this.refuse(c, dish);
     p.held = null;
+    if (c.blank) c.dish = dish; // that is what they are eating now
+    if (c.blank && dish === 'thought') { this.tally.brainy++; this.popup(c, 2.2, 'THAT FILLS THE GAP!', PINK); }
     if (wild) this.tally.special++;
     if (c.wolf) return feed(this, c, dish);
     this.served++;
@@ -1702,7 +1729,7 @@ export class Sim {
     for (const w of this.customers) w.alone = Math.min(w.alone, DATE_WAIT - this.cfg.lull); // even one who misses a date
   }
   newBody(c) {
-    const b = { id: this.nextId++, sp: c.sp, x: c.x, z: c.z, r: 0, hidden: false, cart: false, by: 0, help: 0, wake: Infinity, wakeMax: 0, snoozed: false };
+    const b = { id: this.nextId++, sp: c.sp, x: c.x, z: c.z, r: 0, hidden: false, cart: false, by: 0, help: 0, wake: Infinity, wakeMax: 0, snoozed: false, ...(c.cut && { cut: c.cut }) };
     this.bodies.push(b);
     return b;
   }
@@ -1828,6 +1855,7 @@ export class Sim {
       customers: this.customers.map((c) => ({
         id: c.id, sp: c.sp, x: r3(c.x), y: c.y, z: r3(c.z), r: r3(c.r), st: c.st, mv: c.mv, table: c.table, seat: c.seat, dish: c.dish, meat: c.meat,
         left: Math.ceil(c.left), max: Math.ceil(c.max), eat: c.eat > 0, rude: c.rude, pair: c.pair, served: c.served, label: c.label, col: c.col, stun: c.stun > 0, see: r2(c.wolf ? 0 : sightOf(this, c)), vip: c.vip, wolf: c.wolf, more: c.wolf ? WOLF_PLATES - c.fed : 0, howl: c.wolf ? r2(c.howl) : 0, love: r2(Math.max(0, c.love)), chat: c.chat > 0, talked: c.talked, no: c.no > 0, slip: c.slip > 0, scared: c.fright > 0, at: c.at, urge: c.urge, wary: c.mind.left > 0, huh: c.st === S.PANIC ? 0 : r2(Math.min(1, c.notice / this.cfg.notice)), ...(c.on && { on: c.on }), ...((c.phone > 0 || c.dial > 0) && { phone: c.dial > 0 ? 2 : 1 }),
+        ...(c.blank && { blank: true, cut: c.cut }), ...(c.spell && { spell: true }),
       })),
       items: this.items.map((i) => ({ id: i.id, k: i.k, x: r3(i.x), y: r3(i.y), z: r3(i.z), fly: !!i.fly })),
       bodies: this.bodies.filter((b) => !b.hidden).map((b) => ({ id: b.id, sp: b.sp, x: r3(b.x), z: r3(b.z), r: r3(b.r), by: b.by, help: b.help || 0, cart: !!b.cart, fancy: r2(b.fancy || 0), wake: b.wakeMax ? r2(b.wake) : null, snoozed: b.snoozed, flat: !!b.flat, ...(b.cut && { cut: b.cut }), ...(b.stuck && { stuck: b.stuck }) })),

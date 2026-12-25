@@ -80,7 +80,7 @@ export function bump(sim, p, from, dt) {
       o.hey = HEY_AGAIN;
       Object.assign(o.mind, { look: { x: p.x, z: p.z }, left: Math.max(o.mind.left, 1.5) });
       sim.sfx('huh');
-      sim.popup(o, 1.8, HEY[o.id % HEY.length], WHITE);
+      sim.popup(o, 1.8, o.blank ? 'HEHEHE...' : HEY[o.id % HEY.length], WHITE);
     }
   });
 }

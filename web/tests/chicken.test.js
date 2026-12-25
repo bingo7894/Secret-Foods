@@ -146,8 +146,10 @@ test('a witness with a phone calls the police on the spot, and only then he runs
   assert.ok(sim.raid && sim.tally.hotline === 1 && popups(sim).includes('THE CHICKEN CALLED THE POLICE!'));
   assert.ok(sim.raid.siren > SIREN_TIME + HEAD_START - 0.5); // time to clean up
   assert.ok(c.mv && Math.hypot(c.x - x, c.z - z) > 0.1);
+  const before = sim.suspicion;
   run(sim, 6);
   assert.deepEqual([sim.customers.length, sim.tally.escaped, sim.raids], [0, 1, 1]); // one call is enough
+  assert.ok(sim.floor === 0 && sim.suspicion < before + 5 && popups(sim).includes('THE CHICKEN GOT AWAY!')); // and no second punishment
 });
 
 test('a throw cuts him off, the knife ends the call, and without police he runs like everybody else', () => {

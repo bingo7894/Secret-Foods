@@ -6,20 +6,24 @@
 //           was dragged there. Then two crispy thighs can be taken off. What is left falls to ash and has to be mopped up.
 //   facial  a beauty booth. The mask with the sweet smile comes down, holds on, and takes the whole face along when it goes. The
 //           face goes on the grill. The rest of them slides off, never wakes up and has to be hidden like any other body.
+//   mind    the throne of a mind reader. The lever sends a small saw once around their head, and the brain can be taken out.
+//           Whoever walked in on their own two feet gets the lid back on and goes back to the table: `blank` from now on. They
+//           see nothing, miss nobody, are missed by nobody, and eat and pay for whatever is put in front of them.
 //
 // Rules only: what a ride looks like, and what it does to people, is in public/rides.js and in one file for each of them.
-import { K } from './food.js';
+import { K, RECIPES } from './food.js';
 import { S } from './util.js';
-import { leaveGap } from './minds.js';
+import { leaveGap, newMind } from './minds.js';
 
-const [GOLD, RED, SKY, ORANGE] = ['#FFD23F', '#FF5A4E', '#7AE0FF', '#FF9B3D'];
+const [GOLD, RED, SKY, ORANGE, PINK] = ['#FFD23F', '#FF5A4E', '#7AE0FF', '#FF9B3D', '#FF74B8'];
 
 /**
  * `time`: seconds from the lever until it is done, `beat`: between two of its noises. `item`: what can be taken off then, and how
  * many `pieces` of it. `stay`: how long a guest sits there, `soon`: the same while somebody is waiting for their order.
  * `calm`: seconds of patience that a ride gives back. `call`: what a guest thinks on the way there. `end`: what becomes of them
  * once everything was taken off, see END. `words`: when it starts, when it is done, and at the end. `sounds`: the beat, and when
- * it is done; a third one takes over from the beat number `late`. `tally`: what counts for the dares, `tried`: the lessons that are learned by pulling the lever and by emptying it.
+ * it is done; a third one takes over from the beat number `late`. `cues`: noises at a certain second instead of a beat.
+ * `tally`: what counts for the dares, `tried`: the lessons that are learned by pulling the lever and by emptying it.
  */
 export const RIDES = {
   chair: {
@@ -30,8 +34,14 @@ export const RIDES = {
     time: 3.6, beat: 0.6, item: K.FACE, pieces: 1, stay: [8, 11], soon: [13, 17], calm: 10, call: 'Free facial!', end: 'body',
     words: ['HOLD STILL!', 'WHAT A FRESH FACE!', 'NOW HIDE THE REST'], sounds: ['suck', 'peel', 'stretch'], late: 3, tally: 'peeled', tried: ['peel', 'skin'],
   },
+  mind: {
+    time: 3.7, cues: [[0.02, 'clamp'], [0.5, 'saw'], [1.95, 'pop'], [2.45, 'scoop'], [3.35, 'snap']], item: K.BRAIN, pieces: 1, stay: [8, 11], soon: [13, 17], calm: 10, call: 'Mind reading!', end: 'mindless',
+    words: ['OPEN YOUR MIND!', 'PLOP! FRESH BRAIN!', 'PUT A LID ON IT!'], sounds: ['clamp', 'plop'], tally: 'scooped', tried: ['saw', 'scoop'],
+  },
 };
 export const ASH = 9; // a puddle of its own, where others have a species
+const LID_TIME = 1.6; // seconds until somebody without a brain gets up again
+const SHUFFLE = 0.62; // and how fast they walk
 
 const stationOf = (sim, kind) => sim.stations.find((s) => s.kind === kind);
 /** The guest who sits on this ride, or null. */
@@ -59,19 +69,33 @@ export function getOff(sim, c) {
 /** The ride is over and nothing bad has happened: they come back in a better mood. */
 export function relax(sim, c) {
   c.left = Math.min(c.max, c.left + RIDES[c.on].calm);
-  sim.sfx('ready');
-  sim.popup(c, 2, 'THAT WAS LOVELY!', SKY);
+  c.spell = false;
+  sim.sfx(c.blank ? 'duh' : 'ready');
+  sim.popup(c, 2, c.blank ? 'I FEEL SO LIGHT!' : 'THAT WAS LOVELY!', c.blank ? PINK : SKY);
+}
+/** Nobody at home. The order is forgotten, and so are the waiting, bad manners, love, and whatever they have seen. */
+function empty(sim, c) {
+  for (const o of sim.customers) if (o.pair === c.id) o.pair = 0; // their date does not notice anything either
+  const salad = sim.cfg.menu.filter((id) => RECIPES[id].meat < 0).sort((a, b) => RECIPES[b].price - RECIPES[a].price)[0];
+  return Object.assign(c, {
+    blank: true, cut: [...(c.cut || []), 'mind'], dish: salad, meat: -1, left: c.max, refused: '', rude: '', pair: 0, love: 0, urge: false, spell: false,
+    notice: 0, fright: 0, booed: true, talked: true, chat: 0, pace: SHUFFLE, mind: newMind(),
+  });
 }
 
 /** The lever. Returns false when nobody sits there. */
 export function pull(sim, p, st) {
-  const c = riderOf(sim, st);
+  const c = riderOf(sim, st), back = RIDES[st.kind].end === 'mindless';
   if (!c) return false;
+  if (c.cut?.includes(st.kind)) { sim.sfx('sign'); sim.popup(st, 2, 'NOTHING LEFT TO TAKE!', GOLD); return true; }
   sim.removeCustomer(c);
-  leaveGap(sim, c, c.table);
+  if (!back) leaveGap(sim, c, c.table);
   sim.witness(c);
-  sim.lose(c);
-  start(sim, p, st, sim.newBody(c));
+  if (c.spell) sim.tally.trance++;
+  if (back) sim.breakTimer = Math.max(sim.breakTimer, sim.cfg.lull); else sim.lose(c);
+  const b = sim.newBody(c);
+  if (back) b.guest = empty(sim, c); // they are coming back, see company in sim.js
+  start(sim, p, st, b);
   return true;
 }
 /** Somebody who was knocked out elsewhere can have a ride as well, once on each. */
@@ -90,7 +114,7 @@ function start(sim, p, st, b) {
   sim.tally[tally]++;
   sim.tried.add(tried[0]);
   sim.sfx('lever');
-  sim.sfx(sounds[0]);
+  if (!RIDES[st.kind].cues) sim.sfx(sounds[0]);
   sim.popup(st, 2.3, words[0], SKY);
 }
 
@@ -98,11 +122,12 @@ export function updateRides(sim, dt) {
   for (const st of sim.stations) {
     const R = RIDES[st.kind];
     if (!R) continue;
-    st.rider = riderOf(sim, st)?.id || 0;
+    const c = riderOf(sim, st), was = st.prog, passed = (s) => was < s && st.prog >= s;
+    st.rider = c && !c.cut?.includes(st.kind) ? c.id : 0;
     if (!st.body || st.done) continue;
-    const was = Math.floor(st.prog / R.beat);
     st.prog += dt;
-    if (st.prog < R.time) { const n = Math.floor(st.prog / R.beat); if (n !== was) sim.sfx(R.sounds[n >= R.late ? 2 : 0]); continue; }
+    if (R.cues) { for (const [s, n] of R.cues) if (passed(s)) sim.sfx(n); } else if (st.prog < R.time) { const n = Math.floor(st.prog / R.beat); if (n !== Math.floor(was / R.beat)) sim.sfx(R.sounds[n >= R.late ? 2 : 0]); }
+    if (st.prog < R.time) continue;
     Object.assign(st, { done: true, prog: 0, item: sim.makeItem(R.item), more: R.pieces - 1 });
     sim.sfx(R.sounds[1]);
     sim.popup(st, 2.3, R.words[1], GOLD);
@@ -122,6 +147,17 @@ const END = {
     const { x, z } = sim.map[st.kind].spots[0];
     Object.assign(b, { x, z, r: 0, stuck: '', cut: [...(b.cut || []), st.kind] });
     sim.sfx('thud');
+  },
+  /** The lid goes back on. They sit there for a moment, then they get up and go back to their table. */
+  mindless(sim, st, b) {
+    const c = b.guest;
+    if (!c) return END.body(sim, st, b); // somebody who was dragged there stays where they fall
+    const { seat } = sim.map[st.kind];
+    sim.bodies = sim.bodies.filter((o) => o !== b);
+    if (sim.customers.some((o) => o.table === c.table && o.seat === c.seat)) c.table = -1; // should never happen. They would walk out of the door
+    Object.assign(c, { on: st.kind, where: st.kind, st: S.IN_SMOKING, x: seat.x, y: seat.y, z: seat.z, r: 0, fx: 0, fz: 1, v: 0, way: [], secluded: LID_TIME });
+    sim.customers.push(c);
+    sim.sfx('lid');
   },
 };
 /** The last piece was taken off. */

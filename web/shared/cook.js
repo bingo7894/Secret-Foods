@@ -41,7 +41,7 @@ export class Cook {
   /** Somebody who should not see anything is in the house. */
   get alarm() { return !!this.sim.raid; }
   /** What to do with food that fits nowhere. */
-  spare() { return { at: () => this.p, act: ACT.TOSS }; }
+  spare() { return this.tossed === this.p.held ? this.use(this.sim.stations.find((s) => s.kind === 'incinerator')) : { at: () => this.p, act: ACT.TOSS }; } // it lay in the way and was picked up again: gone for good
   /** Everything is prepared, the doors can open. */
   prepared() { return this.use(this.sim.map.openSign); }
   /** Metres per tick: whoever walks and gets less far than this is stuck. Against a belt with a body in tow it is a long way. */
@@ -80,6 +80,7 @@ export class Cook {
         [mx, mz] = [(s.x - p.x) / d, (s.z - p.z) / d];
       } else if (this.wait <= 0 && j.act) {
         act = j.act;
+        if (act === ACT.TOSS) this.tossed = p.held;
         this.wait = this.think;
         if (j.sure) this.sure = 4;
         this.job = null;
@@ -158,7 +159,9 @@ export class Cook {
   trap() {
     const { sim } = this, kind = sim.wantedRide(), st = kind && sim.stations.find((s) => s.kind === kind);
     if (!st || this.leave(st)) return null;
-    const c = riderOf(sim, st), quiet = () => !this.care || !sim.customers.some((w) => w !== c && sim.canSee(w, st));
+    const c = riderOf(sim, st);
+    if (c?.cut?.includes(kind)) return null; // about to get up again, without a brain
+    const quiet = () => !this.care || !sim.customers.some((w) => w !== c && sim.canSee(w, st));
     if (c) return quiet() ? this.use(st, { what: 'hunt', ok: () => riderOf(sim, st) === c && quiet() }) : { at: () => this.front(st), near: 0.4, what: 'hunt' };
     const soon = sim.customers.some((q) => q.where === kind && q.st === S.GOING_SMOKING);
     return soon ? { at: () => this.front(st), near: 0.8, what: 'hunt' } : null;
@@ -272,7 +275,7 @@ export class Cook {
       }
       const give = (c) => ({ at: () => sim.approach(c), act: ACT.INTERACT, ok: () => c.st === S.SEATED && !c.served, near: 0.35, guest: c });
       if (k === K.SODA) return seated.length ? give(this.lure(seated)) : null;
-      const c = dish && seated.find((q) => q.dish === dish || dish === 'special'), room = by(counters.filter((s) => !s.item));
+      const c = dish && (seated.find((q) => q.dish === dish || dish === 'special') || seated.find((q) => q.blank)), room = by(counters.filter((s) => !s.item));
       if (c) return give(c);
       return dish && wants.some((q) => q.dish === dish) ? this.wait > -6 ? { at: () => ({ x: map.tables[0].x, z: map.tables[0].z + 1 }), near: 0.5 } : room ? this.use(room) : null : room ? this.use(room) : drop;
     }
@@ -295,7 +298,8 @@ export class Cook {
 
     // Before the doors open: one salad on every counter and a board with something ready.
     if (sim.state === 'prep') {
-      const ahead = cooks && this.cook(counters.map((_, i) => ['garden', 'crunch'].filter((d) => cfg.menu.includes(d))[i % (cfg.menu.includes('crunch') ? 2 : 1)]).filter((d, i) => !counters[i].item || dishOf(counters[i].item.k) !== d));
+      const easy = ['garden', 'crunch', 'rainbow'].filter((d) => cfg.menu.includes(d)).slice(0, 2);
+      const ahead = cooks && this.cook(counters.map((_, i) => easy[i % easy.length]).filter((d, i) => !counters[i].item || dishOf(counters[i].item.k) !== d));
       if (ahead && !(ahead.station !== undefined && sim.stations[ahead.station].kind === 'plate')) return ahead;
       return this.prepared();
     }

@@ -149,6 +149,55 @@ const SFX = {
     for (let i = 0; i < 7; i++) air(t + 0.3 + Math.random() * 1.2, 0.02, 0.3, { f: 3600 + Math.random() * 2400, q: 3 });
     for (const [f, v] of [[587, 0.04], [622, 0.04], [880, 0.03]]) osc(f, t + 0.5, 1.4, v, { type: 'sawtooth', to: f * 0.98, attack: 0.12, wet: 0.9 }); // far away, somebody draws a bow across a string
   },
+  clamp() { // a ring snaps shut, and four screws bite
+    const t = now();
+    osc(240, t + 0.12, 0.16, 0.8, { to: 60 });
+    [[1760, 0.2, 0.5], [2637, 0.13, 0.4], [4186, 0.07, 0.3]].forEach(([f, v, d]) => osc(f, t + 0.12, d, v, { to: f * 0.99, wet: 0.5 }));
+    for (let i = 0; i < 8; i++) air(t + 0.2 + i * 0.034, 0.02, 0.3, { f: 2600 + i * 170, q: 6 });
+    osc(420, t + 0.2, 0.28, 0.06, { type: 'sawtooth', to: 760, attack: 0.03, wet: 0.3 });
+  },
+  saw() { // it whines, it bites, it whines lower: bone is hard. Somebody hums along, because there is nothing else to do
+    const t = now(), d = 1.42;
+    osc(620, t, 0.14, 0.12, { type: 'sawtooth', to: 1180, attack: 0.05 });
+    for (let i = 0; i < 13; i++) {
+      const f = 860 + 150 * Math.sin(i * 1.9) + Math.random() * 60, a = t + 0.1 + i * 0.1;
+      osc(f, a, 0.125, 0.12, { type: 'sawtooth', to: f * (i % 3 ? 0.93 : 1.1), attack: 0.02 });
+      osc(f / 4, a, 0.125, 0.16, { type: 'square', to: f / 4.3, attack: 0.02 });
+      air(a, 0.1, 0.24 + Math.random() * 0.16, { f: 3300 + Math.random() * 1500, to: 2100, q: 1.2, attack: 0.02 });
+    }
+    osc(1100, t + d, 0.3, 0.1, { type: 'sawtooth', to: 240, attack: 0.01 });
+    [330, 392, 349, 415].forEach((f, i) => osc(f, t + 0.12 + i * 0.32, 0.34, 0.09, { type: 'triangle', to: f * 1.09, attack: 0.06, wet: 0.6 }));
+  },
+  pop() { // a plunger lets go of a drain, only that it is no drain
+    const t = now();
+    osc(150, t, 0.09, 0.5, { to: 90, attack: 0.03 });
+    osc(210, t + 0.07, 0.13, 1, { to: 820 });
+    air(t + 0.08, 0.05, 0.6, { f: 1500, to: 500 });
+    air(t + 0.1, 0.55, 0.16, { f: 2600, to: 6200, q: 0.8, attack: 0.05 });
+    for (let i = 0; i < 5; i++) osc(150 + i * 14, t + 0.2 + i * 0.075, 0.09, 0.22 - i * 0.035, { to: 260 }); // it wobbles
+  },
+  scoop() { // squish, a long pull, and one string after the other goes
+    const t = now();
+    for (let i = 0; i < 6; i++) air(t + i * 0.035, 0.06, 0.4, { f: 500 + Math.random() * 700, to: 260, q: 2.4 });
+    osc(120, t, 0.24, 0.5, { to: 210, attack: 0.05 });
+    osc(170, t + 0.2, 0.66, 0.12, { type: 'sawtooth', to: 460, attack: 0.1 });
+    [0.33, 0.47, 0.61, 0.76].forEach((s, i) => { osc(330 + i * 90, t + s, 0.16, 0.42, { type: 'triangle', to: 95, wet: 0.4 }); air(t + s, 0.025, 0.45, { f: 2100 + i * 350, q: 2 }); });
+  },
+  snap() { // the last one. Then it is very quiet in there, and somebody is happy
+    const t = now();
+    osc(880, t, 0.24, 0.5, { type: 'triangle', to: 80, wet: 0.7 });
+    air(t, 0.03, 0.6, { f: 3000, q: 1.6 });
+    [523, 659, 784].forEach((f, i) => osc(f, t + 0.3 + i * 0.15, 0.5, 0.09, { type: 'triangle', to: f * 0.965, attack: 0.05, wet: 0.9 }));
+  },
+  plop() { const t = now(); osc(420, t, 0.1, 0.6, { to: 130 }); osc(160, t + 0.06, 0.12, 0.55, { to: 520 }); air(t, 0.16, 0.4, { f: 900, to: 300, q: 1.6 }); osc(1568, t + 0.1, 0.7, 0.1, { wet: 0.8 }); for (let i = 0; i < 4; i++) osc(190, t + 0.24 + i * 0.09, 0.08, 0.2 - i * 0.04, { to: 260 }); },
+  lid() { const t = now(); osc(330, t + 0.42, 0.09, 0.7, { type: 'triangle', to: 210 }); osc(270, t + 0.6, 0.07, 0.4, { type: 'triangle', to: 190 }); osc(290, t + 0.7, 0.05, 0.22, { type: 'triangle', to: 220 }); for (const s of [0.95, 1.08, 1.21]) { air(t + s, 0.03, 0.5, { f: 3600, q: 1.5 }); osc(1500, t + s, 0.05, 0.12, { type: 'square', to: 700 }); } }, // lands, rocks, and three staples
+  duh() { const t = now(); osc(196, t, 0.32, 0.3, { type: 'triangle', to: 147, attack: 0.04, wet: 0.5 }); osc(392, t, 0.3, 0.08, { type: 'sawtooth', to: 290, attack: 0.05, wet: 0.5 }); [262, 330, 262].forEach((f, i) => osc(f, t + 0.4 + i * 0.13, 0.12, 0.16, { type: 'triangle', to: f * 0.92, attack: 0.02, wet: 0.5 })); },
+  trance() { // a soft voice, and a scale without an end
+    const t = now();
+    for (let i = 0; i < 18; i++) osc(311 * 2 ** ((i % 6) / 6), t + i * 0.22, 0.62, 0.085, { to: 311 * 2 ** ((i % 6) / 6) * 1.02, attack: 0.18, wet: 1 });
+    [98, 147, 196].forEach((f, i) => osc(f, t, 4.2, 0.13 - i * 0.03, { type: 'triangle', to: f * 1.02, attack: 0.9, wet: 0.5 }));
+    air(t, 4, 0.04, { f: 500, to: 1400, q: 1.6, attack: 1.4 });
+  },
   crumble() { const t = now(); for (let i = 0; i < 18; i++) air(t + i * 0.035 + Math.random() * 0.03, 0.05, 0.34 * (1 - i / 22), { f: 1500 - i * 60 + Math.random() * 500, to: 300, q: 1.8 }); air(t + 0.25, 0.8, 0.3, { f: 700, to: 160, q: 0.6, attack: 0.1 }); osc(105, t + 0.3, 0.25, 0.45, { to: 40 }); },
   rocket() { // up, a moment of nothing, and the whole sky
     const t = now(), f = 620 + Math.random() * 260;

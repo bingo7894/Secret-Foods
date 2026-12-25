@@ -236,6 +236,7 @@ const LAYOUTS = {
     ducks: [{ x: 3.35, z: 4.8 }, { x: -7.3, z: 4.8 }, { x: 2.45, z: 4.8 }],
     entrance: { x: -0.2, z: 4.85 }, mat: { x: -0.2, z: 4.96 }, openSign: { x: -1.4, z: 4.72 },
     gate: { x: 2.9, z: 1.7 }, // to the rides
+    ring: { x: 0.15, z: 1.4, r: 2.2 }, // the middle of the big top
     patrol: [post(0.1, 0.4, N), post(-5.3, 3.0, W), post(4.2, 1.7, N)],
     inspect: [post(0.1, 1.9, SOUTH), post(4.2, 1.7, N), post(-0.6, -3.2, W), post(-4.8, -2.5, W), post(-5.6, 2.8, SOUTH)],
     walls: [

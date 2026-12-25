@@ -39,6 +39,8 @@ export class Bot extends Cook {
     if (lesson === 'legs') return this.use(p.held ? sim.stations.find((s) => s.kind === 'plate' && !s.item) || sim.stations[map.station('incinerator')] : sim.stations[map.station('chair')]);
     if (lesson === 'peel') return p.held ? drop : star?.on === 'facial' ? this.use(sim.stations[map.station('facial')]) : null;
     if (lesson === 'skin' && !p.held && sim.stations[map.station('facial')].body) return this.use(sim.stations[map.station('facial')]);
+    if (lesson === 'saw') return p.held ? drop : star?.on === 'mind' ? this.use(sim.stations[map.station('mind')]) : null;
+    if (lesson === 'scoop') return !p.held ? this.use(sim.stations[map.station('mind')]) : p.held.k === K.BRAIN ? this.use(sim.stations.find((s) => s.kind === 'grill' && !s.item)) : drop;
     if (lesson === 'hang') {
       if (p.drag) return this.use(this.down(p) || sim.stations.find((s) => s.kind === 'hook' && !s.body));
       if (p.held) return drop;

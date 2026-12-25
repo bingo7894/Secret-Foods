@@ -3,6 +3,7 @@
 //   2  they get up to check what they saw, shy away from a raised knife and wonder where a neighbour went
 //   3  they go and look for that neighbour, and a witness tells the others where to look
 // Everything a guest does here is announced (a question mark, a label, a turned head), so the chef can still react.
+// Those who have left their brain at the mind reader (`blank`, see rides.js) do nothing of all this, and nobody misses them.
 import { S, dist } from './util.js';
 import { inside } from './world.js';
 
@@ -59,6 +60,7 @@ function check(sim, c, q, text, where = '') {
 
 /** Every tick, for everybody who is not on the run. */
 export function mindful(sim, c, dt) {
+  if (c.blank) return;
   const m = c.mind, { brains } = sim.cfg;
   for (const k of ['left', 'calm', 'scared']) m[k] = Math.max(0, m[k] - dt);
   if (c.st === S.CHECKING && !c.way.length) { // at the spot: look around, then go back
@@ -109,8 +111,8 @@ export function seesKnife(sim, c) {
 
 /** `gone` was knocked out. Somebody at the next chair or table will wonder where they are. */
 export function leaveGap(sim, gone, from) {
-  if (sim.cfg.brains < 2 || from < 0 || gone.pair) return; // a date looks for them anyway
-  const t = sim.map.tables[from], near = sim.customers.filter((c) => c !== gone && c.st === S.SEATED && !c.wolf && dist(c, t) < 3.6).sort((a, b) => dist(a, t) - dist(b, t))[0];
+  if (sim.cfg.brains < 2 || from < 0 || gone.pair || gone.blank) return; // a date looks for them anyway
+  const t = sim.map.tables[from], near = sim.customers.filter((c) => c !== gone && c.st === S.SEATED && !c.wolf && !c.blank && dist(c, t) < 3.6).sort((a, b) => dist(a, t) - dist(b, t))[0];
   if (near) Object.assign(near.mind, { miss: MISS_TIME, place: gone.where || 'restroom' });
 }
 
@@ -119,7 +121,7 @@ export function shout(sim, c) {
   const m = c.mind;
   if (m.told || sim.cfg.brains < 3 || !m.look) return;
   m.told = true;
-  const all = sim.customers.filter((o) => o !== c && o.st === S.SEATED && !o.wolf && dist(o, c) < SHOUT_R && !sim.map.wallBetween(o.x, o.z, c.x, c.z));
+  const all = sim.customers.filter((o) => o !== c && o.st === S.SEATED && !o.wolf && !o.blank && dist(o, c) < SHOUT_R && !sim.map.wallBetween(o.x, o.z, c.x, c.z));
   if (!all.length) return;
   for (const o of all) glance(o.mind, m.look, 3);
   sim.popup(c, 2.1, 'OVER THERE! LOOK!', ORANGE);
@@ -134,6 +136,7 @@ export function soothe(sim, c) {
 
 /** What draws the eyes of a guest who sits or stands still: a squeaking toy first, then their own thoughts. */
 export const curious = (sim, c) => {
+  if (c.blank) return null;
   const toy = sim.toys.filter((t) => dist(t, c) < TOY_R).sort((a, b) => dist(a, c) - dist(b, c))[0];
   return toy || (c.mind.left > 0 && c.mind.look) || null;
 };

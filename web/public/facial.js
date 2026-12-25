@@ -337,7 +337,8 @@ class Look {
     this.slices = g.slices.map(() => stuck(g.slice, this.group));
     this.eyes = bone('Eyes');
     this.hide = ['KO', 'Open', 'Eyes', 'BrowL', 'BrowR'].map(bone).filter(Boolean);
-    this.hat = sp === DEER ? null : bone('Top'); // antlers do not come off
+    this.top = bone('Top');
+    this.hat = sp === DEER ? null : this.top; // antlers do not come off
   }
   dispose() { this.face?.dispose(); this.gum?.dispose(); }
   /** What moves between head and mask. It is made while the mask is on its way, one thing per frame, so that nothing stutters. */
@@ -350,13 +351,14 @@ class Look {
   }
   set(o) {
     const { pup, kit: g, balls, head, mask } = this, { t, T, done, since, left, lying, calm } = o, off = t >= HOLD, coal = pup.mesh.material.userData.u.uBurn.value.x > 0.55, { e } = g.zone, w = calm ? 0 : 1;
-    pup.mesh.geometry = off ? g.rest : pup.kind.geo; // under the mask nobody sees how it is done
+    const lid = lying && pup.lid; // the mind reader is at work, and the towel goes up with the top of the head
+    pup.mesh.geometry = !off ? pup.kind.geo : lid ? lid(g.rest) : g.rest; // under the mask nobody sees how it is done
     this.bare.visible = this.jaw.visible = off;
     this.towel.visible = !coal;
-    if (this.hat) this.hat.scale.setScalar(1e-4);
+    if (lid) { const { top } = this; this.towel.quaternion.copy(top.quaternion); this.towel.position.copy(g.H).negate().sub(top.userData.rest).applyQuaternion(top.quaternion).add(top.position); } else if (this.hat) this.hat.scale.setScalar(1e-4);
     if (off) for (const b of this.hide) b.scale.setScalar(1e-4);
     else if (t < 0.12) this.eyes.scale.set(1, 0.13, 1); // lids that are shut, the slices are about to slide off
-    for (const m of balls) m.visible = off && !coal;
+    for (const m of balls) m.visible = off && !coal && !lid; // it brings its own
     for (const m of this.slices) m.visible = false;
     if (!lying) this.ride(o); // everything that needs the mask
     if (!off) return;
