@@ -2,10 +2,9 @@
 // build(map) swaps the set for another map. Sky, sign and lights stay, so shaders are never recompiled mid-game.
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { DROP, FALL_TIME, bakeFloorLight, bakeModel, fallShadow, fallen, falls, merge, part, uber, worldUV } from './surfaces.js';
 import { neonLetters } from './neon.js';
-import { at, ball, box, cyl, rnd, slab } from './shapes.js';
+import { RoundedBoxGeometry, at, ball, box, cyl, rnd, slab } from './shapes.js';
 import { castleSet, hookPost, oldWell, sink } from './castle.js';
 import { smartKit } from './machines.js';
 import { fairSet } from './fair.js';

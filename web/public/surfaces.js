@@ -49,7 +49,7 @@ export function falls(m) {
 export const fallShadow = falls(new THREE.MeshDepthMaterial());
 
 // ------------------------------------------------------------------ baked surfaces
-/** `fn(u, v)` returns [color [r,g,b] 0-255, shade, height 0-1, roughness 0-1]. */
+/** `fn(u, v, o)` fills o with [r, g, b (0-255), shade, height 0-1, roughness 0-1]. It runs a quarter of a million times, so it makes no arrays. */
 function surface(size, metres, bump, fn, extra = {}) {
   const make = () => {
     const c = document.createElement('canvas');
@@ -57,23 +57,24 @@ function surface(size, metres, bump, fn, extra = {}) {
     const ctx = c.getContext('2d');
     return { c, ctx, img: ctx.createImageData(size, size) };
   };
-  const col = make(), h = new Float32Array(size * size);
+  const col = make(), h = new Float32Array(size * size), o = new Float64Array(6), { data } = col.img;
   let rough = 1; // one value per surface: the shiniest part, which is the tile face
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const i = y * size + x, [c, sh, ht, r] = fn(x / size, y / size);
-    h[i] = ht;
-    for (let k = 0; k < 3; k++) col.img.data[i * 4 + k] = c[k] * sh;
-    rough = Math.min(rough, r);
-    col.img.data[i * 4 + 3] = 255;
+  for (let y = 0, i = 0; y < size; y++) for (let x = 0; x < size; x++, i++) {
+    fn(x / size, y / size, o);
+    data[i * 4] = o[0] * o[3];
+    data[i * 4 + 1] = o[1] * o[3];
+    data[i * 4 + 2] = o[2] * o[3];
+    data[i * 4 + 3] = 255;
+    h[i] = o[4];
+    if (o[5] < rough) rough = o[5];
   }
-  const nor = bump && make(), at = (x, y) => h[((y + size) % size) * size + ((x + size) % size)];
-  if (bump) for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const i = (y * size + x) * 4;
-    const dx = (at(x - 1, y) - at(x + 1, y)) * bump, dy = (at(x, y + 1) - at(x, y - 1)) * bump, l = Math.hypot(dx, dy, 1);
-    nor.img.data[i] = (dx / l) * 127 + 128;
-    nor.img.data[i + 1] = (dy / l) * 127 + 128;
-    nor.img.data[i + 2] = (1 / l) * 127 + 128;
-    nor.img.data[i + 3] = 255;
+  const nor = bump && make(), last = size - 1; // sizes are powers of two, so & last wraps around
+  if (bump) for (let y = 0, i = 0, d = nor.img.data; y < size; y++) for (let x = 0, row = y * size, up = ((y - 1) & last) * size, down = ((y + 1) & last) * size; x < size; x++, i += 4) {
+    const dx = (h[row + ((x - 1) & last)] - h[row + ((x + 1) & last)]) * bump, dy = (h[down + x] - h[up + x]) * bump, l = 127 / Math.sqrt(dx * dx + dy * dy + 1);
+    d[i] = dx * l + 128;
+    d[i + 1] = dy * l + 128;
+    d[i + 2] = l + 128;
+    d[i + 3] = 255;
   }
   const tex = ({ c, ctx, img }, srgb) => {
     ctx.putImageData(img, 0, 0);
@@ -87,29 +88,35 @@ function surface(size, metres, bump, fn, extra = {}) {
   return falls(new THREE.MeshStandardMaterial({ map: tex(col, true), normalMap: nor ? tex(nor) : null, roughness: rough, ...extra }));
 }
 
+/** One dot of a surface. */
+function put(o, c, shade, height, rough) { o[0] = c[0]; o[1] = c[1]; o[2] = c[2]; o[3] = shade; o[4] = height; o[5] = rough; }
 /**
  * Rounded tiles with a painted bevel: light along the far edge, shade along the near one.
  * `rows` differs from `n` for bricks; `drift` is how much neighbouring tiles vary in brightness.
  */
 function tiles(n, colors, { grout = '#8d8578', gap = 0.03, round = 0.1, gloss = 0.4, seed = 1, brickOffset = 0, rows = n, drift = 0.07 } = {}) {
   const cs = colors.map(rgb), g = rgb(grout), k = rows / n; // k: tile height in tile widths is 1 / k
-  return (u, v) => {
+  const hx = 0.5 - gap / 2 - round, hy = 0.5 / k - gap / 2 - round;
+  let tile = -1, id = 0, c = g; // of the dot before this one
+  return (u, v, o) => {
     const row = Math.floor(v * rows), uu = u * n + (row % 2) * brickOffset, ix = ((Math.floor(uu) % n) + n) % n;
-    const px = Math.abs(uu - Math.floor(uu) - 0.5), py = Math.abs(v * rows - row - 0.5) / k, hx = 0.5 - gap / 2 - round, hy = 0.5 / k - gap / 2 - round;
-    const qx = px - hx, qy = py - hy, d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - round; // < 0 inside
-    if (d > 0) return [g, 1, 0, 0.9];
-    const id = hash(ix, row, seed), c = cs[cs.length === 2 ? (ix + row) % 2 : Math.floor(id * cs.length)];
-    const side = (v * rows - row - 0.5) * 2, bevel = 1 - step(0, 0.07, -d); // canvas v runs downwards
-    return [c, 1 - drift / 2 + id * drift + (0.5 - v * rows + row) * 0.05 - bevel * side * 0.13, step(0, 0.06, -d), gloss];
+    const qx = Math.abs(uu - Math.floor(uu) - 0.5) - hx, qy = Math.abs(v * rows - row - 0.5) / k - hy, ax = Math.max(qx, 0), ay = Math.max(qy, 0);
+    const d = Math.sqrt(ax * ax + ay * ay) + Math.min(Math.max(qx, qy), 0) - round; // < 0 inside
+    if (d > 0) return put(o, g, 1, 0, 0.9);
+    if (tile !== row * n + ix) { tile = row * n + ix; id = hash(ix, row, seed); c = cs[cs.length === 2 ? (ix + row) % 2 : Math.floor(id * cs.length)]; }
+    const flat = 1 - drift / 2 + id * drift + (0.5 - v * rows + row) * 0.05, side = (v * rows - row - 0.5) * 2; // canvas v runs downwards
+    if (d <= -0.07) return put(o, c, flat, 1, gloss);
+    put(o, c, flat - (1 - step(0, 0.07, -d)) * side * 0.13, step(0, 0.06, -d), gloss);
   };
 }
 /** Two or three flat tones in big soft-edged patches, like gouache. */
 const patches = (colors, n, seed, edge = 0.03) => {
   const cs = colors.map(rgb);
-  return (u, v) => {
+  return (u, v, o) => {
     const p = fbm(u, v, n, seed), t = p * 1.5 - 0.25, i = clamp(Math.floor(t * cs.length), 0, cs.length - 1), f = step(1 - edge * cs.length, 1, t * cs.length - i);
     const a = cs[i], b = cs[Math.min(i + 1, cs.length - 1)];
-    return [a.map((x, k) => mix(x, b[k], f)), 1, 0, 0.85];
+    put(o, a, 1, 0, 0.85);
+    for (let k = 0; k < 3; k++) o[k] = mix(a[k], b[k], f);
   };
 };
 const matte = (m) => new THREE.MeshLambertMaterial({ map: m.map });
@@ -145,15 +152,22 @@ const PAINT = {
   yard: () => surface(512, 2.2, 1.8, tiles(5, ['#b9aec6', '#ada2bc', '#c5bbd0', '#a69ab6'], { grout: '#8a9a6a', gap: 0.07, round: 0.2, gloss: 0.8, seed: 59, brickOffset: 0.5, rows: 5, drift: 0.1 })),
   moor: () => matte(surface(256, 7, 0, patches(['#7a8f4a', '#8b9e50', '#a3ad58'], 4, 83))),
   // Night fair
-  ring: () => surface(512, 3.2, 1.3, (u, v) => { // sawdust
-    const p = fbm(u, v, 4, 71), f = noise(u, v, 72, 72), q = noise(u, v, 46, 74), a = rgb('#eebd74'), b = rgb('#f8d79b'), t = step(0.3, 0.7, p), light = step(0.74, 0.86, f), dark = step(0.8, 0.9, q);
-    return [a.map((x, k) => mix(mix(mix(x, b[k], t), 255, light * 0.4), rgb('#c98a45')[k], dark * 0.55)), 1, 0.3 + 0.5 * light - 0.3 * dark, 0.9];
-  }),
+  ring: () => { // sawdust
+    const [a, b, c] = ['#eebd74', '#f8d79b', '#c98a45'].map(rgb);
+    return surface(512, 3.2, 1.3, (u, v, o) => {
+      const t = step(0.3, 0.7, fbm(u, v, 4, 71)), light = step(0.74, 0.86, noise(u, v, 72, 72)), dark = step(0.8, 0.9, noise(u, v, 46, 74));
+      put(o, a, 1, 0.3 + 0.5 * light - 0.3 * dark, 0.9);
+      for (let k = 0; k < 3; k++) o[k] = mix(mix(mix(a[k], b[k], t), 255, light * 0.4), c[k], dark * 0.55);
+    });
+  },
   midway: () => surface(512, 2.2, 1.8, tiles(5, ['#8c84bd', '#7f77b0', '#9a92ca', '#867eb6'], { grout: '#5a5290', gap: 0.07, round: 0.2, gloss: 0.7, seed: 63, brickOffset: 0.5, rows: 5, drift: 0.1 })),
-  wallTent: () => surface(512, 1.6, 1.2, (u) => { // striped canvas, a little fuller in the middle of every stripe
-    const s = u * 4, i = Math.floor(s) % 2, f = s - Math.floor(s), edge = Math.min(f, 1 - f);
-    return [rgb(i ? '#fff0d4' : '#e4454f'), 0.88 + 0.13 * step(0, 0.35, edge), step(0, 0.4, edge) * 0.6, 0.78];
-  }),
+  wallTent: () => { // striped canvas, a little fuller in the middle of every stripe
+    const cs = ['#e4454f', '#fff0d4'].map(rgb);
+    return surface(512, 1.6, 1.2, (u, _, o) => {
+      const s = u * 4, i = Math.floor(s), edge = Math.min(s - i, 1 - s + i);
+      put(o, cs[i % 2], 0.88 + 0.13 * step(0, 0.35, edge), step(0, 0.4, edge) * 0.6, 0.78);
+    });
+  },
   fairground: () => matte(surface(256, 8, 0, patches(['#4c4880', '#55518b', '#5f5a97'], 4, 65))),
   // Night shop
   market: () => surface(512, 3, 1.8, tiles(4, ['#8a5a9c', '#7a4c8e', '#9466a6', '#82539a'], { grout: '#4c2c5e', gap: 0.03, round: 0.09, gloss: 0.5, seed: 61 })),
@@ -192,13 +206,17 @@ export function bakeFloorLight(rect, boxes, lights, clearFraction, base, pieces)
     const z0 = Math.max(0, Math.floor((b.z - b.d / 2 - rect.z) * S)), z1 = Math.min(d, Math.ceil((b.z + b.d / 2 - rect.z) * S));
     for (let z = z0; z < z1; z++) for (let x = x0; x < x1; x++) occ[z * w + x] = 1;
   }
-  const blur = (src, r) => {
-    for (const [dx, dz] of [[1, 0], [0, 1]]) {
+  const blur = (src, r) => { // every row, then every column. A sum that moves along: one value comes in, one goes out
+    for (const [lines, next, n, on] of [[d, w, w, 1], [w, 1, d, w]]) {
       const out = new Float32Array(w * d);
-      for (let z = 0; z < d; z++) for (let x = 0; x < w; x++) {
-        let s = 0;
-        for (let k = -r; k <= r; k++) s += src[clamp(z + dz * k, 0, d - 1) * w + clamp(x + dx * k, 0, w - 1)];
-        out[z * w + x] = s / (2 * r + 1);
+      for (let i = 0; i < lines; i++) {
+        const a = i * next, z = a + (n - 1) * on;
+        let s = src[a] * (r + 1);
+        for (let k = 1; k <= r; k++) s += src[Math.min(a + k * on, z)];
+        for (let k = 0, p = a; k < n; k++, p += on) {
+          out[p] = s / (2 * r + 1);
+          s += src[Math.min(p + (r + 1) * on, z)] - src[Math.max(p - r * on, a)];
+        }
       }
       src = out;
     }
@@ -275,12 +293,17 @@ function look(name, m) {
 /** Stamp one look on a geometry so it can be merged with baked models. Colours painted on the vertices are tinted by `color`. */
 export function part(geo, color, rough = 0.6, metal = 0, glow = 0, type = 'plain') {
   const g = geo.index ? geo : geo.clone(), n = g.attributes.position.count, old = g.attributes.color;
-  const c = color.isColor ? color : new THREE.Color(color), col = new Float32Array(n * 3), mat = new Float32Array(n * 4);
-  for (let i = 0; i < n; i++) { col.set(old ? [c.r * old.getX(i), c.g * old.getY(i), c.b * old.getZ(i)] : [c.r, c.g, c.b], i * 3); mat.set([rough, metal, glow, T[type] ?? type], i * 4); }
+  const { r, g: green, b } = color.isColor ? color : new THREE.Color(color), kind = T[type] ?? type, col = new Float32Array(n * 3), mat = new Float32Array(n * 4);
+  for (let i = 0, p = 0, q = 0; i < n; i++) {
+    col[p++] = old ? r * old.getX(i) : r;
+    col[p++] = old ? green * old.getY(i) : green;
+    col[p++] = old ? b * old.getZ(i) : b;
+    mat[q++] = rough; mat[q++] = metal; mat[q++] = glow; mat[q++] = kind;
+  }
   for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   g.setAttribute('aMat', new THREE.BufferAttribute(mat, 4));
-  if (!g.index) g.setIndex([...Array(n).keys()]);
+  if (!g.index) g.setIndex(new THREE.BufferAttribute((n > 65535 ? Uint32Array : Uint16Array).from({ length: n }, (_, i) => i), 1));
   return g;
 }
 export const merge = (list) => mergeGeometries(list);
