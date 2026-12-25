@@ -12,9 +12,9 @@ const clamp = (v, a = 0, b = 1) => Math.min(Math.max(v, a), b);
 const lerp = (a, b, t) => a + (b - a) * t;
 const ease = (t) => t * t * (3 - 2 * t);
 /** Where a hat sits on each species, seen from the pivot of its head bone, and where the neck is, seen from the body. */
-const CROWN = [[0, 0.52, 0.0], [0, 0.505, -0.01], [0, 0.70, -0.05]], NECK = [[0, 0.44, 0], [0, 0.44, 0], [0, 0.35, 0]];
+const CROWN = [[0, 0.52, 0.0], [0, 0.505, -0.01], [0, 0.70, -0.05], null, [0, 0.5, -0.02]], NECK = [[0, 0.44, 0], [0, 0.44, 0], [0, 0.35, 0], null, [0, 0.42, 0]];
 /** Where glasses sit: height and distance in front of the head bone, and how wide the face is. */
-const FACE = [[0.27, 0.36, 1.05], [0.29, 0.33, 0.95], [0.34, 0.37, 1.2], [0.27, 0.32, 1]];
+const FACE = [[0.27, 0.36, 1.05], [0.29, 0.33, 0.95], [0.34, 0.37, 1.2], [0.27, 0.32, 1], [0.3, 0.36, 0.95]];
 const PARTY = ['#ff4f9a', '#4fd6ff', '#ffd23f', '#8a6bff', '#5ce66e'];
 /** The colours of the rockets, in this order, and how long they fly before they burst. */
 const FIRE = ['#ff5a8a', '#ffc23a', '#4fc8ff', '#7dff8a', '#c48aff'], RISE = 0.36;

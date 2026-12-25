@@ -1,4 +1,4 @@
-import { ANYBODY, Sim, DT, S, P, PART_NAMES, RECIPES, SPECIES, isFill, isPlate, partOf, partsOf, PLATE, rideOf, sourceOf, speciesOf } from '../shared/sim.js';
+import { ANYBODY, Sim, DT, S, K, P, PART_NAMES, RECIPES, SPECIES, isFill, isPlate, partOf, partsOf, PLATE, rideOf, sourceOf, speciesOf } from '../shared/sim.js';
 import { LEVELS, WORLDS, levelConfig, mapFor } from '../shared/levels.js';
 import { View } from './view.js';
 import { LocalGame, OnlineGame, onlineAvailable } from './game.js';
@@ -99,6 +99,9 @@ const HINTS = [
   ['Small talk', (s) => s.level > 1 && s.customers.some((c) => c.st === S.SEATED && !c.served && !c.talked) && s.bodies.length > 0, 'Press {use} beside a guest at a table. They look at you for five seconds, and away from everything else. Works once per guest.'],
   ['Filling wanted', (s) => s.customers.some((c) => !c.served && c.st === S.SEATED && RECIPES[c.dish]?.fill && s.bodies.some((b) => b.sp === c.meat && !b.flat)), 'Somebody ordered a dish made of filling. Hang that guest up and cut them open first. What is left can still be ground into meat.'],
   ['Only the skin is left', (s) => s.stations.some((q) => q.body?.flat && !q.item), 'Take it off the hook with {use}. It weighs nothing, it never wakes up, and the processor still makes meat of it.'],
+  ['On the phone', (s) => s.customers.some((c) => c.phone === 1 && [S.GOING_RESTROOM, S.GOING_SMOKING].includes(c.st)), 'The chicken never leaves the table without a call. While he talks he sees less than half as far: follow him with the knife.'],
+  ['Direct line', (s) => s.customers.some((c) => c.phone === 2), 'He is calling the police! Knock him out before they answer. A good throw makes him dial all over again.'],
+  ['Briefcase', (s) => people(s).some((p) => p.held?.[1] === K.CASE), 'It is evidence. Burn it in the incinerator, or cut it open on a chop board: there is $40 in it.'],
   ['Missing date', (s) => s.customers.some((c) => c.st === S.SEARCHING), 'Somebody is looking for their date. Get bodies and goo out of their way.'],
 ];
 /** Is meat of this species anywhere in the kitchen, or lying around? */
@@ -631,8 +634,9 @@ function orders(s) {
     let el = tickets.get(c.id);
     if (!el) {
       el = document.createElement('div');
-      el.className = `order panel${c.max ? '' : ' recipe'}${c.wolf ? ' wolf' : ''}${c.vip ? ' vip' : ''}`;
-      el.innerHTML = c.wolf ? wolfHtml(c) : `${c.max ? '<div class="time"><i></i></div>' : ''}${recipeHtml(c.dish)}${c.max ? `<b title="Table">${c.table + 1}</b>` : ''}`;
+      const more = c.max && !c.wolf ? Math.round(((SPECIES[c.sp].pays || 1) - 1) * 100) : 0;
+      el.className = `order panel${c.max ? '' : ' recipe'}${c.wolf ? ' wolf' : ''}${c.vip ? ' vip' : ''}${more ? ' boss' : ''}`;
+      el.innerHTML = c.wolf ? wolfHtml(c) : `${c.max ? '<div class="time"><i></i></div>' : ''}${recipeHtml(c.dish)}${c.max ? `<b title="Table">${c.table + 1}</b>` : ''}${more ? `<em title="Pays more">+${more}%</em>` : ''}`;
       el.dish = c.dish;
       if (c.max && c.meat >= 0) el.title = c.meat === ANYBODY ? `Needs any guest and the ${view.map.stations.find((q) => q.kind === RECIPES[c.dish].ride)?.title.toLowerCase()}` : `Needs ${RECIPES[c.dish].fill ? 'filling' : 'meat'}: ${SPECIES[c.meat].name}`;
       $('orders').append(el);

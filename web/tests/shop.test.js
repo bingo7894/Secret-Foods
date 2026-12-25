@@ -211,7 +211,7 @@ test('cart: from its place to the processor without touching a table, on every m
 });
 
 test('the paper always has a story, and the big ones come first', () => {
-  const none = { gone: [0, 0, 0, 0], rude: 0, date: 0, escaped: 0, woke: 0, slow: 0, wrong: 0, special: 0, dizzy: 0, clang: 0, cart: 0, bumped: 0 };
+  const none = { gone: [0, 0, 0, 0, 0], rude: 0, date: 0, escaped: 0, woke: 0, slow: 0, wrong: 0, special: 0, dizzy: 0, clang: 0, cart: 0, bumped: 0 };
   const paper = (tally, s) => morningPaper({ tally: { ...none, ...tally }, why: '', cash: 300, served: 5, level: 2, stars: 1, won: true, ev: 0, ...s });
   for (let cash = 0; cash < 40; cash++) for (const t of [{}, { gone: [1, 0, 0, 0] }, { gone: [2, 2, 2, 0], slow: 3 }]) {
     const { head, story, picture, ad } = paper(t, { cash, won: cash > 20, stars: cash % 4 });
@@ -225,7 +225,7 @@ test('the paper always has a story, and the big ones come first', () => {
   assert.equal(sim.snapshot().tally, null);
   knockOut(sim, p);
   sim.finish(false);
-  assert.deepEqual(sim.snapshot().tally.gone, [1, 0, 0, 0]);
+  assert.deepEqual(sim.snapshot().tally.gone, [1, 0, 0, 0, 0]);
   assert.ok(morningPaper(sim.snapshot()).head);
   wait(sim, p, DT);
 });

@@ -1,13 +1,13 @@
 // The gruesome corner of the castle: what the pointed knife does to somebody on a hook, and what is left of them afterwards.
 // A horror picture made of toys. What drips is the alien goo of this game, never blood.
 import * as THREE from 'three';
-import { BOAR, COP, DEER, K, OCTO } from '../shared/sim.js';
+import { BOAR, CHICK, COP, DEER, K, OCTO } from '../shared/sim.js';
 import { chain, hookPost, kit, sausage } from './castle.js';
 import { merge } from './surfaces.js';
-import { at, ball, cyl, rnd, slab, tube } from './shapes.js';
+import { at, ball, cyl, lathe, rnd, slab, tube } from './shapes.js';
 
 /** What is inside each kind of guest, by species. */
-export const GOO = ['#B54CFF', '#36E0A8', '#FF5200', '#3FA9FF'];
+export const GOO = ['#B54CFF', '#36E0A8', '#FF5200', '#3FA9FF', '#FFC21A'];
 export const FILL = { [BOAR]: K.LINK_BOAR, [DEER]: K.LINK_DEER, [OCTO]: K.INK_OCTO, [COP]: K.DONUT };
 const [BONE, RAW, FLESH, PIT, SKIN] = ['#f4ead0', '#e2587f', '#8f1c4c', '#12030e', '#b03365'];
 /** The same goo, but old and thick. */
@@ -168,6 +168,13 @@ function bulge(sp) {
 }
 
 // ------------------------------------------------------------------ what is pulled out
+const GOLDEN = ['#ffc933', 0.2, 0.55], egg = (r) => lathe([[0, -1], [0.42, -0.9], [0.71, -0.62], [0.82, -0.2], [0.76, 0.24], [0.56, 0.64], [0.3, 0.9], [0, 1]].map(([a, b]) => [a * r, b * r]), 16);
+/** The chicken's savings, all in one place. */
+function nest() {
+  const [add, done] = kit();
+  for (const [x, y, z, a, b] of [[-0.09, 0.06, 0.05, 1.2, 0.3], [0.08, 0.06, 0.07, -1.1, -0.4], [0.02, 0.06, -0.09, 0.4, 1.2], [-0.02, 0.15, 0.01, 0.2, -0.3], [0.09, 0.13, -0.03, -0.6, 0.5]]) add(at(egg(0.078), x, y, z, b, 0, a), ...GOLDEN);
+  return done();
+}
 /** One piece of the long, long chain, lying along x. */
 function piece(add, sp, place = (g) => g) {
   if (sp === OCTO) {
@@ -176,6 +183,9 @@ function piece(add, sp, place = (g) => g) {
     add(place(at(new THREE.TorusGeometry(0.058, 0.036, 9, 20), 0, 0, 0, 0.5)), '#e2a45c', 0.7);
     add(place(at(new THREE.TorusGeometry(0.058, 0.0375, 9, 20, Math.PI * 2).scale(1, 1, 0.72), 0, 0.006, 0.013, 0.5)), '#ff8fc4', 0.2);
     for (let i = 0; i < 6; i++) add(place(at(ball(0.008, 5, 4), Math.cos(i * 1.05) * 0.058, Math.sin(i * 1.05) * 0.05 - 0.008, 0.042)), ['#ffd23f', '#7fe6dc', '#ffffff'][i % 3], 0.5);
+  } else if (sp === CHICK) { // golden eggs on a string of yolk
+    add(place(tube([[-0.11, 0.012, 0], [-0.04, -0.012, 0.01], [0.04, 0.012, -0.01], [0.11, -0.01, 0]], 0.02, { n: 14, sides: 6 })), '#ffae1f', 0.1, 0, 0.15);
+    add(place(at(egg(0.07), 0, 0, 0, 0, 0, Math.PI / 2)), ...GOLDEN);
   } else sausage(add, FILL[sp], 0.15, 0.056, rnd(sp, 3) * 0.02 + 0.006, place);
 }
 const STEP = 0.205, LINKS = 15, LONG = 2.1; // metres between two pieces, how many are ever in the air, and how much of it fits into one guest
@@ -221,7 +231,7 @@ const cache = new Map();
 export function gore(kind, sp) {
   if (!cache.has(sp)) {
     const one = (f) => { const [add, done] = kit(); f(add); return done(); }, mouth = kind.bones[boneOf(kind, 'Open')].p.clone().sub(kind.bones[boneOf(kind, 'Head')].p);
-    cache.set(sp, { low: sp === OCTO, hole: wound(kind, sp), dead: deadEyes(kind), hollow: hollowEyes(kind, sp), tongue: tongue(), mouth, fly: fly(), bulge: bulge(sp), link: one((add) => piece(add, sp)) });
+    cache.set(sp, { low: sp === OCTO, hole: wound(kind, sp), dead: deadEyes(kind), hollow: hollowEyes(kind, sp), tongue: tongue(), mouth, fly: fly(), bulge: bulge(sp), link: one((add) => piece(add, sp)), pile: sp === CHICK ? nest() : null });
   }
   return cache.get(sp);
 }

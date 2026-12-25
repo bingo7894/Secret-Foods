@@ -27,6 +27,9 @@ button { cursor:pointer; }
 #labels .bot { background:#6a48c8; border:.14em solid var(--ink); color:#f4edff; }
 #labels .room { z-index:-1; font-size:1.9em; }
 #labels .pop { font-size:1.75em; z-index:5; }
+#labels .says { padding:.16em .6em .2em; border:.13em solid var(--ink); border-radius:.75em; background:#fff; color:var(--ink); font:400 1.3em/1.3 var(--big); box-shadow:0 .14em 0 var(--edge); z-index:4; }
+#labels .says::after { content:""; position:absolute; left:50%; bottom:-.42em; width:.6em; height:.6em; margin-left:-.3em; background:#fff; border:solid var(--ink); border-width:0 .13em .13em 0; transform:rotate(45deg); }
+#labels .boss::after { content:"$"; position:absolute; right:-.45em; bottom:-.3em; width:1.3em; height:1.3em; display:grid; place-items:center; border:.15em solid var(--ink); border-radius:50%; background:var(--yellow); color:#8a5200; font:400 1em/1 var(--big); }
 #labels .ware { gap:.1em; font-size:1.35em; color:#fff; } .ware img { width:2.5em; height:2.5em; margin:-.5em 0; filter:drop-shadow(0 .12em 0 var(--edge)); }
 #labels .arrow { background:none; padding:0; width:2.5em; height:2.8em; z-index:6; transition:opacity .15s; }
 #labels .arrow.off { opacity:0; }
@@ -67,6 +70,7 @@ em { font-style:normal; } em.p0,.seats .p0.on { --c:#3b7dd8; } em.p1,.seats .p1.
 .order.mid .time i { background:var(--yellow); }
 .order.low .time i { background:var(--red); }
 .order.low { animation:nag .5s infinite; }
+.order.boss { background:#fff6cf; } .order em { position:absolute; right:-9px; top:-9px; padding:1px 7px 2px; border:3px solid var(--ink); border-radius:10px; background:#249a4b; color:#fff; font:400 14px/1.1 var(--big); }
 @keyframes nag { 25% { transform:rotate(-2.2deg); } 75% { transform:rotate(2.2deg); } }
 
 #police { left:50%; top:14px; transform:translateX(-50%); display:flex; align-items:flex-end; }
@@ -361,7 +365,7 @@ button.btn:active:not(:disabled) { transform:translateY(5px); box-shadow:0 1px 0
 @media (max-height:480px),(max-width:500px) { /* phones: one line for each ticket, so that six of them fit */
   .order,.order.recipe { width:104px; min-width:0; min-height:35px; padding:3px 4px; display:grid; grid-template-columns:28px 1fr; align-items:center; gap:2px 3px; } .order > img { width:28px; height:26px; margin:0; } .order p { display:none; } .order.wolf p { display:block; font-size:13px; }
   .order .time { grid-column:span 2; height:5px; margin:0 0 0 13px; } .order .parts { margin:0; gap:2px; justify-content:flex-start; } .order .parts > span { width:18px; height:18px; border-radius:5px; } .order .parts svg { width:11px; height:11px; right:-3px; bottom:-3px; } .order b { width:20px; height:20px; left:-8px; top:-8px; font-size:11px; border-width:2px; }
-  #orders { gap:8px 7px; }
+  #orders { gap:8px 7px; } .order em { right:-7px; top:-7px; padding:0 4px 1px; border-width:2px; font-size:10px; }
 }
 @media (max-width:500px) and (max-height:720px) { /* short upright phones: the hint goes beside the switch button, under the kitchen */
   .touch #foot,.touch:has(#swap:not([hidden])) #foot { left:10px; right:66px; bottom:200px; width:auto; max-width:none; transform:none; justify-items:start; } .touch #tut { font-size:12.5px; line-height:1.2; padding:5px 8px 6px; gap:3px 8px; } .touch #tutStep,.touch #skip { font-size:11px; padding:4px 7px; }

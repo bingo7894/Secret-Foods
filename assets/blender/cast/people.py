@@ -1,4 +1,4 @@
-"""The cast: the chef, three kinds of guests, the officer and small visitors. Heads are nearly half of each body, as toys are."""
+"""The cast: the chef, four kinds of guests, the officer and small visitors. Heads are nearly half of each body, as toys are."""
 import math
 import numpy as np
 from kit import *
@@ -395,6 +395,79 @@ def officer():
     return m.shade(('ArmL', 'ArmR', 'Open', 'KO', 'Top_A', 'Top_B'))
 
 
+def briefcase():
+    """Stands on the floor with its handle up, the locks look to -Y. The same one is left behind as evidence."""
+    HIDE, TRIM = '#9a5230', '#5f2f1e'
+    box = lambda at, size, r, col, mat, *rot: rbox(at, size, r, col, mat, *rot, steps=1)
+    return [rbox((0, 0, 0.102), (0.300, 0.100, 0.200), 0.024, HIDE, 'Leather').fade(0.10, 0.0, '#7a3f26', 0.7), box((0, 0, 0.134), (0.306, 0.106, 0.014), 0.006, TRIM, 'Leather'), box((0.090, 0.004, 0.205), (0.080, 0.012, 0.050), 0.004, '#7fdc8f', 'Cloth', (0, 14, 0)),
+            *[box((0.080 * s, -0.052, 0.134), (0.040, 0.018, 0.048), 0.007, '#ffc62e', 'Gold') for s in (-1, 1)],
+            tube([(-0.052, 0, 0.196), (-0.046, 0, 0.246), (0.046, 0, 0.246), (0.052, 0, 0.196)], 0.0125, TRIM, 'Leather', 7, 2)]
+
+
+def chick():
+    """A rooster who has no time: pinstripes, a gold tie, a phone for his right ear and a briefcase at his left hand. The phone
+    fits once that arm is raised as in CALL. The briefcase hangs on the body, so that a pose can also put it down, see puppet.js."""
+    m = Model('Chick').bone('Body', (0, 0, 0.24)).bone('Head', (0, 0, 0.68), 'Body').bone('Top', (0, 0.01, 1.17), 'Head')
+    WHITE, SUIT, DEEP, GOLD, RED, BEAK = '#fff7e8', '#524e66', '#322e43', '#ffc62e', '#ee3a32', '#ffad27'
+    # A proud chest in a dark suit
+    B, Cb = Blob([((0, 0, 0.40), (0.268, 0.238, 0.200)), ((0, -0.022, 0.56), (0.222, 0.200, 0.175))], 0.12), (0, 0, 0.45)
+    coat = B.mesh(Cb, 12, 'Cloth')
+    coat.c[:] = lin(SUIT)
+    m.add('Body', coat.fade(0.36, 0.22, DEEP, 0.8), ring((0, 0, 0.262), 0.222, 0.024, DEEP, 'Cloth', 26, 7, sy=0.89))
+    for a in (40, 56, 74, 96, 120, 146):
+        for s in (-1, 1):
+            m.add('Body', wrap(B, Cb, (a * s - 0.9, a * s + 0.9), (-46, 40), '#9793bb', 'Cloth', 0.003, 1, 6, 0.010))
+    m.add('Body', wrap(B, Cb, (-21, 21), (-10, 52), '#ffffff', 'Cloth', 0.010, 6, 6, shape=lambda u, v: (0.5 + (u - 0.5) * (0.10 + 0.90 * v), v)))
+    m.add('Body', wrap(B, Cb, (-6, 6), (-13, 48), GOLD, 'Slick', 0.026, 3, 8, shape=lambda u, v: (0.5 + (u - 0.5) * (0.15 + v * 8 if v < 0.12 else 1.45 - 0.85 * v), v)))
+    for s in (-1, 1):  # lapels
+        m.add('Body', wrap(B, Cb, (3 * s, 35 * s) if s > 0 else (-35, -3), (-12, 50), '#6d6893', 'Cloth', 0.021, 4, 5, shape=(lambda u, v: (0.62 * v + u * (0.10 + 0.38 * math.sin(v * 2.6)), v)) if s > 0 else (lambda u, v: (1 - 0.62 * v - (1 - u) * (0.10 + 0.38 * math.sin(v * 2.6)), v))))
+    for el in (-19, -33):
+        m.add('Body', flat_button(B, Cb, 0, el, 0.021, GOLD, 'Gold'))
+    m.add('Body', cut([(-0.036, -0.004), (-0.026, 0.040), (-0.006, 0.018), (0.012, 0.048), (0.034, -0.004)], 0.016, RED, 'Cloth', 0.004).by(B.spot(Cb, 47, 14, 0.010)))
+    m.add('Body', ring((0, -0.006, 0.668), 0.166, 0.040, '#ffffff', 'Cloth', 24, 8, (8, 0, 0), sz=0.9), ball((0, -0.216, 0.640), (0.036, 0.030, 0.032), GOLD, 'Slick', 4))
+    for x, y, z, col, tip in ((0, 0.400, 0.760, '#177a70', '#46d8ae'), (0.105, 0.405, 0.690, '#c4502a', '#ffb347'), (-0.105, 0.405, 0.690, '#c4502a', '#ffb347'), (0.175, 0.385, 0.560, '#177a70', '#46d8ae'), (-0.175, 0.385, 0.560, '#177a70', '#46d8ae')):
+        m.add('Body', tube([(x * 0.2, 0.180, 0.370), (x * 0.62, 0.290, 0.37 + (z - 0.37) * 0.66), (x, y, z), (x * 1.22, y + 0.095, z - 0.030)], [0.036, 0.062, 0.062, 0.014], col, 'Fur', 9, 4, 0.42, tip=tip))
+    # Head: an egg with a beak, a ruff over the collar
+    H, C = Blob([((0, 0.005, 0.965), (0.288, 0.268, 0.258)), ((0, -0.005, 0.800), (0.240, 0.222, 0.150))], 0.10), (0, 0, 0.92)
+    face = H.mesh(C, 13, 'Fur')
+    face.c[:] = lin(WHITE)
+    face.fade(0.80, 0.68, '#ffd98f', 0.8)
+    for s in (-1, 1):
+        face.paint((0.235 * s, -0.175, 0.850), (0.085, 0.12, 0.066), '#ff7f70', 0.9, 0.85)
+    m.add('Head', face)
+    for i in range(15):
+        a, low = rad(37 + i * 286 / 14), 0.018 * (i % 2)
+        X, Y = math.sin(a), -math.cos(a)
+        m.add('Head', tube([(X * 0.190, Y * 0.176, 0.815), (X * (0.250 + low), Y * (0.231 + low), 0.750), (X * (0.262 + low), Y * (0.243 + low), 0.690 - low)], [0.052, 0.058, 0.040], '#fff1cf', 'Fur', 8, 2, 0.5, tip='#ffb232'))
+    upper = tube([(0, -0.215, 0.878), (0, -0.315, 0.872), (0, -0.402, 0.818)], [0.086, 0.066, 0.014], BEAK, 'Tusk', 12, 4)
+    upper.paint((0, -0.405, 0.815), (0.08, 0.09, 0.08), '#ea7a22', 0.7)
+    m.add('Head', upper, tube([(0, -0.215, 0.815), (0, -0.330, 0.800)], [0.052, 0.020], '#f0942a', 'Tusk', 10, 3))
+    for s in (-1, 1):
+        m.add('Head', ball((0.032 * s, -0.318, 0.918), (0.008, 0.015, 0.007), '#a8551a', 'Skin', 3))
+        m.add('Head', ball((0.042 * s, -0.246, 0.735), (0.037, 0.032, 0.068), RED, 'Slick', 6, (8, 7 * s, 0)))
+    eyes(m, H, C, 29, 12, 0.88, '#2a1712', '#e09a1f', brow='#4d3846', brow_up=0.118, brow_r=0.021)
+    m.bone('Open', (0, -0.300, 0.800), 'Head')
+    m.add('Open', ball((0, -0.262, 0.806), (0.066, 0.078, 0.050), '#5a1620', 'Skin', 5), ball((0, -0.300, 0.782), (0.034, 0.055, 0.018), '#ff7d86', 'Skin', 4), tube([(0, -0.205, 0.775), (0, -0.300, 0.742), (0, -0.362, 0.722)], [0.056, 0.042, 0.012], '#f0942a', 'Tusk', 10, 3))
+    # The comb
+    lobe = lambda a, r: (0, 0.012 + math.sin(rad(a)) * r, 1.02 + math.cos(rad(a)) * r)
+    m.add('Top', tube([lobe(a, 0.232) for a in (-58, -30, 0, 30, 58)], [0.034, 0.052, 0.058, 0.052, 0.034], RED, 'Slick', 9, 3))
+    for a, r in ((-54, 0.262), (-28, 0.322), (0, 0.352), (28, 0.322), (55, 0.258)):
+        m.add('Top', tube([lobe(a, 0.19), lobe(a * 1.02, (0.20 + r) / 2), lobe(a * 1.05, r)], [0.052, 0.066, 0.056], RED, 'Slick', 10, 3, tip='#ff6a52').scale(0.86, 1, 1))
+    # Limbs
+    legs(m, 0.112, 0.27, 0.090, DEEP, '#231d2e', '#6a6078', 1.0)
+    S = Vector((0.192, 0, 0.605))
+    h = arms(m, [tuple(S), (0.292, -0.012, 0.522), (0.345, -0.035, 0.435)], [0.088, 0.080, 0.068], SUIT, WHITE, '#ffffff', 0.003, 'Cloth', 0.068)
+    m.bone('Phone', (-h.x, h.y, h.z), 'ArmR').bone('Case', (h.x, h.y, h.z), 'Body')
+    CALL = Matrix.Rotation(rad(-150), 3, 'X') @ Matrix.Rotation(rad(-11), 3, 'Y')  # the arm while he is on the phone
+    pivot = Vector((-S.x, S.y, S.z))
+    at = pivot + CALL @ (Vector((-h.x, h.y, h.z)) - pivot)
+    phone = [rbox((0, 0, 0), (0.066, 0.108, 0.215), 0.022, '#2a2638', 'Glossy'), rbox((-0.026, 0, 0.004), (0.024, 0.084, 0.170), 0.009, GOLD, 'Gold', steps=1), rbox((0.030, 0, 0.030), (0.010, 0.080, 0.110), 0.004, '#8ff0ff', 'AlienGlow', steps=1),
+             tube([(0, 0.032, 0.095), (0, 0.032, 0.185)], [0.016, 0.012], '#2a2638', 'Glossy', 7, 1), ball((0, 0.032, 0.196), 0.020, '#ff4a3d', 'AlienGlow', 4)]
+    m.add('Phone', [q.turn(z=-24).turn(x=16, y=7).move(at.x + 0.012, at.y - 0.034, at.z + 0.082).move(*-pivot).by(CALL.transposed()).move(*pivot) for q in phone])
+    m.add('Case', [q.turn(z=90).move(h.x + 0.004, h.y - 0.004, h.z - 0.262) for q in briefcase()])
+    return m.shade(('ArmL', 'ArmR', 'Open', 'KO', 'Phone', 'Case'))
+
+
 # ------------------------------------------------------------------ small visitors
 def raccoon():
     """A little thief on two legs. About half as tall as a guest."""
@@ -462,7 +535,7 @@ def cupid():
     return m.shade(('ArmL', 'ArmR', 'Top'), 0.2, floor=False)
 
 
-CAST = dict(chef=chef, boar=boar, deer=deer, octo=octo, officer=officer)
+CAST = dict(chef=chef, boar=boar, deer=deer, octo=octo, officer=officer, chick=chick)
 def inspector():
     """The health inspector: a thin heron in a lab coat. The clipboard belongs to the left arm and lies flat in front once
     that arm is raised by 69 degrees, the pencil to the right one."""

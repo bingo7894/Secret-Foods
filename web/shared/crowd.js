@@ -54,7 +54,7 @@ export function jostle(map, p, from, { players, customers, cop, clerk }, dt, met
   if (p.slip > 0) p.slip = Math.max(0, p.slip - dt);
   if (p.down > 0 || p.slip > 0) return; // lying on the floor: everybody steps over them
   let touched = false, soon = 1;
-  const hit = (o, chef) => { touched = true; if (o.bot) soon = 3; met?.(o, chef); };
+  const hit = (o, chef) => { touched = true; if (o.bot || (chef && p.bot)) soon = 3; met?.(o, chef); };
   // The robot makes way for people and never pushes them.
   for (const o of players) if (o.id !== p.id && !(o.down > 0) && !(o.slip > 0) && part(map, p, o, GAP_CHEF, p.bot || o.work >= 0 ? 0 : o.bot ? 1 : CHEF_GIVES)) hit(o, true);
   for (const c of customers) if (standing(c) && part(map, p, c, GAP_GUEST, c.mv ? GUEST_GIVES : 0, (x, z) => map.guests.free(x, z))) hit(c, false);

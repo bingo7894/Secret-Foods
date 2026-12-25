@@ -6,7 +6,7 @@ import { LEG, merge, paint, uber } from './surfaces.js';
 
 /** Characters are drawn larger than their collision size: big heads and hands read better from the play camera. */
 export const BODY_SCALE = 1.2;
-const HIDDEN = new Set(['KO', 'Open', 'Mop', 'Sheath']); // only shown by some poses
+const HIDDEN = new Set(['KO', 'Open', 'Mop', 'Sheath', 'Phone', 'Case']); // only shown by some poses
 const FULL = Math.PI / 2;
 const clamp = (v, a = 0, b = 1) => Math.min(Math.max(v, a), b);
 const ease = (t) => t * t * (3 - 2 * t);
@@ -99,6 +99,8 @@ export class Puppet {
     this.want[i + 4] += y;
     this.want[i + 5] += z;
   }
+  /** Turned exactly like this, whatever the pose wanted before. */
+  hold(name, x = 0, y = 0, z = 0) { const i = this.index[name]; if (i !== undefined) this.want.set([x, y, z], i); }
   show(name, size = 1) { const i = this.index[name]; if (i !== undefined) this.want[i + 6] = size; }
   /** Both arms or both legs, mirrored: `out` swings them away from the body. */
   arms(x, out = 0) { this.turn('ArmL', x, 0, out); this.turn('ArmR', x, 0, -out); }
@@ -323,12 +325,18 @@ export function poseChef(p, o) {
 }
 
 // ------------------------------------------------------------------ guests
-const GAIT = [[0.7, 0.13], [0.95, 0.05], [0.5, 0.06]]; // boars waddle, deer trot, octo-folk ripple
+const GAIT = [[0.7, 0.13], [0.95, 0.05], [0.5, 0.06], null, [0.85, 0.1]]; // boars waddle, deer trot, octo-folk ripple, the chicken is late for something
 /**
  * o: sp, phase, go, T, pose: 'sit' | 'eat' | 'pee' | 'wash' | 'smoke' | 'look' | 'shock' | 'panic' | 'stun' | 'happy' | 'walk',
- * hurry 0..1 (patience running out), huh 0..1 (has noticed something), urge (has to go, but somebody is in there)
+ * hurry 0..1 (patience running out), huh 0..1 (has noticed something), urge (has to go, but somebody is in there),
+ * phone: 1 talks business, 2 calls the police
  */
 export function poseGuest(p, o) {
+  const rate = guestPose(p, o);
+  if (o.sp === 4) boss(p, o);
+  return o.phone ? 24 : rate;
+}
+function guestPose(p, o) {
   const { T, go, sp, pose } = o, [step, roll] = GAIT[sp] || GAIT[0], t = T + p.seed * 3;
   p.rest();
   p.walk(o.phase, go, pose === 'panic' ? 1.1 : step, roll);
@@ -336,6 +344,10 @@ export function poseGuest(p, o) {
   p.move('Body', 0, Math.sin(t * 2.2) * 0.006, 0);
   if (sp === 2) for (const [i, n] of ['LegL', 'LegR2', 'LegR', 'LegL2'].entries()) p.turn(n, Math.sin(t * 2.6 + i * 1.6) * 0.12, 0, Math.cos(t * 2.6 + i * 1.6) * 0.08); // tentacles never rest
   if (sp === 1) p.turn('Head', 0, Math.sin(t * 1.3) * 0.12);
+  if (sp === 4) { // looks around in jerks and nods with every step
+    p.turn('Head', Math.sin(o.phase * 2) * 0.12 * go, Math.round(Math.sin(t * 1.9) * 1.6) * 0.15);
+    p.move('Head', 0, 0, Math.sin(o.phase * 2) * 0.03 * go);
+  }
   const swing = Math.sin(o.phase) * go;
   let rate = 16;
 
@@ -497,6 +509,29 @@ export function poseGuest(p, o) {
   }
   if (o.mad && pose === 'sit') p.brows(1.1);
   return rate;
+}
+const HAND = new THREE.Vector3(0.186, -0.224, 0.049), hand = new THREE.Vector3(), bend = new THREE.Euler(); // the left hand of the chicken, seen from the shoulder
+const PUT_DOWN = ['sit', 'eat', 'howl', 'pee', 'wash', 'cover', 'fright'], SITS = ['sit', 'eat', 'howl'];
+/** The chicken: a briefcase hangs from his left hand, or stands beside him while he needs that hand. On the phone he shouts and listens in turns. */
+function boss(p, { T, pose, phone, seated, loud }) {
+  if (phone && pose !== 'stun') {
+    const t = T + p.seed * 3, talks = loud || phone > 1 || Math.sin(t * 1.7) > -0.4, w = talks ? Math.sin(t * 8) : 0;
+    p.show('Phone');
+    p.hold('ArmR', -2.618, 0, 0.192);
+    p.hold('Head', w * 0.06, 0.1 + w * 0.05, -0.08);
+    p.show('Open', talks && Math.sin(T * 15) > -0.1 ? 1 : 0);
+    p.brows(phone > 1 ? -0.8 : 0.9);
+    if (seated || phone > 1) p.hold('ArmL', -1.5 + Math.sin(t * 5) * (talks ? 0.45 : 0.08), 0, 0.3); // the other hand talks as well
+  }
+  p.show('Case');
+  if (PUT_DOWN.includes(pose)) {
+    p.move('Case', 0.05, seated || SITS.includes(pose) ? -0.236 : -0.119, 0);
+    p.turn('Case', 0, 0.3);
+  } else {
+    const i = p.index.ArmL, w = p.want;
+    hand.copy(HAND).applyEuler(bend.set(w[i], w[i + 1], w[i + 2])).sub(HAND);
+    p.move('Case', hand.x + w[i + 3], hand.y + w[i + 4], hand.z + w[i + 5]);
+  }
 }
 /** On the dance floor, or on a chair beside it. Two beats a second. */
 function groove(p, T, seated) {

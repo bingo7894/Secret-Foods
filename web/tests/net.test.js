@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 import { startServer } from '../server.js';
 import { LEVELS } from '../shared/levels.js';
+import { CHICK } from '../shared/food.js';
+import { seat } from './kit.js';
 
 function client(port) {
   const ws = new WebSocket(`ws://localhost:${port}/ws`);
@@ -207,6 +209,31 @@ test('the robot online: one page brings it along, everybody sees it, and anybody
   assert.equal((await w).s.players.at(-1).id, 'bot');
   w = b.next((m) => m.t === 'lobby' || m.t === 'snap');
   assert.ok(await w);
+});
+
+test('the chicken online: both screens see his phone and know who is talking', async (t) => {
+  const srv = await startServer(0);
+  t.after(() => srv.close());
+  const a = client(srv.port), b = client(srv.port);
+  await Promise.all([a.open, b.open]);
+  let w = a.next((m) => m.t === 'joined');
+  a.send({ t: 'create', level: 5, learned: [] });
+  const { code } = await w;
+  w = b.next((m) => m.t === 'joined');
+  b.send({ t: 'join', code });
+  await w;
+  w = b.next((m) => m.t === 'snap' && m.s.state === 'prep');
+  a.send({ t: 'start' });
+  a.send({ t: 'go' });
+  await w;
+  const { sim } = srv.rooms.get(code), his = (m) => m.t === 'snap' && m.s.customers.find((c) => c.sp === CHICK);
+  sim.openShop();
+  sim.skipLessons();
+  const c = Object.assign(seat(sim, CHICK, 0), { ring: 0 }), both = [a, b].flatMap((q) => [q.next((m) => his(m)?.phone === 1), q.next((m) => m.t === 'snap' && m.e.some((e) => e.who === c.id))]);
+  await Promise.all(both);
+  w = Promise.all([a, b].map((q) => q.next((m) => his(m)?.phone === 2)));
+  sim.panic(c, 'TEST');
+  await w;
 });
 
 test('static files are served and paths cannot escape', async (t) => {

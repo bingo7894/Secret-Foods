@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 
 import {
-  S, K, SPECIES, PLATE, RECIPES, PART_NAMES, isChoppable, isCutMeat, isEvidence, isGrilled, isPlate, dishOf, partOf, partsOf, itemName,
+  S, K, CHICK, SPECIES, PLATE, RECIPES, PART_NAMES, cutOf, rawOf, isChoppable, isCutMeat, isEvidence, isGrilled, isPlate, dishOf, partOf, partsOf, itemName,
   putTarget, cartSpot, reachFor, sourceOf, gutTime, processTime, chopTime, cookTime, sodaMax, VISION_HALF_ANGLE, BURN_TIME, WAKE_WARNING, CUT, TUG,
 } from '../shared/sim.js';
 import { COP_VISION } from '../shared/police.js';
@@ -15,6 +15,7 @@ import { chatTarget, running } from '../shared/twists.js';
 import { arcY, catches, flight, tossSpot } from '../shared/toss.js';
 import { BOT } from '../shared/robot.js';
 import { ASH } from '../shared/rides.js';
+import { SAYS } from '../shared/rooster.js';
 import { inside } from '../shared/world.js';
 import { loadModels } from './models.js';
 import { fallen, makeSurfaces, part, merge, uber } from './surfaces.js';
@@ -62,6 +63,7 @@ export class View {
     this.ents = new Map();
     this.labels = new Map();
     this.pops = [];
+    this.lines = new Map(); // what the chicken shouts into his phone, by guest
     this.swings = new Map();
     this.mess = []; // what is on the floor below each hook, for the rest of the shift: { sp, k 0..1 }
     this.thuds = new Map(); // when a chef last ran into another one
@@ -143,7 +145,7 @@ export class View {
     const jobs = this.rides.jobs(map), next = () => { jobs.shift()(); if (jobs.length) setTimeout(next, 30); };
     if (map.pit && !this.sharpened) {
       this.sharpened = true;
-      jobs.push(...this.kinds.body.flatMap((kind, sp) => [() => gore(kind, sp), () => this.stains(0, sp)]), ...[1, -1].map((side) => () => this.hookRoom(side)));
+      jobs.push(...this.kinds.body.flatMap((kind, sp) => (sp === CHICK && !this.cfg.mix.includes(sp) ? [] : [() => gore(kind, sp), () => this.stains(0, sp)])), ...[1, -1].map((side) => () => this.hookRoom(side)));
     }
     if (jobs.length) setTimeout(next, 400);
   }
@@ -288,11 +290,11 @@ export class View {
     const M = this.models, accent = (hex) => (name, c) => { if (name === 'Accent') c.set(hex); };
     this.kinds = {
       chef: HEADS.map((_, i) => carve(M.chef, { skip: HEADS.filter((_, j) => j !== i), recolor: accent(ACCENT[i]) })),
-      guest: [M.boar, M.deer, M.octo].map((m) => carve(m)),
+      guest: [M.boar, M.deer, M.octo, null, M.chick].map((m) => m && carve(m)), // by species, and officers are no guests
       cop: ['Top_B', 'Top_A'].map((skip) => carve(M.officer, { skip: [skip] })),
     };
     this.kinds.chef.push(chefBot(this.kinds.chef[0]));
-    this.kinds.body = [...this.kinds.guest, this.kinds.cop[0]];
+    this.kinds.body = this.kinds.guest.map((k) => k || this.kinds.cop[0]);
     this.itemMat = uber({ rim: '#ffe2b0', rimPower: 0.35, ground: 0 });
     this.gooMat = GOO.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.12, emissive: c, emissiveIntensity: 0.3, envMapIntensity: 0.7 }));
     this.murkMat = GOO.map((_, i) => new THREE.MeshStandardMaterial({ color: murk(i, 0.4), roughness: 0.06, envMapIntensity: 1.1 }));
@@ -508,7 +510,7 @@ export class View {
     return g;
   }
   /** The goo of one kind of guest on one chef: models for body and head, made once. */
-  stains(slot, sp) { return (this.soiled ??= {})[slot * 4 + sp] ??= splashes(this.kinds.chef[slot], sp); }
+  stains(slot, sp) { return (this.soiled ??= {})[slot * 8 + sp] ??= splashes(this.kinds.chef[slot], sp); }
   /** What sticks to a chef after the work at a hook. `dirty`: seconds until it is gone. */
   soil(u, slot, dt) {
     u.dirty -= dt;
@@ -569,8 +571,8 @@ export class View {
     return text.replace('[E]', `[${k[0]}]`).replace('[Space]', `[${k[1]}]`).replace('[Q]', `[${k[2]}]`).replace('[F]', `[${k[3]}]`).replace('[R]', `[${k[4]}]`)
       .replace(/\[(\w+)\] \1\b/, '[$1]'); // on a phone the button already says Bonk
   }
-  /** `[E]` in the text is drawn as a key cap. cls: '' plain tag, 'act' prompt, 'bad' danger, 'good', 'room'. */
-  label(key, text, x, y, z, { cls = '', size = 1, color = '' } = {}) {
+  /** `[E]` in the text is drawn as a key cap. cls: '' plain tag, 'act' prompt, 'bad' danger, 'good', 'room', 'says' a speech bubble. `up`: lines of text above that point. */
+  label(key, text, x, y, z, { cls = '', size = 1, color = '', up = 0 } = {}) {
     if (this.quiet || this.hush) return;
     text = this.keyed(text, x, z);
     let l = this.labels.get(key);
@@ -588,6 +590,7 @@ export class View {
     if (l.cls !== cls) { l.el.className = l.cls = cls; l.w = 0; }
     if (l.color !== color) l.el.style.color = l.color = color;
     this.place(l, x, y + this.level0(x, z), z, size);
+    l.y -= up * this.labelPx;
   }
 
   /** A round picture inside a ring that runs down: a diner's order, or how soon a hidden body wakes. */
@@ -626,14 +629,14 @@ export class View {
       this.top = document.getElementById('police').getBoundingClientRect().bottom;
       this.corner = document.getElementById('stats').getBoundingClientRect();
     }
-    const rank = { who: 0, bubble: 0, act: 1, bad: 2 }, done = [];
+    const rank = { who: 0, bubble: 0, act: 1, bad: 2, says: 2.5 }, done = [];
     const list = [...this.labels.values()].map((l) => {
       l.w ||= l.el.offsetWidth;
       l.h ||= l.el.offsetHeight;
       return { l, r: l.cls === 'room' ? 9 : l.cls?.startsWith('tag') ? 0 : rank[l.p !== undefined ? 'bubble' : l.cls] ?? 3 };
     }).sort((a, b) => a.r - b.r || b.l.y - a.l.y);
     const place = ({ l, r }) => {
-      const w = (l.w * l.size) / 2, h = (l.h * l.size) / 2 + 1;
+      const w = (l.w * l.size) / 2, h = (l.h * l.size) / 2 + 1, words = r > 0 && r < 3;
       let y = l.y;
       if (r > 0 && r < 9 && l.x > 0 && l.x < innerWidth) l.x = Math.max(w + 4, Math.min((l.y - h < this.corner.bottom && this.corner.width ? this.corner.left : innerWidth) - w - 4, l.x)); // words stay readable at the edge of a narrow screen, and beside the money
       if (r > 0 && r < 9) for (let i = 0; i < 8; i++) {
@@ -641,7 +644,7 @@ export class View {
         if (!hit) break;
         y = hit.y - hit.h - h - 1;
       }
-      if (r === 1 || r === 2) y = Math.max(y, this.top + 5 + h); // keep prompts out from under the suspicion meter
+      if (words) y = Math.max(y, this.top + 5 + h); // keep prompts out from under the suspicion meter
       if (r < 9) done.push({ x: l.x, y, w, h });
       l.off = l.off === undefined ? y - l.y : l.off + (y - l.y - l.off) * 0.25;
       l.el.style.transform = `translate(${l.x.toFixed(1)}px,${(l.y + l.off).toFixed(1)}px) translate(-50%,-50%) scale(${l.size.toFixed(2)})`;
@@ -719,6 +722,7 @@ export class View {
       if (/WOKE/.test(e.text)) fx.emit({ n: 12, x: e.x, y: 0.6, z: e.z, spread: 0.2, vel: 2.6, up: 1, drag: 4, life: 0.6, size: 0.45, grow: 0.8, color: '#fff6e2', alpha: 0.85 });
       return; // the alien's own label says it
     }
+    if (SAYS.includes(e.text)) { this.lines.set(e.who, { text: e.text, until: this.time + 2.3 }); return; }
     const el = document.createElement('div');
     el.className = 'pop';
     this.write(el, e.text.startsWith('KNOCKED OUT') ? 'BONK!' : this.keyed(e.text, e.x, e.z)); // the tutorial already says what to do next
@@ -751,11 +755,17 @@ export class View {
       this.shake = Math.max(this.shake, 0.26);
       fx.emit({ ...at, n: 16, spread: 0.3, vel: 2.4, up: 1.6, g: 3, drag: 2, life: 0.8, size: 0.5, grow: 0.7, color: ['#fff6e2', '#ffe6bd', '#ee4f42'], alpha: 0.95 });
       fx.emit({ ...at, n: 8, vel: 2.2, up: 3, g: 8, life: 0.7, size: 0.22, kind: STAR, color: ['#dfe8f0', GOLD] });
-    } else if (/^SPLORCH!/.test(T)) {
+    } else if (/TAKEOVER/.test(T)) { // bank notes everywhere
+      this.shake = Math.max(this.shake, calm.matches ? 0 : 0.1);
+      fx.emit({ ...at, n: 34, spread: 0.3, vel: 2.1, up: 3.8, g: 5, drag: 0.9, life: 1.3, size: 0.24, kind: STAR, color: ['#8ef567', '#5ce66e', GOLD, '#ffffff'] });
+      fx.emit({ ...at, n: 1, kind: GLOW, size: 2, life: 0.3, color: '#d8ffb0', alpha: 0.6 });
+    } else if (/KEEP THE CHANGE/.test(T)) fx.emit({ ...at, n: 10, vel: 1.2, up: 2.6, g: 6, life: 0.9, size: 0.22, kind: STAR, color: [GOLD, '#fff1a8'] });
+    else if (/^SPLORCH!/.test(T)) {
       const c = GOO[/DONUTS/.test(T) ? 3 : /NOODLES/.test(T) ? 2 : this.map.stations.reduce((m, q, i) => (q.kind === 'hook' && Math.hypot(q.x - e.x, q.z - e.z) < 0.1 && this.mess[i] ? this.mess[i].sp : m), 0)], dark = `#${new THREE.Color(c).multiplyScalar(0.4).getHexString()}`;
       this.shake = Math.max(this.shake, calm.matches ? 0 : 0.2);
       fx.emit({ ...at, y: 1, z: e.z + 0.5, n: 26, spread: 0.2, vel: 2.6, up: 2.6, g: 9, drag: 0.8, life: 0.9, size: 0.2, color: [c, dark, dark] });
       fx.emit({ ...at, y: 1, z: e.z + 0.5, n: 9, spread: 0.3, vel: 1.2, up: 0.5, drag: 3, life: 0.8, size: 0.6, grow: 1, color: dark, alpha: 0.5 });
+      if (/EGGS/.test(T)) fx.emit({ ...at, y: 1, z: e.z + 0.5, n: 14, spread: 0.3, vel: 2.4, up: 3.4, g: 6, life: 0.8, size: 0.13, kind: STAR, color: [GOLD, '#fff1a8', '#ffffff'] });
     } else if (/^BOO!/.test(T)) {
       this.shake = Math.max(this.shake, calm.matches ? 0 : 0.14);
       fx.emit({ ...at, n: 16, spread: 0.3, vel: 2, up: 0.8, drag: 3, life: 0.9, size: 0.4, grow: 1.2, color: ['#efe6ff', '#bfffe6'], alpha: 0.7 });
@@ -819,6 +829,7 @@ export class View {
     for (const p of this.pops) p.el.remove();
     this.arrow.remove();
     this.pops = [];
+    this.lines.clear();
     this.thuds.clear();
     this.swings.clear();
     this.mess = [];
@@ -1111,7 +1122,7 @@ export class View {
       if (p.held && gadgetOf(p.held[1])) this.label(`t${p.id}`, '[Q] Toss the donut', m.x, 0.05, m.z + 0.85, { cls: 'act', size: 0.9 });
       if (p.work >= 0 && !job && !map.stations[p.work].ride && chance(16)) {
         const st = map.stations[p.work], k = b.stations[p.work].item?.[1];
-        fx.emit({ x: st.x, y: st.itemY + 0.15, z: st.z, n: 2, spread: 0.1, vel: 1.1, up: 1.7, g: 9, life: 0.45, size: 0.09, color: { [K.LETTUCE]: '#8fe05a', [K.TOMATO]: '#ff5a48', [K.CARROT]: '#ff9d3a', [K.RAW_BOAR]: '#ff9db4', [K.RAW_DEER]: '#c8304c', [K.RAW_OCTO]: '#ff8a4e', [K.RAW_COP]: '#5fb0ff' }[k] || '#ffffff' });
+        fx.emit({ x: st.x, y: st.itemY + 0.15, z: st.z, n: 2, spread: 0.1, vel: 1.1, up: 1.7, g: 9, life: 0.45, size: 0.09, color: { [K.LETTUCE]: '#8fe05a', [K.TOMATO]: '#ff5a48', [K.CARROT]: '#ff9d3a', [K.RAW_BOAR]: '#ff9db4', [K.RAW_DEER]: '#c8304c', [K.RAW_OCTO]: '#ff8a4e', [K.RAW_COP]: '#5fb0ff', [K.RAW_CHICK]: '#ffdcc8', [K.CASE]: ['#8ef567', '#a8733f'] }[k] || '#ffffff' });
       }
     }
     const chefs = crew.filter((c) => !c.bot); // whoever needs to be told which key does what
@@ -1158,7 +1169,7 @@ export class View {
       const panic = c.st === S.PANIC, seated = c.st === S.SEATED, m = seated || c.on ? mix(a.customers, c) : apart(mix(a.customers, c), c), o = this.ent(`c${c.id}`, () => this.makeGuest(c.sp, c.id)), u = o.userData;
       o.position.set(m.x, m.y, m.z);
       o.rotation.set(0, m.r, 0);
-      u.phase += dt * (panic ? 21 : c.sp === 1 ? 12.5 : 10.5);
+      u.phase += dt * (panic ? 21 : c.sp === CHICK ? 13.5 : c.sp === 1 ? 12.5 : 10.5);
       u.go = lerp(u.go || 0, c.mv ? 1 : 0, Math.min(1, dt * 10));
       const shocked = panic && !c.mv && !c.stun, still = u.go < 0.35;
       if (c.vip && !u.hat) party.dressCritic(u, c.sp);
@@ -1167,7 +1178,7 @@ export class View {
       const spot = map.restroom.spots[c.at] || map.restroom.mid, facing = Math.sin(m.r) * spot.fx + Math.cos(m.r) * spot.fz > 0.6; // some look over their shoulder while they wash
       const inside = c.mv ? 'walk' : c.at === 0 ? 'pee' : facing ? 'wash' : 'look';
       const pose = c.on ? 'ride' : c.stun ? 'stun' : c.scared ? 'fright' : b.twist?.boom > 0 && !panic ? 'cover' : event === 'disco' && !panic ? 'dance' : event === 'fireworks' && !panic && still && !(c.eat || c.wolf) ? 'gaze' : c.wolf && c.howl > 12.8 && !c.served && c.more ? 'howl' : shocked ? 'shock' : panic ? 'panic' : seated ? (c.eat ? 'eat' : 'sit') : c.st === S.IN_RESTROOM ? inside : c.st === S.IN_SMOKING ? 'smoke' : (c.st === S.LOOKING || c.st === S.CHECKING) && still ? 'look' : c.st === S.LEAVING && c.served ? 'happy' : 'walk';
-      const rate = c.on ? this.rides.enjoy(u.pup, c.on, c, T) : poseGuest(u.pup, { sp: c.sp, phase: u.phase, go: u.go, T, pose, seated, hurry: seated && !c.served ? 1 - c.left / c.max : 0, huh: c.huh, no: c.no, urge: c.urge && !c.eat, mad: !!c.rude || (c.wolf && !c.served) });
+      const rate = c.on ? this.rides.enjoy(u.pup, c.on, c, T) : poseGuest(u.pup, { sp: c.sp, phase: u.phase, go: u.go, T, pose, seated, hurry: seated && !c.served ? 1 - c.left / c.max : 0, huh: c.huh, no: c.no, urge: c.urge && !c.eat, mad: !!c.rude || (c.wolf && !c.served), phone: c.phone });
       if (u.hat || u.fur) u.pup.show('Top', 0); // their own hat makes room
       if (c.wolf) {
         u.grow = Math.min(1, (u.grow || 0) + dt * 2);
@@ -1190,6 +1201,7 @@ export class View {
         f.uA.value = c.served ? 0.55 : 1;
         this.shapeCone(u.fan, m.x, m.z, m.r);
       }
+      if (c.phone && !c.stun && chance(c.phone > 1 ? 7 : 2)) fx.emit({ x: m.x - Math.cos(m.r + u.turn) * 0.32, y: m.y + 1.55, z: m.z + Math.sin(m.r + u.turn) * 0.32, spread: 0.08, up: 0.7, vel: 0.2, life: 0.8, size: 0.2, kind: STAR, color: c.phone > 1 ? ['#ff5a48', '#6fb2ff'] : ['#8ef567', GOLD] });
       if (c.scared && chance(7)) fx.emit({ x: m.x, y: m.y + 1.6, z: m.z, vel: 1, up: 1.2, g: 6, life: 0.5, size: 0.12, color: '#d9d0ff', alpha: 0.9 });
       if (c.stun && chance(12)) fx.emit({ x: m.x, y: 1.75, z: m.z, spread: 0.35, vel: 0.4, up: 0.5, life: 0.6, size: 0.24, kind: STAR, color: [GOLD, '#fff1a8'] });
       else if (panic && chance(14)) fx.emit({ x: m.x, y: 1.5, z: m.z, vel: 1.4, up: 1.6, g: 7, life: 0.5, size: 0.14, color: '#bfe8ff', alpha: 0.9 });
@@ -1232,13 +1244,15 @@ export class View {
       const wanted = chefs.some((q) => !q.held && !q.drag && Math.hypot(q.x - m.x, q.z - m.z) < 2.3);
       if (c.huh > 0 && !panic) this.label(`q${c.id}`, '?', m.x + 0.5, y - 0.1, m.z, { cls: 'pop', size: 0.9 + c.huh * 0.9, color: c.huh > 0.5 ? '#ff5a48' : GOLD });
       else if (c.wary && !panic && !c.stun) this.label(`q${c.id}`, '?', m.x + 0.5, y - 0.1, m.z, { cls: 'pop', size: 0.7, color: '#e8e0f0' });
+      const line = this.lines.get(c.id);
+      if (line && this.time < line.until && (panic ? line.text === SAYS.at(-1) : c.phone)) this.label(`say${c.id}`, line.text, m.x, y, m.z, { cls: 'says', up: 2.7 });
       if (c.stun) this.label(`c${c.id}`, hold(m), m.x, y, m.z, { cls: 'act', size: 1.12 });
       else if (panic) this.label(`c${c.id}`, c.label.replace(/^! /, ''), m.x, y, m.z, { cls: 'bad', size: 1.12 });
       else if (seated && !c.served) {
         const table = map.tables[c.table], high = table.z < -2, side = Math.sign(m.x - table.x); // along the back wall the suspicion meter would cover it
         const plates = chefs.filter((q) => q.held && dishOf(q.held[1])), fits = (q) => c.wolf || c.dish === dishOf(q.held[1]) || dishOf(q.held[1]) === 'special';
         const waiter = plates.find((q) => Math.hypot(q.x - m.x, q.z - m.z) < 2.05), cake = !c.wolf && c.left < c.max * 0.7 && offers(m, 'cake', GIVE_REACH);
-        this.bubble(`o${c.id}${c.wolf ? `w${c.more}` : ''}`, c.wolf ? `<b>x${c.more}</b>` : this.pictures.img(`dish:${c.dish}`), c.wolf ? c.more / 3 : c.left / c.max, high ? m.x + side * 0.85 : m.x + side * 0.16, (high ? m.y + 0.95 : y + 0.14) + (c.wolf || c.vip ? 0.35 : 0), m.z, c.wolf ? 'wolf' : '', plates.some(fits));
+        this.bubble(`o${c.id}${c.wolf ? `w${c.more}` : ''}`, c.wolf ? `<b>x${c.more}</b>` : this.pictures.img(`dish:${c.dish}`), c.wolf ? c.more / 3 : c.left / c.max, high ? m.x + side * 0.85 : m.x + side * 0.16, (high ? m.y + 0.95 : y + 0.14) + (c.wolf || c.vip ? 0.35 : 0), m.z, c.wolf ? 'wolf' : c.sp === CHICK ? 'boss' : '', plates.some(fits));
         const tag = waiter ? (fits(waiter) ? '[E] Serve' : 'Not their order') : cake ? '[F] Give them cake' : talk ? '[E] Small talk' : c.wolf ? `The Howler, ${c.more} more` : c.urge ? 'Waits for the restroom' : c.vip ? 'Food critic' : c.love > 0 ? `In love! ${Math.ceil(c.love)}s` : c.chat ? 'Listening to you' : '';
         if (tag) this.label(`c${c.id}`, tag, m.x + side * 0.3, m.y + 0.5, m.z + 0.35, { cls: waiter ? (fits(waiter) ? 'act' : 'bad') : talk || cake ? 'act' : c.wolf || c.urge ? 'bad' : 'good', size: 0.92 });
       }
@@ -1471,10 +1485,10 @@ export class View {
       else if (def.kind === 'plate') {
         text = item < 0 ? (part || isPlate(held) ? '[E] Put it down' : 'Build dishes here')
           : part ? ((item - PLATE) & part ? 'Already on the plate' : `[E] Add ${itemName(held)}`) : dishOf(item) && free ? `[E] Take ${itemName(item).toLowerCase()}` : this.missing(b, item);
-      } else if (def.kind === 'chop' && chopping) text = who.some((c) => b.players.find((p) => p.id === c.id)?.work === n) ? 'Chopping' : free ? '[E] Chop' : def.title;
+      } else if (def.kind === 'chop' && chopping) text = who.some((c) => b.players.find((p) => p.id === c.id)?.work === n) ? (item === K.CASE ? 'Opening it' : 'Chopping') : free ? (item === K.CASE ? '[E] Cut it open' : '[E] Chop') : def.title;
       else if (item >= 0) text = def.kind === 'grill' && isCutMeat(item) ? 'Grilling' : !free ? def.title : `[E] Take ${itemName(item)}${st.more ? `, ${st.more} more` : ''}`;
       else if (def.kind === 'processor' && who.some((c) => c.drag)) text = '[E] Feed the processor';
-      else if (def.kind === 'chop' && isChoppable(held)) text = '[E] Chop it';
+      else if (def.kind === 'chop' && isChoppable(held)) text = held === K.CASE ? '[E] Cut it open' : '[E] Chop it';
       else if (def.kind === 'grill' && isCutMeat(held)) text = '[E] Grill it';
       else if (def.kind === 'incinerator' && (isEvidence(held) || held === K.BURNT)) text = '[E] Burn it';
       else if (def.kind === 'incinerator' && held >= 0 && held !== K.SODA) text = '[E] Throw it away';
@@ -1613,7 +1627,7 @@ export class View {
       grip.lerp(want, u.tied ? Math.min(1, dt * (who ? 24 : 7)) : 1);
       const full = guts.lay(from, grip, to, at.pull, u.jerk);
       if (full > 0.02) { // it piles up
-        const pile = this.ent(`q${n}:${body.sp}`, () => this.makeItem(FILL[body.sp]));
+        const pile = this.ent(`q${n}:${body.sp}`, () => (gore.kit.pile ? new THREE.Mesh(gore.kit.pile, this.itemMat) : this.makeItem(FILL[body.sp])));
         pile.position.set(def.x + def.itemX, def.itemY - 0.14 * (1 - full), def.z + def.itemZ);
         pile.scale.setScalar(0.55 + 0.75 * full);
       }
@@ -1721,7 +1735,7 @@ export class View {
         if (isEvidence(k) || k === K.BURNT) return at('incinerator', 1.75);
       }
       for (const part of partsOf(parts & ~have)) {
-        const from = sourceOf(part), sp = from ? from.sp : -1, raw = from ? (from.ride ? from.raw : from.fill ? SPECIES[sp].fill : sp) : { 1: K.LETTUCE, 2: K.TOMATO, 4: K.CARROT }[part], halfway = (k) => k === raw || (from && !from.fill && !from.ride && k === sp + 4);
+        const from = sourceOf(part), sp = from ? from.sp : -1, raw = from ? (from.ride ? from.raw : from.fill ? SPECIES[sp].fill : rawOf(sp)) : { 1: K.LETTUCE, 2: K.TOMATO, 4: K.CARROT }[part], halfway = (k) => k === raw || (from && !from.fill && !from.ride && k === cutOf(sp));
         const on = [...all('chop'), ...all('grill'), ...all('processor'), ...all('hook'), ...map.rides.flatMap(all)].find((o) => o.k >= 0 && (partOf(o.k) === part || halfway(o.k)));
         if (on) return pt(on.q);
         const lies = loose((q) => partOf(q) === part || halfway(q));

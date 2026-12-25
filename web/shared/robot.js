@@ -133,8 +133,8 @@ export class Robot extends Cook {
     const { sim, p } = this;
     for (const c of sim.customers) {
       if (c.st !== S.PANIC || this.leave(c)) continue;
-      let at = c, t = c.shock + Math.max(0, c.stun);
-      if (dist(p, c) < 3 && (c.stun > 0.4 || c.shock > 0.3)) return { at: () => c, near: 1.4, foe: c, ok: () => sim.customers.includes(c) };
+      let at = c, t = c.shock + c.dial + Math.max(0, c.stun);
+      if (dist(p, c) < 3 && (c.stun > 0.4 || c.shock > 0.3 || c.dial > 0.3)) return { at: () => c, near: 1.4, foe: c, ok: () => sim.customers.includes(c) };
       for (const w of c.way) { // the first place on their way that it reaches in time to raise the knife
         const d = dist(at, w), n = Math.ceil(d / 0.7);
         for (let i = 1; i <= n; i++) {

@@ -1,28 +1,28 @@
-// Everything a chef can hold, baked from models/things.glb. A plate is stacked from the parts that are on it, so what
+// Everything a chef can hold, baked from models/things.glb and models/poultry.glb. A plate is stacked from the parts that are on it, so what
 // you see is exactly what you made.
 import * as THREE from 'three';
-import { BOAR, COP, DEER, K, OCTO, P, PLATE, isFill, isGadget, isPlate } from '../shared/sim.js';
+import { BOAR, CHICK, COP, DEER, K, OCTO, P, PLATE, cutOf, grilledOf, isFill, isGadget, isPlate, rawOf } from '../shared/sim.js';
 import { gadgetOf } from '../shared/gadgets.js';
 import { bakeModel, merge } from './surfaces.js';
 import { ware } from './wares.js';
 import { filling, fillingPlate, isFillPlate } from './castle.js';
 import { rideFood } from './rides.js';
 
-const KIND = ['boar', 'deer', 'octo', 'cop'];
+const KIND = ['boar', 'deer', 'octo', 'cop', 'chick'];
 const NAMES = {
-  ...Object.fromEntries(KIND.flatMap((n, i) => [[K.RAW_BOAR + i, `raw_${n}`], [K.RAW_BOAR + 4 + i, `cut_${n}`], [K.GRL_BOAR + i, `grl_${n}`]])),
+  ...Object.fromEntries(KIND.flatMap((n, sp) => [[rawOf(sp), `raw_${n}`], [cutOf(sp), `cut_${n}`], [grilledOf(sp), `grl_${n}`]])),
   [K.LETTUCE]: 'lettuce', [K.TOMATO]: 'tomato', [K.CARROT]: 'carrot', [K.BUN]: 'bun',
   [K.CUT_LETTUCE]: 'cut_lettuce', [K.CUT_TOMATO]: 'cut_tomato', [K.CUT_CARROT]: 'cut_carrot',
-  [K.BURNT]: 'burnt', [K.CAP]: 'cap', [K.ANTLER]: 'antler', [K.RADIO]: 'radio',
+  [K.BURNT]: 'burnt', [K.CAP]: 'cap', [K.ANTLER]: 'antler', [K.RADIO]: 'radio', [K.CASE]: 'case',
 };
 /** Rows of a burger from the plate up, how far each one sinks into the row below, and its size. */
-const BURGER = [[P.BUN, 'bun_bottom', 0.012], [P.LETTUCE, 'in_lettuce', 0.02], [P.BOAR, 'grl_boar', 0.02], [P.DEER, 'grl_deer', 0.02], [P.OCTO, 'grl_octo', 0.02], [P.COP, 'grl_cop', 0.02], [P.TOMATO, 'in_tomato', 0.012, 1.2], [P.CARROT, 'in_carrot', 0.012]];
-const BADGE = [[P.BOAR, 'top_boar', BOAR], [P.DEER, 'top_deer', DEER], [P.OCTO, 'top_octo', OCTO], [P.COP, 'top_cop', COP]];
+const BURGER = [[P.BUN, 'bun_bottom', 0.012], [P.LETTUCE, 'in_lettuce', 0.02], [P.BOAR, 'grl_boar', 0.02], [P.DEER, 'grl_deer', 0.02], [P.OCTO, 'grl_octo', 0.02], [P.COP, 'grl_cop', 0.02], [P.CHICK, 'grl_chick', 0.02], [P.TOMATO, 'in_tomato', 0.012, 1.2], [P.CARROT, 'in_carrot', 0.012, 1.45]];
+const BADGE = [[P.BOAR, 'top_boar', BOAR], [P.DEER, 'top_deer', DEER], [P.OCTO, 'top_octo', OCTO], [P.COP, 'top_cop', COP], [P.CHICK, 'top_chick', CHICK]];
 
 export class Larder {
   constructor(models) {
     this.models = models;
-    this.things = Object.fromEntries(models.things.children.map((o) => [o.name, o]));
+    this.things = Object.fromEntries([models.things, models.poultry].flatMap((root) => root.children.map((only) => [only.name, { root, only }])));
     this.baked = new Map();
     this.made = new Map();
   }
@@ -31,7 +31,7 @@ export class Larder {
   thing(name) {
     if (!this.baked.has(name)) {
       if (!this.things[name]) throw new Error(`no model called ${name}`);
-      const g = bakeModel(this.models.things, { only: this.things[name] });
+      const { root, only } = this.things[name], g = bakeModel(root, { only });
       g.computeBoundingBox();
       this.baked.set(name, g);
     }

@@ -1,7 +1,7 @@
 // How to run the diner: the brain of a chef that nobody plays. It sees what a person sees and presses the same keys (see
 // command in sim.js). The robot from the night shop thinks with it (robot.js), and so do the bots that find out whether every
 // level can be won (tests/bot.js). What differs between them are the small methods marked "hook".
-import { S, K, P, ACT, DT, BURN_TIME, PLATE, RECIPES, SPECIES, accepts, dishOf, fits, isChoppable, isCutMeat, isEvidence, isGrilled, isPlate, partOf, partsOf, reachFor, sourceOf } from './sim.js';
+import { S, K, P, ACT, DT, BURN_TIME, PLATE, RECIPES, SPECIES, accepts, chopped, dishOf, fits, grilled, isChoppable, isCutMeat, isEvidence, isGrilled, isPlate, isRawVeg, partOf, partsOf, rawOf, reachFor, sourceOf, speciesOf } from './sim.js';
 import { copSees } from './police.js';
 import { Nav, inside } from './world.js';
 import { riderOf } from './rides.js';
@@ -150,7 +150,7 @@ export class Cook {
     if (!b || b.flat) return null;
     const free = sim.stations.find((s) => s.kind === 'hook' && !s.body && !s.item), k = SPECIES[b.sp].fill;
     if (!free || !sim.customers.some((c) => !c.served && c.meat === b.sp && RECIPES[c.dish]?.fill && c.st !== S.PANIC && c.st !== S.LEAVING)) return null;
-    const there = [...sim.allItems()].some((i) => i.k === k || i.k === k + 4 || (isPlate(i.k) && partsOf(i.k - PLATE).some((q) => sourceOf(q)?.fill && sourceOf(q).sp === b.sp)));
+    const there = [...sim.allItems()].some((i) => i.k === k || i.k === grilled(k) || (isPlate(i.k) && partsOf(i.k - PLATE).some((q) => sourceOf(q)?.fill && sourceOf(q).sp === b.sp)));
     return there || sim.stations.some((s) => s.kind === 'hook' && s.body?.sp === b.sp && !s.body.flat) ? null : free;
   }
 
@@ -203,13 +203,13 @@ export class Cook {
           if (full) return this.use(full);
           continue;
         }
-        const raw = meat < 0 ? BIN[part][1] : K.RAW_BOAR + meat;
+        const raw = meat < 0 ? BIN[part][1] : rawOf(meat), sliced = chopped(raw);
         const started = boards.find((s) => s.item && s.item.k === raw && ![...sim.players.values()].some((q) => q.work === sim.stations.indexOf(s)));
         if (started) return this.use(started);
-        if (boards.some((s) => s.item?.k === raw) || others.includes(raw + 4)) continue;
+        if (boards.some((s) => s.item?.k === raw) || others.includes(sliced)) continue;
         if (meat >= 0) { // what is chopped goes on the grill first: somebody may be waiting for the board
-          const cut = boards.find((s) => s.item?.k === raw + 4 && left(s)) || loose.find((i) => i.k === raw + 4);
-          if (grills.some((s) => s.item?.k === raw + 4)) continue;
+          const cut = boards.find((s) => s.item?.k === sliced && left(s)) || loose.find((i) => i.k === sliced);
+          if (grills.some((s) => s.item?.k === sliced)) continue;
           if (cut) { if (grills.some((s) => !s.item)) return cut.kind ? this.use(cut) : pick(cut); continue; }
         }
         if (others.includes(raw)) continue;
@@ -259,8 +259,10 @@ export class Cook {
     }
     if (p.held) {
       const k = p.held.k, dish = dishOf(k), drop = this.spare(), free = (s) => !s.item && left(s);
+      const safe = k === K.CASE && sim.suspicion < 40 && !copNear && !(seated[0]?.left < 14) && by(boards.filter(free));
+      if (safe) return this.use(safe); // there is cash in it
       if (isEvidence(k) || k === K.BURNT || p.held === this.trash) return this.use(one('incinerator'));
-      if (isChoppable(k)) { const b = by(boards.filter(free)); return b ? this.use(b) : k >= K.LETTUCE ? this.use(one(Object.values(BIN).find((q) => q[1] === k)[0])) : aside(boards[0]); }
+      if (isChoppable(k)) { const b = by(boards.filter(free)); return b ? this.use(b) : isRawVeg(k) ? this.use(one(Object.values(BIN).find((q) => q[1] === k)[0])) : aside(boards[0]); }
       if (isCutMeat(k)) { const g = by(grills.filter(free)); return g ? this.use(g) : aside(grills[0]); }
       if (partOf(k)) {
         const orders = [...seated, ...wants].map((c) => RECIPES[c.dish].parts), mask = (s) => (s.item ? s.item.k - PLATE : 0);
@@ -300,6 +302,8 @@ export class Cook {
 
     const urgent = seated.filter((c) => c.left < 14);
     if (cooks) {
+      const shut = boards.find((b) => b.item?.k === K.CASE && left(b) && ![...sim.players.values()].some((q) => q.work === sim.stations.indexOf(b)));
+      if (shut) return this.use(shut); // somebody left it there
       const burning = grills.find((g) => g.item && (g.item.k === K.BURNT || (isGrilled(g.item.k) && g.prog > BURN_TIME - 3)));
       if (burning) return this.use(burning);
     }
@@ -314,7 +318,7 @@ export class Cook {
       const racks = all('hook'), empty = racks.find((s) => s.body?.flat && !s.item && (racks.every((q) => q.body) || wants.some((c) => c.meat === s.body.sp && !RECIPES[c.dish].fill)));
       if (empty && procFree && !urgent.length) return this.use(empty, { what: 'haul' });
     }
-    if (proc.item && !urgent.length && ((subject && !procFree) || wants.some((c) => c.meat === proc.item.k)) && left(proc)) {
+    if (proc.item && !urgent.length && ((subject && !procFree) || wants.some((c) => c.meat === speciesOf(proc.item.k))) && left(proc)) {
       const full = boards.every((b) => b.item) && boards.find((b) => !isChoppable(b.item.k));
       if (!full) return this.use(proc);
       if (isCutMeat(full.item.k) && grills.some((g) => !g.item)) return this.use(full);

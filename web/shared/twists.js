@@ -15,12 +15,13 @@
 //   howler    a guest turns into a hungry monster that wants three plates of anything
 //
 // A running event is `sim.twist` = { id, soon, left, max, who }: first `soon` counts down (the warning), then `left`.
-import { BOAR, DEER, OCTO, RECIPES, K, isEvidence } from './food.js';
+import { BOAR, DEER, OCTO, RECIPES, SPECIES, K, isEvidence } from './food.js';
 import { inside } from './world.js';
 import { S, dist, lerpAngle } from './util.js';
 import { raccoonDraws, updateRaccoon } from './raccoon.js';
 import { CANDLE_SIGHT, JAR_TIP } from './gear.js';
 import { curious } from './minds.js';
+import { CALL_SIGHT } from './rooster.js';
 
 const [GOLD, RED, GREEN, SKY, PINK, ORANGE] = ['#FFD23F', '#FF3B30', '#5CE66E', '#7AE0FF', '#FF74B8', '#FF9B3D'];
 
@@ -73,7 +74,7 @@ export function groundOf(map, tw, q) {
 /** How far a guest sees right now, as a share of what their species can. */
 export function sightOf(sim, c) {
   const id = running(sim.twist);
-  return id === 'disco' || id === 'fireworks' || sim.twist?.boom > 0 || c.fright > 0 || c.on ? 0 : (id === 'blackout' ? DARK_SIGHT : 1) * (c.vip ? CRITIC_SIGHT : 1) * (sim.extras.includes('candles') ? CANDLE_SIGHT : 1);
+  return id === 'disco' || id === 'fireworks' || sim.twist?.boom > 0 || c.fright > 0 || c.on ? 0 : (id === 'blackout' ? DARK_SIGHT : 1) * (c.vip ? CRITIC_SIGHT : 1) * (c.phone > 0 ? CALL_SIGHT : 1) * (sim.extras.includes('candles') ? CANDLE_SIGHT : 1);
 }
 export const guestPace = (sim) => ({ zero: 0.7, tide: 0.85, happy: 1.15 })[running(sim.twist)] || 1;
 export const arrivalPace = (sim) => (running(sim.twist) === 'happy' ? HAPPY_PACE : 1);
@@ -246,8 +247,9 @@ export function chat(sim, p, c) {
 // ------------------------------------------------------------------ paying
 /** A happy guest: what they really pay, with everything that is going on. Also counts the streak. */
 export function payFor(sim, c, base) {
-  const { tally } = sim, id = running(sim.twist);
-  let pay = base;
+  const { tally } = sim, id = running(sim.twist), more = Math.round(base * ((SPECIES[c.sp].pays || 1) - 1));
+  let pay = base + more;
+  if (more) sim.popup(c, 2.3, `KEEP THE CHANGE! +$${more}`, GOLD);
   if (id === 'happy') { pay = Math.round(pay * HAPPY_PAY); tally.happy++; }
   if (id === 'feast' && c.dish === FEAST) { pay = Math.round(pay * HAPPY_PAY); tally.feast++; }
   if (c.love > 0) {

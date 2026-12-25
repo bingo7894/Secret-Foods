@@ -1,6 +1,6 @@
 """Builds every model of the web version. Run it with Blender 5.3, no window needed:
 
-    blender -b --factory-startup -P assets/blender/cast/build_cast.py -- [--only people,crew,things] [--sheet dir]
+    blender -b --factory-startup -P assets/blender/cast/build_cast.py -- [--only people,crew,things,poultry] [--sheet dir]
 
 Writes web/models/*.glb and assets/blender/web_cast.blend. The Godot build keeps its own files in assets/models.
 """
@@ -69,6 +69,19 @@ if not only or 'things' in only:
         o.location.x += x
         o.location.y += y
     print('things: ' + ', '.join(f'{n} {t}' for *_, t, n in places) + f'; {time.time() - t0:.1f}s')
+if not only or 'poultry' in only:
+    import poultry
+    made, c = [], collection('poultry')
+    for i, m in enumerate(poultry.build().values()):
+        made.append((m.shade(**poultry.SHADE).build(c), i))
+    bpy.context.view_layer.update()
+    export('poultry', [o for m, _ in made for o in m.objects.values()])
+    for m, i in made:
+        for o in m.objects.values():
+            if not o.parent:
+                o.location.x += i * poultry.GRID[1]
+                o.location.y -= 16
+    print('poultry: ' + ', '.join(f'{m.name} {m.tris}' for m, _ in made))
 bpy.context.view_layer.update()
 if 'sheet' in opt:
     import look
@@ -94,10 +107,10 @@ if 'sheet' in opt:
             look.sheet(os.path.join(d, f'crew_{tag}.png'), 3.4, 1.7, (1400, 700), tilt, (6.0, 0, 0.62))
         for o in bpy.data.objects:
             o.hide_render = False
-    for i, part in enumerate(p for p in ('food', 'props', 'party') if p in bpy.data.collections):
+    for i, part in enumerate(p for p in ('food', 'props', 'party', 'poultry') if p in bpy.data.collections):
         w = __import__(part).GRID
         rows = w[2]
-        look.sheet(os.path.join(d, f'{part}.png'), w[0] * w[1] + 0.1, rows * w[1] * 0.8, (1700, int(1700 * (rows * w[1] * 0.80 + 0.2) / (w[0] * w[1] + 0.1))), 48, ((w[0] - 1) * w[1] / 2, -4 * (i + 1) - (rows - 1) * w[1] / 2, 0.12), 0)
+        look.sheet(os.path.join(d, f'{part}.png'), w[0] * w[1] + 0.1, rows * w[1] * 0.8, (1700, int(1700 * (rows * w[1] * 0.80 + 0.2) / (w[0] * w[1] + 0.1))), 48, ((w[0] - 1) * w[1] / 2, -4 * (4 if part == 'poultry' else i + 1) - (rows - 1) * w[1] / 2, 0.12), 0)
 if not only:
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(ROOT, 'assets', 'blender', 'web_cast.blend'), compress=True)
 print(f'done in {time.time() - t0:.1f}s')

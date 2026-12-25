@@ -106,6 +106,15 @@ test('with the kitchen empty it chops, builds plates and serves on its own', () 
   assert.ok(sim.cash > 0);
 });
 
+test('somebody who stands in the gangway and does not move cannot hold it up', () => {
+  const { sim, p, bot } = helped({ level: 5 }), board = sim.stations[7];
+  at(p, -0.38, -2.75, 0, -1);
+  at(bot, 0.6, -3, -1, 0);
+  bot.held = sim.makeItem(K.RAW_DEER);
+  assert.equal(board.kind, 'chop');
+  assert.ok(until(sim, () => sim.stations.some((s) => s.kind === 'chop' && s.item?.k === K.RAW_DEER), 5), `it is still at ${bot.x.toFixed(1)}, ${bot.z.toFixed(1)}`);
+});
+
 test('it hunts for meat, hides nothing it can grind, and wipes the floor', () => {
   const { sim, p } = helped({ level: 4 });
   at(p, 0, 4, 0, 1);

@@ -4,7 +4,7 @@
 import { ALIEN_R, SEAT_Y, inside } from './world.js';
 import { clampLevel, goalsFor, levelConfig, mapOf } from './levels.js';
 import {
-  ANYBODY, BOAR, DEER, OCTO, COP, K, PLATE, RECIPES, SPECIES, grilled, isFill, partsOf, rideOf, sourceOf, speciesOf, chopped, dishOf, fits, isChoppable, isCutMeat, isEvidence, isGadget, isGrilled, isPlate, isRawMeat, isRawVeg, itemName, partOf,
+  ANYBODY, BOAR, DEER, OCTO, COP, CHICK, K, PLATE, RECIPES, SPECIES, grilled, grilledOf, rawOf, isFill, partsOf, rideOf, sourceOf, speciesOf, chopped, dishOf, fits, isChoppable, isCutMeat, isEvidence, isGadget, isGrilled, isPlate, isRawMeat, isRawVeg, itemName, partOf,
 } from './food.js';
 import { S, VISION_HALF_ANGLE, dist, lerpAngle, r2, r3, shuffle } from './util.js';
 import { CLOCK_TIME, COFFEE_PACE, GLOVE_PULL, LONGER_NAP, MUSIC_PATIENCE, SHOE_PACE, kindOfGear, validGear, validKit } from './gear.js';
@@ -19,6 +19,7 @@ import {
 } from './twists.js';
 import { newRaccoon, raccoonSnapshot, shoo } from './raccoon.js';
 import { RIDES, emptied, getOff, pull, relax, rideFree, sitDown, strap, updateRides } from './rides.js';
+import { DIAL_TIME, EGG_PAY, FIRST_CALL, deals, hotline, takeover } from './rooster.js';
 import { BOT, BOT_SLOT, ORDERS, Robot, robotSpot } from './robot.js';
 import { AIM_PACE, CATCH_R, DAZE_TIME, HEAD, SAFE_TIME, ahead, aimStep, arcY, catches, flight, restSpot, takes, tossSpot } from './toss.js';
 
@@ -37,7 +38,7 @@ export const CHOP_MEAT = 1.7;
 /** At a hook: first a long cut with the pointed knife, then everything has to come out, hand over hand. */
 export const GUT_TIME = 3, CUT = 0.3, TUG = 0.3; // seconds for all of it, the share of the cut, seconds between two pulls
 export const gutTime = (gear) => GUT_TIME * (gear.includes('knife') ? 0.5 : 1);
-export const chopTime = (k, gear) => (isRawMeat(k) ? CHOP_MEAT : CHOP_VEG) * (gear.includes('knife') ? 0.5 : 1);
+export const chopTime = (k, gear) => (isRawMeat(k) || k === K.CASE ? CHOP_MEAT : CHOP_VEG) * (gear.includes('knife') ? 0.5 : 1);
 export const RAISE_TIME = 0.55; // hold this long before the knife can come down
 export const MAX_SODA = 3;
 export const sodaMax = (gear) => (gear.includes('tank') ? 5 : MAX_SODA);
@@ -126,7 +127,7 @@ const breakLabel = (place) => RIDES[place]?.call || (place === 'smoke' ? 'Smoke 
 const GOLD = '#FFD23F', RED = '#FF3B30', GREEN = '#5CE66E', ORANGE = '#FF8A4E', SKY = '#7AE0FF', GREY = '#B0A8A0', PINK = '#FF74B8';
 
 /** The processor takes one body at a time, and never mixes two kinds of meat. */
-export const accepts = (st, sp) => st.proc < 0 && (!st.item || st.item.k === K.RAW_BOAR + sp);
+export const accepts = (st, sp) => st.proc < 0 && (!st.item || st.item.k === rawOf(sp));
 
 /** The species in tow when it slows a chef down, or null. It does not under the cloth of the cart, with a second chef at the other end, or without its filling. */
 export const towed = (body) => (body && !body.cart && !body.help && !body.flat ? body.sp : null);
@@ -257,7 +258,7 @@ export class Sim {
   // ---------------------------------------------------------------- helpers
   rand(a, b) { return a + this.rng() * (b - a); }
   sfx(n) { this.events.push({ t: 's', n }); }
-  popup(p, y, text, c) { this.events.push({ t: 'p', x: r2(p.x), y, z: r2(p.z), text, c }); }
+  popup(p, y, text, c, more) { this.events.push({ t: 'p', x: r2(p.x), y, z: r2(p.z), text, c, ...more }); }
   takeEvents() { const e = this.events; this.events = []; return e; }
   /** Chefs can move and work: before the doors open and during the shift. */
   get active() { return this.state === 'active' || this.state === 'prep'; }
@@ -410,10 +411,10 @@ export class Sim {
     this.clouds = []; // smoke, toys that squeak: see gadgets.js
     this.toys = [];
     this.tally = { // for the morning paper and the dares
-      gone: [0, 0, 0, 0], rude: 0, date: 0, escaped: 0, woke: 0, slow: 0, wrong: 0, special: 0, dizzy: 0, clang: 0, cart: 0, bumped: 0,
+      gone: SPECIES.map(() => 0), rude: 0, date: 0, escaped: 0, woke: 0, slow: 0, wrong: 0, special: 0, dizzy: 0, clang: 0, cart: 0, bumped: 0,
       best: 0, peak: 0, panics: 0, hits: 0, dark: 0, happy: 0, sodas: 0, loot: 0, party: 0, radio: 0, chute: 0, washed: 0, loved: 0, couples: 0, critic: 0, floated: 0, wolf: 0, chats: 0, team: 0, duck: 0,
       cakes: 0, dressed: 0, lawyer: 0, bumps: 0, shots: 0, catches: 0, ouch: 0, fined: 0, horror: 0, spotless: 0,
-      hung: 0, links: 0, donuts: 0, storm: 0, feast: 0, boo: 0, fried: 0, rocket: 0,
+      hung: 0, links: 0, donuts: 0, storm: 0, feast: 0, boo: 0, fried: 0, rocket: 0, cases: 0, hotline: 0,
     };
     this.streak = 0; // happy guests in a row
     this.twist = null; // the surprise that is going on, see twists.js
@@ -553,7 +554,7 @@ export class Sim {
 
   /** The guests whose meat, filling or thigh is not in the house yet, first come first. */
   lacking() {
-    const stock = { meat: [0, 0, 0, 0], fill: [0, 0, 0, 0] }, put = (sp, fill, n = 1) => { if (sp >= 0) stock[fill ? 'fill' : 'meat'][sp] += n; };
+    const stock = { meat: SPECIES.map(() => 0), fill: SPECIES.map(() => 0) }, put = (sp, fill, n = 1) => { if (sp >= 0) stock[fill ? 'fill' : 'meat'][sp] += n; };
     const ride = Object.fromEntries(this.map.rides.map((k) => [k, 0]));
     for (const { k } of this.allItems()) {
       if (isPlate(k)) for (const from of partsOf(k - PLATE).map(sourceOf)) { if (from?.ride) ride[from.ride]++; else if (from) put(from.sp, from.fill); }
@@ -681,7 +682,7 @@ export class Sim {
   holds(c) { return c.id === this.star && ['knife', 'hide', 'alley', 'chute', 'belt', 'hang', 'zap'].includes(this.lesson); }
   /** No meat of this species is left and none is on its way. */
   wantedIn(sp) {
-    return !this.bodies.length && !this.stations.some((s) => s.proc === sp) && !this.allItems().some(({ k }) => (!isFill(k) && speciesOf(k) === sp) || (isPlate(k) && (k - PLATE) & partOf(K.GRL_BOAR + sp)));
+    return !this.bodies.length && !this.stations.some((s) => s.proc === sp) && !this.allItems().some(({ k }) => (!isFill(k) && speciesOf(k) === sp) || (isPlate(k) && (k - PLATE) & partOf(grilledOf(sp))));
   }
 
   skipLessons() {
@@ -722,7 +723,7 @@ export class Sim {
         if (st.prog >= processTime(this.gear)) {
           const { yield: meat } = SPECIES[st.proc];
           if (st.item) st.more += meat; // on top of what was left in there
-          else { st.item = this.makeItem(K.RAW_BOAR + st.proc); st.more = meat - 1; }
+          else { st.item = this.makeItem(rawOf(st.proc)); st.more = meat - 1; }
           st.proc = -1;
           st.prog = 0;
           this.sfx('serve');
@@ -819,10 +820,11 @@ export class Sim {
     const at = this.map.entrance;
     const c = {
       id: this.nextId++, sp, table, seat, dish: '', meat: -1, x: at.x, z: at.z, y: 0, r: Math.atan2(-at.x, -at.z), fx: 0, fz: -1,
-      st: S.ENTERING, left: 0, max: 1, sat: 0, secluded: 12, smokeNext: this.turn % 2 === 1 && this.map.outing, pace: this.rand(0.92, 1.1), v: 0, stuck: 0,
+      st: S.ENTERING, left: 0, max: 1, sat: 0, secluded: 12, smokeNext: this.turn % 2 === 1 && this.map.outing, pace: this.rand(0.92, 1.1) * (SPECIES[sp].pace || 1), v: 0, stuck: 0,
       served: 0, eat: 0, no: 0, scan: 0.25, way: [], label: 'Entering...', col: '#FFFFFF', mv: false,
       stun: 0, shock: 0, notice: 0, look: 0, at: 0, urge: false, rude, spit: this.rand(4, 8), shoved: false, pair: 0, date: 0, sweet: false, where: '', alone: 0, searched: false,
       vip: false, wolf: false, fed: 0, howl: 0, love: 0, chat: 0, chatBy: '', talked: false, mind: newMind(), refused: '', fright: 0, booed: false, on: '',
+      phone: 0, dial: 0, ring: sp === CHICK ? this.rand(...FIRST_CALL) : 0, // see rooster.js
     };
     c.fx = Math.sin(c.r);
     c.fz = Math.cos(c.r);
@@ -833,7 +835,7 @@ export class Sim {
   order(c, dish) {
     c.dish = dish;
     c.meat = RECIPES[dish].meat;
-    c.left = c.max = this.cfg.patience * (c.meat >= 0 ? MEAT_PATIENCE : 1) * (this.extras.includes('music') ? MUSIC_PATIENCE : 1);
+    c.left = c.max = this.cfg.patience * (SPECIES[c.sp].patience || 1) * (c.meat >= 0 ? MEAT_PATIENCE : 1) * (this.extras.includes('music') ? MUSIC_PATIENCE : 1);
   }
   chairOf(c) { return this.map.tables[c.table].seats[c.seat]; }
   approach(c) { const q = this.chairOf(c); return { x: q.ax, z: q.az }; }
@@ -879,9 +881,11 @@ export class Sim {
 
   updateCustomer(c, dt) {
     if (!this.customers.includes(c)) return;
-    if (c.stun > 0) { c.stun -= dt; c.mv = false; c.v = 0; return; }
+    if (c.stun > 0) { c.stun -= dt; c.mv = false; c.v = 0; if (c.dial > 0) c.dial = DIAL_TIME; return; }
     if (c.fright > 0) { c.fright -= dt; c.mv = false; c.v = 0; return; } // petrified, see the ghost in twists.js
     if (c.shock > 0) { c.shock -= dt; c.mv = false; c.v = 0; if (c.shock <= 0 && c.st === S.PANIC) shout(this, c); return; }
+    if (c.dial > 0 && hotline(this, c, dt)) { c.mv = false; c.v = 0; return; }
+    if (c.sp === CHICK) deals(this, c, dt);
     c.mv = c.way.length > 0;
     if (c.mv) {
       this.stride(c, dt);
@@ -1042,6 +1046,7 @@ export class Sim {
     c.st = out ? S.GOING_SMOKING : S.GOING_RESTROOM;
     c.where = place;
     c.urge = false;
+    c.ring = 0; // whoever has a phone uses it now
     this.walk(c, spots[c.at]);
     c.smokeNext = !out && this.map.outing;
     this.say(c, label, col);
@@ -1161,6 +1166,7 @@ export class Sim {
     c.st = S.PANIC;
     c.table = -1;
     c.shock = SHOCK_TIME;
+    if (c.sp === CHICK && this.cfg.police && !this.raid && !this.lesson) c.dial = DIAL_TIME;
     this.tally.panics++;
     breakStreak(this, c);
     this.walk(c, this.map.entrance);
@@ -1229,7 +1235,7 @@ export class Sim {
       if (diner && dish) return this.serve(p, diner, dish);
       if (diner && !isGadget(held.k)) {
         this.sfx('sign');
-        return this.popup(diner, 1.65, isEvidence(held.k) || held.k === K.BURNT ? 'BURN IT IN THE INCINERATOR!' : isPlate(held.k) ? 'THIS PLATE IS NOT FINISHED!' : 'PUT IT ON A PLATE FIRST!', GOLD);
+        return this.popup(diner, 1.65, held.k === K.CASE ? 'BURN IT, OR CUT IT OPEN ON A BOARD!' : isEvidence(held.k) || held.k === K.BURNT ? 'BURN IT IN THE INCINERATOR!' : isPlate(held.k) ? 'THIS PLATE IS NOT FINISHED!' : 'PUT IT ON A PLATE FIRST!', GOLD);
       }
     }
 
@@ -1400,7 +1406,7 @@ export class Sim {
       }
       if (part) { if (isPlate(st.item.k) && this.addPart(st.item, part, st)) p.held = null; return true; }
       if (held && isPlate(k) && !st.item) { st.item = held; p.held = null; this.sfx('plate'); return true; }
-      if (held) return nope(isPlate(k) ? 'COUNTER FULL!' : isChoppable(k) ? 'CHOP IT FIRST!' : isCutMeat(k) ? 'GRILL IT FIRST!' : 'ONLY FOOD GOES HERE!');
+      if (held) return nope(isPlate(k) ? 'COUNTER FULL!' : isChoppable(k) && !isEvidence(k) ? 'CHOP IT FIRST!' : isCutMeat(k) ? 'GRILL IT FIRST!' : 'ONLY FOOD GOES HERE!');
     }
     if (st.kind === 'hook') {
       if (held) return nope('EMPTY HANDS FIRST!');
@@ -1488,9 +1494,10 @@ export class Sim {
     st.prog += dt;
     if (Math.floor(st.prog / 0.22) !== was) this.sfx('chop');
     if (st.prog < need) return;
+    p.work = -1;
+    if (st.item.k === K.CASE) return takeover(this, st);
     st.item.k = chopped(st.item.k);
     st.prog = 0;
-    p.work = -1;
     this.popup(st, 1.35, 'CHOPPED!', GOLD);
   }
 
@@ -1503,7 +1510,8 @@ export class Sim {
     st.prog += dt;
     if (tugs() !== was && tugs() >= 0) this.sfx('tug');
     if (st.prog < all) return;
-    st.item = this.makeItem(SPECIES[sp].fill);
+    const { fill } = SPECIES[sp], eggs = fill === null;
+    st.item = eggs ? null : this.makeItem(fill);
     st.prog = 0;
     st.body.flat = true;
     Object.assign(st.body, { wake: Infinity, wakeMax: 0 });
@@ -1511,7 +1519,8 @@ export class Sim {
     this.tried.add('unzip');
     this.tally[sp === COP ? 'donuts' : 'links']++;
     this.sfx('gutted');
-    this.popup(st, 1.95, `SPLORCH! ${sp === COP ? 'DONUTS' : sp === OCTO ? 'INK NOODLES' : 'SAUSAGES'}!`, GOLD);
+    if (eggs) { this.cash += EGG_PAY; this.sfx('buy'); }
+    this.popup(st, 1.95, eggs ? `SPLORCH! GOLDEN EGGS! +$${EGG_PAY}` : `SPLORCH! ${sp === COP ? 'DONUTS' : sp === OCTO ? 'INK NOODLES' : 'SAUSAGES'}!`, GOLD);
   }
 
   /** Guests only take what they ordered. The Officer Special is the one dish nobody can say no to, and the Howler eats anything. */
@@ -1809,7 +1818,7 @@ export class Sim {
       })),
       customers: this.customers.map((c) => ({
         id: c.id, sp: c.sp, x: r3(c.x), y: c.y, z: r3(c.z), r: r3(c.r), st: c.st, mv: c.mv, table: c.table, seat: c.seat, dish: c.dish, meat: c.meat,
-        left: Math.ceil(c.left), max: Math.ceil(c.max), eat: c.eat > 0, rude: c.rude, pair: c.pair, served: c.served, label: c.label, col: c.col, stun: c.stun > 0, see: r2(c.wolf ? 0 : sightOf(this, c)), vip: c.vip, wolf: c.wolf, more: c.wolf ? WOLF_PLATES - c.fed : 0, howl: c.wolf ? r2(c.howl) : 0, love: r2(Math.max(0, c.love)), chat: c.chat > 0, talked: c.talked, no: c.no > 0, slip: c.slip > 0, scared: c.fright > 0, at: c.at, urge: c.urge, wary: c.mind.left > 0, huh: c.st === S.PANIC ? 0 : r2(Math.min(1, c.notice / this.cfg.notice)), ...(c.on && { on: c.on }),
+        left: Math.ceil(c.left), max: Math.ceil(c.max), eat: c.eat > 0, rude: c.rude, pair: c.pair, served: c.served, label: c.label, col: c.col, stun: c.stun > 0, see: r2(c.wolf ? 0 : sightOf(this, c)), vip: c.vip, wolf: c.wolf, more: c.wolf ? WOLF_PLATES - c.fed : 0, howl: c.wolf ? r2(c.howl) : 0, love: r2(Math.max(0, c.love)), chat: c.chat > 0, talked: c.talked, no: c.no > 0, slip: c.slip > 0, scared: c.fright > 0, at: c.at, urge: c.urge, wary: c.mind.left > 0, huh: c.st === S.PANIC ? 0 : r2(Math.min(1, c.notice / this.cfg.notice)), ...(c.on && { on: c.on }), ...((c.phone > 0 || c.dial > 0) && { phone: c.dial > 0 ? 2 : 1 }),
       })),
       items: this.items.map((i) => ({ id: i.id, k: i.k, x: r3(i.x), y: r3(i.y), z: r3(i.z), fly: !!i.fly })),
       bodies: this.bodies.filter((b) => !b.hidden).map((b) => ({ id: b.id, sp: b.sp, x: r3(b.x), z: r3(b.z), r: r3(b.r), by: b.by, help: b.help || 0, cart: !!b.cart, fancy: r2(b.fancy || 0), wake: b.wakeMax ? r2(b.wake) : null, snoozed: b.snoozed, flat: !!b.flat, ...(b.cut && { cut: b.cut }), ...(b.stuck && { stuck: b.stuck }) })),

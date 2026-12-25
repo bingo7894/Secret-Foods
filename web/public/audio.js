@@ -80,6 +80,9 @@ const SFX = {
   stun() { const t = now(); osc(260, t, 0.12, 0.6, { to: 90 }); notes([1319, 1047, 1319, 1047], 0.09, 0.14, 0.13, { type: 'triangle', wet: 0.4 }); },
   rattle() { const t = now(); for (let i = 0; i < 8; i++) { osc(150 + (i % 2) * 40, t + i * 0.06, 0.05, 0.4, { to: 80 }); air(t + i * 0.06, 0.03, 0.3, { f: 2400 }); } },
   phone() { const t = now(); for (const d of [0, 0.42]) for (let i = 0; i < 6; i++) osc(i % 2 ? 1175 : 988, t + d + i * 0.045, 0.05, 0.15, { type: 'square', wet: 0.25 }); },
+  ring() { notes([988, 1319, 988, 1319, 1661], 0.07, 0.09, 0.08, { type: 'square', wet: 0.25 }); }, // the chicken and his phone
+  dial() { const t = now(); osc(697 + Math.floor(Math.random() * 4) * 81, t, 0.11, 0.1); osc(1209 + Math.floor(Math.random() * 3) * 134, t, 0.11, 0.1); },
+  cluck() { const t = now(); for (const [d, f, to, l] of [[0, 520, 300, 0.06], [0.1, 560, 320, 0.06], [0.2, 480, 900, 0.2]]) { osc(f, t + d, l, 0.12, { type: 'sawtooth', to, attack: 0.008 }); osc(f * 2, t + d, l, 0.05, { type: 'triangle', to: to * 2, attack: 0.008 }); } },
   tut() { const t = now(); for (const d of [0, 0.2]) { air(t + d, 0.045, 0.6, { f: 1900, to: 900, q: 2.4 }); osc(900, t + d, 0.04, 0.16, { type: 'triangle', to: 420 }); } for (let i = 0; i < 5; i++) air(t + 0.45 + i * 0.075, 0.05, 0.1, { f: 4200 + (i % 2) * 1300, q: 3 }); },
   huh() { osc(330, now(), 0.16, 0.16, { type: 'triangle', to: 560, attack: 0.02 }); },
   thud() { const t = now(); osc(150, t, 0.2, 0.8, { to: 45 }); air(t, 0.1, 0.35, { f: 900, to: 300 }); },

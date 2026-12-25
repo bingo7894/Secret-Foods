@@ -130,7 +130,7 @@ test('the flow of guests: never an empty room for long, never more than the chef
     let ticks = 0, none = 0, over = 0, most = 0;
     playLevel(n, { seed: n, think, watch: (s) => {
       if (s.state !== 'active') return;
-      const w = s.inside().filter((c) => !c.served).length;
+      const w = s.inside().filter((c) => !c.served && !c.wolf).length; // the Howler sits there in addition
       ticks++;
       if (!w) none++;
       if (w > hi + 1.5) over++;

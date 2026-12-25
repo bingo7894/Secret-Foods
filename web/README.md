@@ -30,7 +30,7 @@ simply there.
 | E | Enter | A | use: grab, put down, serve, drag, hide |
 | Space, **hold** then let go | Right Shift | X, RT | raise the knife (0.55 s), strike |
 | Space, tap | Right Shift | X, RT | mop up goo and spit, snooze a body that is about to wake |
-| Q | `/` | B | toss what you hold |
+| Q, tap or **hold** | `/` | B | toss what you hold: a tap throws it close by, holding aims further, full reach after 1 s |
 | F | `.` | Y | use the item on top of the pocket, also with full hands |
 | R | `,` | RB, LB | switch to the next (or the previous) item |
 
@@ -39,6 +39,11 @@ patience, and the plate stays in the chef's hands. The order of a guest who want
 
 Letting go before the knife is up does nothing. Chefs walk slower with the knife raised. Esc or P pauses (online the shift goes
 on behind the panel).
+
+**Throwing** (`shared/toss.js`). A curve and a ring on the floor show where a thing will come down; chefs walk at 60% while they aim. The
+ring is drawn a little towards friends, fleeing witnesses, helmets, and free boards, grills and counters, and the throw always lands where
+the ring was. A friend with empty hands catches it. A friend with a plate that has a use for it gets it on the plate: *NICE CATCH!*
+Anybody else, also somebody who drags a body, is dazed for 1 s and keeps what they hold; nothing can hit them again for 2 s.
 
 **Gamepad** (standard layout): prompts change to the names on an Xbox, PlayStation or Nintendo pad as soon as it is used. Start pauses,
 Select shows the keys. All menus work with it too, except typing a room code. When a pad loses its connection the shift pauses, and the
@@ -52,10 +57,38 @@ next pad that presses a button takes over.
 | Boar Burger | bun, grilled boar, lettuce | $80 |
 | Venison Burger | bun, grilled venison, tomato | $90 |
 | Takoyaki Plate | grilled octo, lettuce, carrot | $105 |
+| Boar Hot Dog | bun, grilled links of a boar, tomato | $125 |
+| Hunter Platter | grilled links of a deer, lettuce, carrot | $135 |
+| Ink Noodles | what is inside an octo, tomato, carrot | $150 |
+| Thunder Thighs | crispy thigh of anybody, lettuce, carrot | $115 |
+| CEO Burger | bun, grilled chicken, carrot | $100 |
 | Officer Special | grilled officer; nobody orders it, everybody takes it | $90 |
 
 Vegetables: crate, chop board (stay there), plate. Meat: processor, chop board, grill, plate. A plate can be carried to the
 grill to collect the meat. Wrong plates go into the incinerator.
+
+Nobody orders their own kind: a boar never asks for a Boar Burger, and every order for meat needs another guest who can become it.
+
+**The chicken businessman** (levels 4 to 10, `shared/rooster.js`) pays 25% more, waits 20% less and walks faster than the others. While he
+is on the phone he hardly looks around, and he always is when he leaves the table. Where there is police he calls them on the spot
+when he has seen too much; throw something at him before they answer. His briefcase is evidence: burn it, or cut it open on a chop
+board for $40.
+
+## Hooks and rides
+
+Some levels have another way to end a guest. Each leads to a dish of its own and is shown in a close look for whoever does it. There is no
+blood: what comes out has the colour of the species.
+
+- **The hook** (levels 11 to 13, `public/butcher.js`). The cellar has one or two posts. Drag a body there and press Use to hang it up: it
+  never wakes and never gets away. Use with empty hands opens the belly and pulls out what they are stuffed with. Only the skin is
+  left on the hook; take it down with Use and the processor still makes the usual meat of it.
+- **The massage chair** (level 14, `shared/rides.js`, `public/zap.js`). A ride: guests leave the table for a free massage, or a body is
+  strapped in. One pull at the lever and it runs by itself for a few seconds. Then both thighs come off, done and crispy, and the
+  rest falls to ash. The meat may be from anybody, so any guest will do.
+
+**To add a ride:** an entry in `RIDES` in `shared/rides.js` (time, item, pieces, what is left, words, sounds), the station in `KINDS` in
+`shared/world.js`, the dish in `shared/food.js`, and an act in `public/rides.js`: its moving parts, and what it does to the body at every
+moment. Orders, guests who walk there, the bot, the robot and the close look then work by themselves.
 
 ## Surprises and dares
 
@@ -73,6 +106,10 @@ Every level has a surprise of its own. A banner announces it three seconds ahead
 | 8 | Food critic | sees 25% further, waits 25% less, wants a Rainbow Salad. Five stars: +$100, bad review: -$60 |
 | 9 | Zero gravity, 10 s, three times | bodies weigh nothing, throws fly far, the belt stands still |
 | 10 | The Howler | a guest becomes a monster that eats any three plates (+$150) and makes the others impatient until then |
+| 11, 13 | Thunderstorm, 15 s, three times | with every clap of thunder all guests cover their eyes for 2.4 s |
+| 12, 13 | The king's feast, 20 s, twice | every salad order becomes a Rainbow Salad and pays x1.5 |
+| 13 | Castle ghost, 16 s, three times | floats from guest to guest; whoever it says BOO to is petrified for 5 s |
+| 14 | Fireworks, 9 s, three times | all guests look up and see nothing down here. Police and inspector are on duty |
 
 **Dares:** two small goals per level plus a hidden golden duck. Each pays $100 into the savings the first time, if the shift is not
 raided. They are on the opening card, as three marks under the takings, on the pause panel, and on the level board.
@@ -98,12 +135,16 @@ was too little for a star.
 | Overclocked Processor | $500 |  | Meat in half the time. It roars, so guests nearby turn their heads to the kitchen. |
 | Running Shoes | $600 |  | Walk 12% faster. Spit on the floor no longer slows you down. |
 | Tip Jar | $650 |  | Every happy guest drops in $5 more. |
-| Smart Grill | $700 |  | Cooks in half the time and never burns the meat. |
 | Strong Gloves | $800 | 2 | Bodies feel lighter: drag them almost at walking speed. |
-| Turbo Mop | $900 |  | One wipe and the goo is gone. |
 | Goose Pillow | $950 | 2 | Whoever you hide sleeps 15 seconds longer. |
 | Police Scanner | $1000 | 5 | You hear them coming: the police need twice as long to arrive. |
+
+| Big machines, yours for good | Price | From level | What it does |
+| :--- | :--- | :--- | :--- |
+| Smart Grill | $700 |  | Cooks in half the time and never burns the meat. |
+| Turbo Mop | $900 |  | One wipe and the goo is gone. |
 | Room Service Cart | $1600 | 2 | Parked in the restroom. Under the cloth nobody sees the body, and you walk at full speed. Do not bump into a table! |
+| Chef Bot | $2400 | 2 | A chef of steel who works on its own: chops, grills, serves, hunts, hides and mops. It stays out of your way. |
 
 | For the next shift, one of each | Price | From level | What it does |
 | :--- | :--- | :--- | :--- |
@@ -131,13 +172,16 @@ was too little for a star.
   opens when everybody is ready.
 - **The cart:** Use puts the body in tow under the cloth. The cart can be left standing and picked up again. The wake clock runs,
   and pushing it into a table for 0.16 s takes the cloth off; the cart is then back after 9 s, otherwise after 3 s.
+- **Chef Bot** plays by the same rules as a person (`shared/robot.js`, its brain is `shared/cook.js`, the same one that plays the
+  tests). It leaves alone what a chef is about to use, stops witnesses, helps with heavy bodies and picks up food before the inspector
+  sees it. The pause panel sets its orders: everything, only the food, or only what nobody may see. It does not make stars dearer.
 - Names, prices and texts are in `shared/gear.js`, the shop itself is in `shared/market.js`, what gadgets do in
   `shared/gadgets.js`. Star goals were set without anything from the shop.
 - With `?levels=all` everything in the shop is free and none of it is saved.
 
 ## Levels
 
-Ten levels in three places replace the five nights. One star opens the next level. Progress and finished lessons are
+Fourteen levels in five places replace the five nights. One star opens the next level, less means playing it again. Progress and finished lessons are
 kept in the browser (`localStorage`); `?levels=all` opens every level for testing. `RULES` in `public/progress.js` goes up
 when old results can no longer be compared: best cash and lessons then start over, stars stay.
 
@@ -153,6 +197,10 @@ when old results can no longer be compared: best cash and lessons then start ove
 | 8 | Rude Awakening | same | spitters and shovers, no police | 220 / 480 / 820 |
 | 9 | Belt Up | Moon base | one-way belt, officers can be cooked | 270 / 570 / 940 |
 | 10 | Full Moon | same | everything at once, five guests | 300 / 650 / 1150 |
+| 11 | Down Below | Old castle with a sunken cellar | the hook, Boar Hot Dog | 240 / 540 / 940 |
+| 12 | Royal Appetite | same | a second hook, Hunter Platter | 310 / 680 / 1220 |
+| 13 | Midnight Feast | same, fifth table | Ink Noodles, stuffed officers | 330 / 760 / 1400 |
+| 14 | Shock Therapy | Midnight fair | the massage chair, Thunder Thighs | 280 / 620 / 1100 |
 
 New things are taught in short lessons with the clock stopped (for 90 s at most) and suspicion held below 60, once per
 player ("Show lessons again" on the level board brings them back).
@@ -165,7 +213,7 @@ after real playtests.
 
 ## Putting it online
 
-`npm run build` writes `dist/`, about 1.1 MB in total. Every link in it is relative.
+`npm run build` writes `dist/`, about 1.3 MB in total. Every link in it is relative.
 
 - **Solo and one screen:** upload `dist/` to any static host (itch.io, GitHub Pages, Netlify). The online room
   buttons hide themselves when there is no co-op server.
@@ -196,8 +244,9 @@ One to four chefs, each with a colour, a face and a ring of their own.
 - The left thumb steers: the stick appears where it touches down. On the right are Use, Knife, Toss, the item on top of the pocket and the
   arrows that switch it.
 - Sideways the kitchen is biggest, upright works too. Tickets are one line each, and names of stations only show close to the chef.
-- The first tap on Play asks for the full screen and keeps the screen awake. iPhones do not let web pages go full screen: "Add to Home Screen"
-  does the same (`public/app.webmanifest`).
+- The first tap on Play asks for the full screen and keeps the screen awake. iPhones do not let web pages go full screen: one swipe folds
+  the address bar away, and "Add to Home Screen" removes it for good (`public/app.webmanifest`). A link opened inside LINE moves on to
+  the real browser by itself.
 - With one phone each, use an online room. Several chefs on one phone need gamepads.
 
 ## Code
@@ -206,13 +255,16 @@ One to four chefs, each with a colour, a face and a ring of their own.
 | :--- | :--- |
 | `shared/sim.js` | The game rules. Run in the browser, on the server and in tests |
 | `shared/food.js` | Items, plates, recipes and what differs between species |
-| `shared/police.js` | Sirens, officers, radio calls |
+| `shared/toss.js` | Throwing: aim, the ring, who catches and who is hit |
+| `shared/rides.js` | Machines that guests sit down in |
+| `shared/police.js`, `inspector.js` | Sirens, officers, radio calls; the health inspector |
 | `shared/minds.js` | What guests make of what they see |
 | `shared/gear.js`, `market.js`, `gadgets.js` | What the night shop sells, the shop itself, and the things that are used by hand |
 | `shared/twists.js`, `raccoon.js` | The surprises, streak, small talk and dares |
 | `shared/crowd.js` | Solid characters: who pushes whom, and squeezing past |
-| `shared/levels.js` | The ten levels: map, guests, menu, timing, star goals, lessons |
-| `shared/world.js` | The four maps and the shop as data, collision, line of sight, walking routes |
+| `shared/cook.js`, `robot.js` | The brain that plays the game by itself; Chef Bot, who uses it |
+| `shared/levels.js` | The levels: map, guests, menu, timing, star goals, lessons |
+| `shared/world.js` | The maps and the shop as data, collision, line of sight, walking routes |
 | `server.js` | Serves `dist/` and runs the authoritative co-op rooms (WebSocket) |
 | `build.mjs`, `public/models.js` | Bundling, and packing all `.glb` files into one small download |
 | `public/main.js`, `game.js`, `input.js`, `audio.js` | Menus, lessons and HUD, online client with movement prediction, controls, synthesised sound |
@@ -222,7 +274,9 @@ One to four chefs, each with a colour, a face and a ring of their own.
 | `public/view.js` | Characters, items, labels, camera and effects for one snapshot. No game rules |
 | `public/twists.js` | How the surprises look: darkness, disco floor, the sea, floating, raccoon and cupid |
 | `public/puppet.js`, `larder.js`, `wares.js` | Character poses, written in code and blended; what food, plates and the things from the shop look like |
-| `public/diner.js`, `surfaces.js`, `neon.js`, `fx.js` | The set, painted textures and materials, the logo lettering, particles and post effects |
+| `public/butcher.js`, `rides.js`, `zap.js` | What the hook and the rides do to a guest, and the close look at it |
+| `public/diner.js`, `castle.js`, `fair.js`, `machines.js`, `shapes.js` | The set of each place, the big machines, and the simple shapes they are made of |
+| `public/surfaces.js`, `neon.js`, `fx.js` | Painted textures and materials, the logo lettering, particles and post effects |
 | `tests/` | `*.test.js` run side by side; `bot.js` plays whole shifts, `kit.js` holds helpers |
 
 The rules started as a copy of `scripts/*.gd` and have moved on since: the Godot build still has the old recipes.
@@ -265,6 +319,10 @@ From the master brief, Section 8, and Sections 9.1 and 9.4 as approved by the ow
   Octo-folk leave two puddles and no evidence item.
 - **Couples and rude guests:** a guest whose date is gone for about 20 s goes looking, once. Spitters leave puddles that
   slow chefs, shovers knock them over. Rude guests are never on the same level as the police.
+- **Health inspector** (`shared/inspector.js`, every level but the first). A guest who sees food on the floor may call one. After a
+  warning of 10 s they walk through every room with a clipboard, except the cellar. Food in their cone drains the star bar, up to half a
+  star per piece within 3 s and one star per visit; picking it up stops it, serving fills the bar again. Money for the shop is never
+  touched. If they see a body, goo or a lost hat they run and call the police. They come twice per shift at most.
 - **Shop and paper (8.6):** see "Between two shifts". The laundry chute is part of the beach map instead of a shop item.
 - A tossed item stuns a fleeing witness for 2 s.
 
