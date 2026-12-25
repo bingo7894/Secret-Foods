@@ -158,6 +158,40 @@ const SFX = {
     air(t + 0.38, 0.5, 0.5, { f: 1100, to: 130, q: 0.5, wet: 0.4 });
     for (let i = 0; i < 12; i++) air(t + 0.55 + Math.random() * 0.75, 0.022, 0.05 + Math.random() * 0.16, { f: 3200 + Math.random() * 4200, q: 2.4 });
   },
+  suck() { // a pump that is far too strong, wet lips on steel, and somebody who tries to say something
+    const t = now(), d = 0.58;
+    osc(58, t, d, 0.3, { type: 'sawtooth', to: 74, attack: 0.05 });
+    osc(117, t, d, 0.1, { type: 'square', to: 149, attack: 0.05 });
+    air(t, d, 0.42, { f: 380, to: 1500, q: 3.2, attack: 0.22 });
+    air(t + 0.1, 0.42, 0.16, { f: 5200, to: 6800, q: 1, attack: 0.1 });
+    for (let i = 0; i < 6; i++) { const f = 190 + Math.random() * 210; osc(f, t + 0.05 + i * 0.085, 0.07, 0.17, { to: f * 2.1, attack: 0.012 }); } // slurp
+    const m = 250 + Math.random() * 50;
+    [1, 1.24, 0.92].forEach((k, i) => osc(m * k, t + 0.06 + i * 0.16, 0.17, 0.12, { type: 'triangle', to: m * k * 0.86, attack: 0.03, wet: 0.4 })); // mmmh!
+  },
+  stretch() { // rubber that was never meant to go this far. One strand after the other gives up
+    const t = now(), d = 0.58, f = 150 + Math.random() * 40;
+    for (let i = 0; i < 17; i++) { const k = i / 16; osc(f * (1 + 1.5 * k), t + d * k ** 0.9, 0.035, 0.1 + 0.12 * k, { type: 'sawtooth', to: f * (1.35 + 1.7 * k) }); }
+    air(t, d, 0.2, { f: 700, to: 2600, q: 5, attack: 0.3 });
+    osc(66, t, d, 0.24, { type: 'sawtooth', to: 104, attack: 0.05 });
+    for (const k of [0.24, 0.47]) { const s = t + k + Math.random() * 0.06, g = 520 + Math.random() * 500; osc(g, s, 0.12, 0.26, { type: 'triangle', to: g * 0.32 }); air(s, 0.03, 0.32, { f: 2400, to: 900 }); } // twang
+    osc(560, t + 0.04, 0.5, 0.075, { type: 'triangle', to: 930, attack: 0.16, wet: 0.7 }); // the voice goes up and up
+  },
+  peel() { // a whip, a pop, everything lands somewhere, and then it is very quiet
+    const t = now();
+    air(t, 0.09, 0.8, { f: 1300, to: 6200, q: 1.2, attack: 0.02 });
+    osc(980, t + 0.05, 0.12, 0.5, { type: 'triangle', to: 90 });
+    osc(150, t + 0.08, 0.26, 0.95, { to: 38 });
+    air(t + 0.08, 0.05, 0.9, { f: 3000, q: 0.4 });
+    for (let i = 0; i < 9; i++) { const s = t + 0.16 + Math.random() * 0.42, f = 170 + Math.random() * 330; osc(f, s, 0.08, 0.26, { to: f * 0.38 }); air(s, 0.04, 0.18, { f: 1100, to: 420, q: 1.6 }); } // splat, splat
+    for (let i = 0; i < 4; i++) osc(1250 - i * 90, t + 1.0 + i * 0.42 + Math.random() * 0.1, 0.07, 0.11, { to: 2300, attack: 0.01, wet: 0.7 }); // drip
+    for (const [f, v] of [[1245, 0.05], [1319, 0.05], [1480, 0.03]]) osc(f, t + 0.42, 1.7, v, { type: 'sawtooth', to: f * 1.015, attack: 0.16, wet: 0.9 });
+  },
+  honk() { // a rubber horn, an engine with a cough, and two bars of a very cheap brass band
+    const t = now(), up = Math.random() < 0.5 ? 1 : 1.12;
+    for (const [d, f] of [[0, 392], [0.17, 311]]) { osc(f * up, t + d, 0.14, 0.17, { type: 'sawtooth', to: f * up * 0.93, attack: 0.012, wet: 0.2 }); osc(f * up * 2.02, t + d, 0.12, 0.07, { type: 'square', to: f * up * 1.86, attack: 0.012 }); }
+    for (let i = 0; i < 12; i++) osc(66 + Math.random() * 14, t + i * 0.12, 0.06, 0.16, { type: 'sawtooth', to: 42 });
+    [[131, 0.42], [330, 0.6], [392, 0.6], [330, 0.78], [98, 0.96], [294, 1.14], [349, 1.14], [294, 1.32]].forEach(([f, d]) => osc(f, t + d, 0.12, f < 200 ? 0.2 : 0.055, { type: f < 200 ? 'triangle' : 'square', attack: 0.012, wet: 0.25 }));
+  },
   shove() { const t = now(); osc(210, t, 0.16, 0.7, { to: 70 }); air(t, 0.08, 0.4, { f: 1500 }); notes([784, 622, 494], 0.07, 0.12, 0.14, { type: 'square' }); },
   // ---- the surprises of each level
   warn() { notes([587, 554, 587, 554], 0.13, 0.16, 0.14, { type: 'triangle', wet: 0.4 }); },

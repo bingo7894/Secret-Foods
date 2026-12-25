@@ -16,10 +16,11 @@
 //   move(parts, o, look)  turn those meshes. Also called while nobody is there
 //   lever                 { x, z, r }: where the chef is drawn while they work the lever, seen from the middle
 //   prepare(kind, sp)     measure and build what all victims of one species share, once (called ahead, while the opening card is up)
+//   dress(pup, sp, view)  what a happy guest gets to wear, hung on their bones. Returns it, so that it can be taken off again. May be missing
 //   enjoy(pup, o, sp)     the pose of a happy guest. Returns how quickly to get there, like all poses in puppet.js
 //   pose(pup, o, look)    the pose of whoever is strapped in
 //   Look                  class (pup, sp, view): everything that a victim gets on top of that. set(o) after every pose, dispose()
-//   shot(o), light(o)     camera and lights of the close look, see Lens in butcher.js
+//   shot(o), light(o)     camera and lights of the close look, see Lens in butcher.js. A shot can be `alone`: without the chef
 //   room()                what is behind the ride in it, without the ride
 //   splat(o)              0 to 1: how much has landed on the glass
 //   fx(o, w)              particles: w = { x, z, emit, shake, chance }, positions are up to the act
@@ -31,11 +32,12 @@ import { PLATE, isPlate, partsOf, rideOf, sourceOf } from '../shared/food.js';
 import { RIDES } from '../shared/rides.js';
 import { seatOf } from '../shared/world.js';
 import { chair } from './zap.js';
+import { facial } from './facial.js';
 import { murk } from './butcher.js';
 import { Puppet } from './puppet.js';
 import { merge } from './surfaces.js';
 
-export const ACTS = { chair };
+export const ACTS = { chair, facial };
 
 const clamp = (v, a = 0, b = 1) => Math.min(Math.max(v, a), b);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -52,6 +54,7 @@ export class Rides {
   constructor(view) {
     this.view = view;
     this.seats = []; // for every station that is a ride: { id, sp, cut, done, over, rider, o }
+    this.dressed = new Map(); // guests in clothes that belong to a ride: puppet -> { all, T }
     this.ready = {}; // one victim for each ride that was prepared: as long as it is there, so are its shaders
   }
   /** Small steps that build everything for the rides of a map ahead of time, once. */
@@ -73,7 +76,7 @@ export class Rides {
   }
   /** What is behind a ride in the close look, with a copy of the ride itself. */
   room(id) { return this.view.lens.room(id, () => merge([ACTS[id].room(), ACTS[id].model()])); }
-  clear() { this.seats = []; }
+  clear() { this.seats = []; this.dressed.clear(); }
 
   /** Somebody who is strapped in. `cut`: what other rides did to them before. */
   victim(act, sp, cut) {
@@ -90,6 +93,7 @@ export class Rides {
     put(view.diner.model(`ride_${id}`));
     act.move(moving, { T: 1.2, dt: 0, calm: true, on: false, sp, t: 0, k: 0, time: 1, done: false, since: 0, left: 0, over: 0, rider: 1, hit: () => false }, null);
     const pup = new Puppet(view.kinds.guest[sp]);
+    act.dress?.(pup, sp, view);
     act.enjoy(pup, { T: 1.2, calm: true }, sp);
     pup.settle(1);
     pup.mesh.position.set(...seatOf(id));
@@ -104,6 +108,7 @@ export class Rides {
   sync(a, b, t, dt, chance) {
     const { view } = this, { map, diner, fx, time: T } = view;
     if (!map.rides.length) return;
+    for (const [pup, w] of this.dressed) if (w.T !== T) { w.all.removeFromParent(); this.dressed.delete(pup); } // got off
     let drain = 0, lit = null;
     map.stations.forEach((def, n) => {
       const act = ACTS[def.kind];
@@ -144,8 +149,13 @@ export class Rides {
     if (lit) { diner.lamp.color.set(lit.act.glow); diner.lamp.position.set(lit.def.x, 2.1, lit.def.z + 0.5); }
   }
 
-  /** The pose of a guest on the ride `id`. */
-  enjoy(pup, id, c, T) { return ACTS[id].enjoy(pup, { T, calm: calm.matches }, c.sp); }
+  /** The pose of a guest on the ride `id`, in the clothes they get there. */
+  enjoy(pup, id, c, T) {
+    const act = ACTS[id], { dressed } = this;
+    if (act.dress && !dressed.has(pup)) dressed.set(pup, { all: act.dress(pup, c.sp, this.view) });
+    if (act.dress) dressed.get(pup).T = T;
+    return act.enjoy(pup, { T, calm: calm.matches }, c.sp);
+  }
   /** Where a chef is drawn who works at station n, or null. */
   hands(n) {
     const def = this.view.map.stations[n], act = ACTS[def?.kind], o = this.seats[n]?.o;
@@ -165,9 +175,10 @@ export class Rides {
     const { view } = this, def = view.map.stations[n], act = ACTS[def.kind], { o, id } = this.seats[n] || {}, g = id && view.ents.get(`u${id}`)?.obj;
     if (!g || !o?.on) return null;
     this.room(def.kind);
+    const shot = act.shot(o);
     return {
-      key: def.kind, at: { x: def.x, y: 0, z: def.z }, list: [g, chef, ...Object.values(view.diner.rides[def.kind]), view.fx.points],
-      shot: act.shot(o), light: act.light(o, view.diner.lamp.visible), share: o.k, splat: act.splat(o), goo: murk(o.sp, 0.46),
+      key: def.kind, at: { x: def.x, y: 0, z: def.z }, list: [g, !shot.alone && chef, ...Object.values(view.diner.rides[def.kind]), view.fx.points],
+      shot, light: act.light(o, view.diner.lamp.visible), share: o.k, splat: act.splat(o), goo: murk(o.sp, 0.46),
     };
   }
 }

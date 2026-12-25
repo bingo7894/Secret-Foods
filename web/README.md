@@ -62,6 +62,7 @@ next pad that presses a button takes over.
 | Ink Noodles | what is inside an octo, tomato, carrot | $150 |
 | Thunder Thighs | crispy thigh of anybody, lettuce, carrot | $115 |
 | CEO Burger | bun, grilled chicken, carrot | $100 |
+| Crispy Face | grilled face of anybody, lettuce, tomato | $120 |
 | Officer Special | grilled officer; nobody orders it, everybody takes it | $90 |
 
 Vegetables: crate, chop board (stay there), plate. Meat: processor, chop board, grill, plate. A plate can be carried to the
@@ -85,6 +86,10 @@ blood: what comes out has the colour of the species.
 - **The massage chair** (level 14, `shared/rides.js`, `public/zap.js`). A ride: guests leave the table for a free massage, or a body is
   strapped in. One pull at the lever and it runs by itself for a few seconds. Then both thighs come off, done and crispy, and the
   rest falls to ash. The meat may be from anybody, so any guest will do.
+
+- **The free facial** (level 15, `public/facial.js`, `public/skin.js`). The mask comes down on whoever sits in the booth and takes the
+  whole face along. The face goes on the grill. The rest never wakes up, but every guest who sees it screams: hide it, grind it, or give
+  it a ride in the massage chair.
 
 **To add a ride:** an entry in `RIDES` in `shared/rides.js` (time, item, pieces, what is left, words, sounds), the station in `KINDS` in
 `shared/world.js`, the dish in `shared/food.js`, and an act in `public/rides.js`: its moving parts, and what it does to the body at every
@@ -110,6 +115,7 @@ Every level has a surprise of its own. A banner announces it three seconds ahead
 | 12, 13 | The king's feast, 20 s, twice | every salad order becomes a Rainbow Salad and pays x1.5 |
 | 13 | Castle ghost, 16 s, three times | floats from guest to guest; whoever it says BOO to is petrified for 5 s |
 | 14 | Fireworks, 9 s, three times | all guests look up and see nothing down here. Police and inspector are on duty |
+| 15 | Clown parade, 12 s, three times | all guests stop and stare at the car in the street; somebody at a table can be knocked out behind their backs |
 
 **Dares:** two small goals per level plus a hidden golden duck. Each pays $100 into the savings the first time, if the shift is not
 raided. They are on the opening card, as three marks under the takings, on the pause panel, and on the level board.
@@ -181,7 +187,7 @@ was too little for a star.
 
 ## Levels
 
-Fourteen levels in five places replace the five nights. One star opens the next level, less means playing it again. Progress and finished lessons are
+Fifteen levels in five places replace the five nights. One star opens the next level, less means playing it again. Progress and finished lessons are
 kept in the browser (`localStorage`); `?levels=all` opens every level for testing. `RULES` in `public/progress.js` goes up
 when old results can no longer be compared: best cash and lessons then start over, stars stay.
 

@@ -29,6 +29,7 @@ import { pointedKnife } from './castle.js';
 import { chefBot, poseBot, rockets } from './machines.js';
 import { FILL, GOO, Gore, Guts, Lens, backdrop, gore, hookLight, hookShot, murk, splashes } from './butcher.js';
 import { Rides } from './rides.js';
+import { clownCar } from './fair.js';
 import { ashes } from './zap.js';
 
 /** One colour per chef: blue, coral, amber, green, and violet for the robot. The lighter ones are for name tags. */
@@ -147,6 +148,7 @@ export class View {
       this.sharpened = true;
       jobs.push(...this.kinds.body.flatMap((kind, sp) => (sp === CHICK && !this.cfg.mix.includes(sp) ? [] : [() => gore(kind, sp), () => this.stains(0, sp)])), ...[1, -1].map((side) => () => this.hookRoom(side)));
     }
+    if (this.cfg.twists?.includes('parade')) jobs.push(() => clownCar());
     if (jobs.length) setTimeout(next, 400);
   }
 
@@ -1177,7 +1179,7 @@ export class View {
       party.hover(o, c.id, T);
       const spot = map.restroom.spots[c.at] || map.restroom.mid, facing = Math.sin(m.r) * spot.fx + Math.cos(m.r) * spot.fz > 0.6; // some look over their shoulder while they wash
       const inside = c.mv ? 'walk' : c.at === 0 ? 'pee' : facing ? 'wash' : 'look';
-      const pose = c.on ? 'ride' : c.stun ? 'stun' : c.scared ? 'fright' : b.twist?.boom > 0 && !panic ? 'cover' : event === 'disco' && !panic ? 'dance' : event === 'fireworks' && !panic && still && !(c.eat || c.wolf) ? 'gaze' : c.wolf && c.howl > 12.8 && !c.served && c.more ? 'howl' : shocked ? 'shock' : panic ? 'panic' : seated ? (c.eat ? 'eat' : 'sit') : c.st === S.IN_RESTROOM ? inside : c.st === S.IN_SMOKING ? 'smoke' : (c.st === S.LOOKING || c.st === S.CHECKING) && still ? 'look' : c.st === S.LEAVING && c.served ? 'happy' : 'walk';
+      const pose = c.on ? 'ride' : c.stun ? 'stun' : c.scared ? 'fright' : b.twist?.boom > 0 && !panic ? 'cover' : event === 'disco' && !panic ? 'dance' : event === 'fireworks' && !panic && still && !(c.eat || c.wolf) ? 'gaze' : event === 'parade' && still && !c.wolf && !panic && c.st !== S.LEAVING ? 'stare' : c.wolf && c.howl > 12.8 && !c.served && c.more ? 'howl' : shocked ? 'shock' : panic ? 'panic' : seated ? (c.eat ? 'eat' : 'sit') : c.st === S.IN_RESTROOM ? inside : c.st === S.IN_SMOKING ? 'smoke' : (c.st === S.LOOKING || c.st === S.CHECKING) && still ? 'look' : c.st === S.LEAVING && c.served ? 'happy' : 'walk';
       const rate = c.on ? this.rides.enjoy(u.pup, c.on, c, T) : poseGuest(u.pup, { sp: c.sp, phase: u.phase, go: u.go, T, pose, seated, hurry: seated && !c.served ? 1 - c.left / c.max : 0, huh: c.huh, no: c.no, urge: c.urge && !c.eat, mad: !!c.rude || (c.wolf && !c.served), phone: c.phone });
       if (u.hat || u.fur) u.pup.show('Top', 0); // their own hat makes room
       if (c.wolf) {
@@ -1188,7 +1190,7 @@ export class View {
       }
       u.pup.settle(dt, rate);
       // At a table the body turns half towards the camera so the face shows; the vision cone stays true.
-      u.turn = lerp(u.turn || 0, seated ? -Math.sign(Math.sin(m.r)) * 0.85 : 0, Math.min(1, dt * 8));
+      u.turn = lerp(u.turn || 0, seated && event !== 'parade' ? -Math.sign(Math.sin(m.r)) * 0.85 : 0, Math.min(1, dt * 8)); // the parade is where the camera is
       u.pup.mesh.rotation.y = u.turn;
       const see = c.st !== S.LEAVING && !c.stun && c.see > 0;
       u.fan.visible = see && !this.quiet;
@@ -1212,8 +1214,9 @@ export class View {
         if (chance(9)) fx.emit({ ...f, y: 1.05, spread: 0.12, vel: 0.9, up: 1.2, g: 7, life: 0.45, size: 0.09, color: ['#bfeaff', '#ffffff'], alpha: 0.9 });
       } else if (pose === 'pee' && chance(1.3)) fx.emit({ x: m.x - spot.fz * 0.3, y: 1.75, z: m.z + spot.fx * 0.3, up: 0.45, vel: 0.12, life: 1.1, size: 0.2, kind: STAR, color: ['#ffffff', '#ffe9a0'] }); // whistles
       if (c.eat && c.table >= 0) { // the meal in front of them gets smaller with every bite
-        const t = map.tables[c.table], q = this.ent(`d${c.id}`, () => this.makeItem(PLATE + RECIPES[c.dish].parts)), left = clamp(1 - q.userData.age / 7);
-        q.position.set(t.x + Math.sign(m.x - t.x) * 0.16, 0.6, t.z + 0.04);
+        const t = map.tables[c.table], q = this.ent(`d${c.id}`, () => this.makeItem(PLATE + RECIPES[c.dish].parts)), left = clamp(1 - q.userData.age / 7), side = Math.sign(m.x - t.x), looks = c.dish === 'crispy'; // a face stands across the table and looks at them
+        q.position.set(t.x + side * (looks ? -0.2 : 0.16), 0.6, t.z + (looks ? 0.1 : 0.04));
+        if (looks) q.rotation.y = side * 0.85;
         q.scale.setScalar(0.75 + 0.35 * left);
         if (chance(5)) fx.emit({ x: q.position.x, y: 0.85, z: t.z, spread: 0.1, vel: 0.7, up: 1.3, g: 6, life: 0.4, size: 0.08, color: ['#ffd9a0', '#8fe05a', '#ffb26b'] });
       }
@@ -1761,6 +1764,8 @@ export class View {
       case 'unzip': return held.length ? null : at('hook', 1.3);
       case 'zap': return dragging || star?.on ? at('chair', 2.3) : body ? pt(body) : pt(star, 2.1);
       case 'legs': return held.some(partOf) ? at('plate') : loose(partOf) || at('chair', 2.3);
+      case 'peel': return dragging || star?.on ? at('facial', 2.3) : body ? pt(body) : pt(star, 2.1);
+      case 'skin': return held.includes(K.FACE) || all('grill').some((o) => o.k === K.FACE) ? pt((all('grill').find((o) => o.k === K.FACE) || all('grill').find((o) => o.k < 0) || all('grill')[0]).q) : loose((k) => k === K.FACE) || at('facial', 2.3);
       case 'belt': return body && map.onBelt(body) ? null : bring({ x: map.belt.x0 + 1.6, z: (map.belt.z0 + map.belt.z1) / 2, h: 0.9 });
       case 'soda': return held.includes(K.SODA) ? pt(star, 2.1) : at('soda');
       case 'radio': return pt(map.radio, 1.3);

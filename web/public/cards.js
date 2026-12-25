@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { K, BOAR, CHICK, DEER, OCTO, P, PLATE, RECIPES } from '../shared/sim.js';
 import { part, uber } from './surfaces.js';
 import { bolt, hookPost } from './castle.js';
-import { burst } from './fair.js';
+import { burst, clownCar } from './fair.js';
 import { Gore, Guts } from './butcher.js';
 import { poseBot } from './machines.js';
 import { Puppet, poseChef, poseCop, poseCupid, poseGuest, poseHang, poseInspector, poseOut, poseRaccoon } from './puppet.js';
@@ -46,6 +46,9 @@ export const NEWS = {
   chair: ['The massage chair', 'Guests love it and shut their eyes. Pull the lever and they are fried to the bone. Nobody wakes up from that.'],
   thighs: ['Thunder Thighs', 'Two crispy thighs come off the chair, ready for the plate. Any guest will do. Mop up the ash that is left.'],
   fireworks: ['Surprise: fireworks', 'All guests look up for nine seconds and see nothing else. The police and the inspector still look at you.'],
+  facial: ['The free facial', 'Under the cucumbers nobody sees a thing. Pull the lever, and the mask keeps the face. The rest never wakes up: hide it!'],
+  crispy: ['Crispy Face', 'Take the face to the grill until it is golden, then add lettuce and tomato. It looks at whoever eats it.'],
+  parade: ['Surprise: the clown parade', 'All guests turn to the street and stare. Strike behind their backs, even at a table! Officers do not care for clowns.'],
   streak: ['Happy streak', 'From the third happy guest in a row every meal pays extra. A slow order or a scream ends it. Nobody takes a dish they did not order.'],
   blackout: ['Surprise: blackout', 'The lights go out twice. Guests see almost nothing then, so you can even knock out somebody at a table.'],
   happy: ['Surprise: happy hour', 'Every dish pays half as much again, guests pour in, and the soda machine is filled up. Have plates ready!'],
@@ -100,6 +103,9 @@ function scenes(view) {
     chick: () => [[guest(CHICK, 'walk', { phone: 1, loud: true, go: 0.5 }), -0.3, 0, 0, 0.35, 1], [item(PLATE + RECIPES.ceo.parts), 0.72, 0, 0.5, 0, 1.7]],
     hotline: () => [[guest(CHICK, 'shock', { phone: 2 }), -0.42, 0, 0.1, 0.3, 0.95], [posed(kinds.cop[0], poseCop, { call: 0 }), 0.62, 0, -0.35, -0.35, 0.9]],
     takeover: () => [[item(K.CASE), 0, 0, 0, 0.45, 1]],
+    facial: () => [[view.rides.portrait('facial', BOAR), 0, 0, 0, 0.4, 1]],
+    crispy: () => [[item(PLATE + RECIPES.crispy.parts), 0, 0, 0, 0.3, 1]],
+    parade: () => { const { car, wheels, at: x, gangs } = clownCar(), turn = -0.35, s = 1.05; return [[car, 0, 0, 0, turn, s], ...wheels.map((g, i) => [g, x[i] * Math.cos(turn) * s, 0.175 * s, -x[i] * Math.sin(turn) * s, turn, s]), ...gangs.map((g) => [g, 0, 0, 0, turn, s])]; },
     nosy: () => [[guest(DEER, 'look'), 0.35, 0, 0, 0.3, 1], [view.gooGeo, -0.75, 0, 0.6, 0.6, 0.7, 0, '#b54cff']],
     warn: () => [[guest(BOAR, 'panic', { go: 1 }), -0.5, 0, 0, 0.7, 0.95], [guest(OCTO, 'shock'), 0.6, 0, 0.1, -0.4, 0.95]],
     streak: () => [[salad, -0.95, 0, 0, 0.3, 1], [salad, 0, 0.32, 0, 0.3, 1.25], [salad, 1.1, 0.72, 0, 0.3, 1.5], [view.heartGeo, -0.95, 0.85, 0, 0, 0.9, 0, '#ff9d00'], [view.heartGeo, 0, 1.35, 0, 0, 1.2, 0, '#ff7a1c'], [view.heartGeo, 1.1, 1.95, 0, 0, 1.5, 0, '#ff4a3d']],

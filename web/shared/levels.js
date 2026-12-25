@@ -70,6 +70,9 @@ export const LEVELS = [
   { name: 'Shock Therapy', world: 4, map: 'fair', tables: 4, has: ['stall', 'dumpster', 'soda', 'sign', 'chair', ...PRO], mix: [BOAR, DEER, OCTO], menu: [...ALL, 'thighs'], meats: 2, hungry: true, police: 1, prep: 30, max: 5, crowd: [1.8, 3.6], brains: 2, spawn: 7.5, patience: 74, escape: 35, notice: 1.25, lull: 10, time: 200, stars: [280, 620, 1100],
     news: ['chair', 'thighs', 'fireworks'], lessons: ['zap', 'legs'],
     twists: ['fireworks'], dares: [{ text: 'Give 3 guests the special massage', key: 'fried', need: 3 }, { text: 'Get rid of a guest during the fireworks', key: 'rocket', need: 1 }] },
+  { name: 'Face Value', world: 4, map: 'fair', tables: 5, has: ['stall', 'dumpster', 'soda', 'sign', 'chair', 'facial', ...PRO], mix: [DEER, BOAR, OCTO], menu: [...ALL, 'thighs', 'crispy'], meats: 2, hungry: true, police: 1, prep: 30, max: 6, crowd: [2.0, 3.9], brains: 3, spawn: 7, patience: 72, escape: 40, notice: 1.1, lull: 9, time: 205, stars: [290, 630, 1110],
+    news: ['facial', 'crispy', 'parade'], lessons: ['peel', 'skin'],
+    twists: ['parade'], dares: [{ text: 'Take the faces of 3 guests', key: 'peeled', need: 3 }, { text: 'Snatch a guest from a table during the parade', key: 'parade', need: 1 }] },
 ];
 
 export const clampLevel = (n) => Math.min(Math.max(Math.trunc(n) || 1, 1), LEVELS.length);

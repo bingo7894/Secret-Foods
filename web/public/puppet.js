@@ -457,6 +457,18 @@ function guestPose(p, o) {
       p.show('Open', 0.75);
       p.brows(-1.3);
       break;
+    case 'stare': { // clowns! They cannot look away, and every now and then somebody points
+      if (o.seated) sit(p, sp);
+      const there = Math.max(0, Math.sin(t * 0.9 + 1)) ** 0.5, shiver = Math.sin(T * 31) * 0.03;
+      p.turn('ArmR', o.seated ? -1.05 - 0.5 * there : -0.3 - 1.35 * there, 0, 0.18);
+      p.turn('ArmL', o.seated ? -1.05 : -0.25, 0, -0.15);
+      p.turn('Body', 0.08);
+      p.turn('Head', -0.06, Math.sin(t * 0.7) * 0.08, shiver);
+      p.show('Eyes', 1.22);
+      p.show('Open', 1.15);
+      p.brows(-1.7);
+      break;
+    }
     case 'fright': // petrified: stares, and shakes from head to toe
       if (o.seated) sit(p, sp);
       p.arms(-1.7 + Math.sin(T * 46) * 0.06, 0.62);

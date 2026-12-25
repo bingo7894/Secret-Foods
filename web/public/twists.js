@@ -1,11 +1,12 @@
 // How the surprises look: darkness, disco lights, the tide, floating, and the visitors. The rules are in shared/twists.js.
 import * as THREE from 'three';
-import { ROCKET_EVERY, TWISTS } from '../shared/twists.js';
+import { HONK_EVERY, ROCKET_EVERY, TWISTS, paradeAt } from '../shared/twists.js';
 import { S } from '../shared/util.js';
 import { Puppet, carve, poseCupid, poseRaccoon } from './puppet.js';
 import { BUBBLE, GLOW, STAR } from './fx.js';
 import { disguise } from './wares.js';
 import { ghostShape } from './castle.js';
+import { clownCar } from './fair.js';
 import { uber } from './surfaces.js';
 
 const clamp = (v, a = 0, b = 1) => Math.min(Math.max(v, a), b);
@@ -194,6 +195,7 @@ export class Party {
 
     this.sea.visible = this.duck.visible = false;
     if (map.stands) return;
+    this.parade(id === 'parade' && !this.view.quiet && !this.view.falling ? paradeAt(map, tw) : null, tw, T, dt, still);
     // The sea licks at the door first, then rolls in, and is gone a second before the end.
     const { z0, z1 } = map.rooms.dining, wave = id === 'tide' ? Math.min(clamp((tw.max - tw.left) / 1.6), clamp(tw.left / 1.4)) : 0;
     this.sea.visible = id === 'tide' || soon === 'tide';
@@ -250,6 +252,30 @@ export class Party {
     for (let i = this.shots.length; i < 3; i++) this.sky.material.uniforms.uAt.value[i].z = 9;
     this.sky.material.uniforms.uA.value = still ? 0.45 : 1;
     return best * (still ? 0.3 : 1);
+  }
+
+  /** The clowns drive by. `at`: where the car is right now, null while there is none. */
+  parade(at, tw, T, dt, still) {
+    if (!at) { if (this.clowns) this.clowns.visible = false; return; }
+    const { fx, itemMat, scene } = this.view, w = still ? 0.3 : 1;
+    if (!this.clowns) {
+      const g = this.clowns = new THREE.Group(), { car, wheels, at: x, gangs } = clownCar(), put = (geo, dx = 0, y = 0) => { const m = new THREE.Mesh(geo, itemMat); m.position.set(dx, y, 0); m.castShadow = true; g.add(m); return m; };
+      Object.assign(g.userData, { car: put(car), wheels: wheels.map((q, i) => put(q, x[i], 0.175)), gangs: gangs.map((q) => put(q)) });
+      g.scale.setScalar(1.1);
+      g.visible = false;
+      scene.add(g);
+    }
+    const g = this.clowns, { car, wheels, gangs } = g.userData, x = g.visible ? lerp(g.position.x, at.x, 1 - Math.exp(-dt * 14)) : at.x, hop = Math.abs(Math.sin(T * 7.4)) * w;
+    for (const q of wheels) q.rotation.z -= (x - g.position.x) / 0.2;
+    g.visible = true;
+    g.position.set(x, 0.045 * hop, at.z);
+    g.rotation.set(0, 0.06 * Math.sin(T * 1.7), 0.035 * Math.sin(T * 7.4) * w);
+    car.scale.set(1 + 0.03 * hop, 1 - 0.05 * hop, 1 + 0.03 * hop);
+    gangs.forEach((q, i) => { const a = T * (6.1 + i * 0.9) + i * 2.1; q.position.y = (0.05 + 0.05 * Math.sin(a)) * w; q.rotation.set(0.05 * Math.sin(a * 0.7) * w, 0, 0.06 * Math.sin(a * 0.5 + i) * w); });
+    if (Math.random() < dt * 16) fx.emit({ x: x - 0.4 + Math.random() * 0.8, y: 1.9, z: at.z, vel: 1.1, up: 1.6, g: 3.4, drag: 0.8, life: 1.3, size: 0.17, kind: STAR, color: PARTY });
+    if (Math.random() < dt * 7) fx.emit({ x: x - 1.0, y: 0.25, z: at.z, vel: 0.2, up: 0.5, life: 0.8, size: 0.26, grow: 1, color: ['#ffffff', '#ffd1e6'], alpha: 0.6 });
+    const n = Math.floor((tw.max - tw.left) / HONK_EVERY);
+    if (n !== this.honks) { this.honks = n; if (n % 2 === 0) this.view.event({ t: 'p', x: x + 0.6, y: 2.0, z: at.z - 0.3, text: n % 4 ? 'HONK!' : 'HONK HONK!', c: '#ffd23f' }); }
   }
 
   /** The visitors that walk and fly: raccoon and cupid. Called while the characters are drawn. */
@@ -310,6 +336,7 @@ export class Party {
   reset() {
     this.dark = this.glitz = this.float = this.cheer = this.gloom = this.gold = this.night = 0;
     this.shots = [];
+    if (this.clowns) this.clowns.visible = false;
     this.warm(false);
   }
 }

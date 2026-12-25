@@ -58,6 +58,8 @@ const LESSONS = {
   unzip: `Nobody ever gets off a hook. Press {use} with empty hands and stay there: cut them open, then pull out everything. It makes a fine <b>Boar Hot Dog</b>!`,
   zap: `Your guest cannot resist a free massage. Follow them, and when they sit in the chair pull the lever with {use}.`,
   legs: `Extra crispy! Take off both thighs with {use}, they need no grill. The rest falls to ash: sweep it up with {knife}.`,
+  peel: `Cucumbers on the eyes, and they hum. When your guest sits in the beauty booth, pull the lever with {use}.`,
+  skin: `What a fresh face! Take it off the mask with {use} and grill it. The rest never wakes up, but it is still a body: hide it or grind it.`,
   belt: `Knock your guest out, drag the body onto the belt and let go with {use}. It rides to the kitchen.`,
 };
 const event = (id) => (s) => s.twist?.id === id;
@@ -73,6 +75,8 @@ const HINTS = [
   ['Zero gravity', event('zero'), 'Bodies weigh nothing and throws go further. The best time to drag somebody across the room!'],
   ['Thunderstorm', event('thunder'), 'With every clap of thunder all guests cover their eyes for two seconds. Raise the knife before, and let go when it roars.'],
   ['Fireworks', event('fireworks'), 'All guests look up and nobody sees what you do down here. The police and the inspector do, they are on duty.'],
+  ['Clowns!', event('parade'), 'All guests stare at the car. Strike the furthest one, even at a table!'],
+  ['Faceless', (s) => s.bodies.some((q) => q.cut?.includes('facial')), 'Nobody wakes up from that, but every guest who sees it will scream. Hide it, grind it, or give it a ride in the massage chair.'],
   ['The king\'s feast', event('feast'), 'All salad orders are now Rainbow Salads: lettuce, tomato and carrot. They pay half as much again.'],
   ['The ghost', event('ghost'), 'Whoever it says BOO to freezes for five seconds and sees nothing. Follow it, and strike when nobody else is looking.'],
   ['Food critic', (s) => s.customers.some((c) => c.vip && !c.served), 'The guest with the tall hat wants a Rainbow Salad, fast and correct. Keep everything clean around that table.'],
@@ -123,7 +127,7 @@ const say = (text) => { $('msg').textContent = text; };
 const SCREENS = ['pause', 'card', 'over', 'pick', 'crew', 'menu']; // the first one that is open lies on top
 const onTop = () => SCREENS.find((id) => !$(id).hidden);
 const playing = () => !!game && !onTop() && !view.falling;
-const RUMBLE = { bump: [0.35, 60], bonk: [0.9, 140], clang: [0.6, 90], shove: [0.7, 160], ouch: [0.9, 180], lever: [0.5, 80], zap: [0.6, 260], catch: [0.4, 60], thud: [0.3, 70], busted: [0.8, 400] };
+const RUMBLE = { bump: [0.35, 60], bonk: [0.9, 140], clang: [0.6, 90], shove: [0.7, 160], ouch: [0.9, 180], lever: [0.5, 80], zap: [0.6, 260], suck: [0.25, 180], stretch: [0.4, 220], peel: [0.9, 160], catch: [0.4, 60], thud: [0.3, 70], busted: [0.8, 400] };
 const calm = matchMedia('(prefers-reduced-motion:reduce)');
 function onEvent(e) {
   if (e.t === 's') { sfx(e.n); if (RUMBLE[e.n] && !calm.matches) rumble(...RUMBLE[e.n]); }
@@ -695,6 +699,7 @@ const EVENTS = {
   howler: ['Somebody feels odd', '', ''],
   thunder: ['Dark clouds', 'Thunderstorm!', 'Claps make them cover their eyes'], feast: ['The king raises his cup', 'Royal feast!', 'Rainbow Salad pays x1.5'], ghost: ['It is getting cold', 'The castle ghost!', 'BOO makes them freeze'],
   fireworks: ['Rockets are ready', 'Fireworks!', 'Everybody looks up'],
+  parade: ['Somebody is honking', 'Clown parade!', 'All eyes on the street'],
 };
 function banner(s) {
   const tw = s.state === 'active' && s.twist, [warn, name, text] = EVENTS[tw?.id] || [], on = !!tw && tw.soon <= 0;

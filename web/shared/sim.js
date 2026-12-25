@@ -15,7 +15,7 @@ import { CHEF_R, bump, press } from './crowd.js';
 import { callPolice, hitCop, policeSnapshot, strikeCop, updatePolice } from './police.js';
 import { inspectorSnapshot, tattle, updateInspector } from './inspector.js';
 import {
-  FEAST, WOLF_PLATES, arrivalPace, attend, breakStreak, chat, chatTarget, daresOf, feed, groundOf, guestPace, payFor, planTwists, running, sightOf, updateTwists, wakePace,
+  FEAST, WOLF_PLATES, arrivalPace, attend, breakStreak, chat, chatTarget, clowns, daresOf, feed, groundOf, guestPace, payFor, planTwists, running, sightOf, updateTwists, wakePace,
 } from './twists.js';
 import { newRaccoon, raccoonSnapshot, shoo } from './raccoon.js';
 import { RIDES, emptied, getOff, pull, relax, rideFree, sitDown, strap, updateRides } from './rides.js';
@@ -120,6 +120,8 @@ const LESSONS = {
   unzip: { done: (s) => s.tried.has('unzip') },
   zap: { guest: 'chair', sp: BOAR, done: (s) => s.tried.has('zap') },
   legs: { done: (s) => s.tried.has('legs') },
+  peel: { guest: 'facial', sp: DEER, done: (s) => s.tried.has('peel') },
+  skin: { done: (s) => s.tried.has('skin') && !s.allItems().some((i) => i.k === K.FACE) }, // well done, or burnt: raw no more
 };
 /** What a scripted guest says on the way to their break. */
 const breakLabel = (place) => RIDES[place]?.call || (place === 'smoke' ? 'Smoke Break...' : 'Restroom...');
@@ -414,7 +416,7 @@ export class Sim {
       gone: SPECIES.map(() => 0), rude: 0, date: 0, escaped: 0, woke: 0, slow: 0, wrong: 0, special: 0, dizzy: 0, clang: 0, cart: 0, bumped: 0,
       best: 0, peak: 0, panics: 0, hits: 0, dark: 0, happy: 0, sodas: 0, loot: 0, party: 0, radio: 0, chute: 0, washed: 0, loved: 0, couples: 0, critic: 0, floated: 0, wolf: 0, chats: 0, team: 0, duck: 0,
       cakes: 0, dressed: 0, lawyer: 0, bumps: 0, shots: 0, catches: 0, ouch: 0, fined: 0, horror: 0, spotless: 0,
-      hung: 0, links: 0, donuts: 0, storm: 0, feast: 0, boo: 0, fried: 0, rocket: 0, cases: 0, hotline: 0,
+      hung: 0, links: 0, donuts: 0, storm: 0, feast: 0, boo: 0, fried: 0, rocket: 0, cases: 0, hotline: 0, peeled: 0, parade: 0,
     };
     this.streak = 0; // happy guests in a row
     this.twist = null; // the surprise that is going on, see twists.js
@@ -679,7 +681,7 @@ export class Sim {
     if (c.st === S.SEATED && c.sat > 1.2 && L.guest !== 'seat' && (L.guest !== 'restroom' || !this.taken(c))) this.goBreak(c, L.guest, breakLabel(L.guest), SKY);
   }
   /** The scripted guest waits for the knife, however long that takes. */
-  holds(c) { return c.id === this.star && ['knife', 'hide', 'alley', 'chute', 'belt', 'hang', 'zap'].includes(this.lesson); }
+  holds(c) { return c.id === this.star && ['knife', 'hide', 'alley', 'chute', 'belt', 'hang', 'zap', 'peel'].includes(this.lesson); }
   /** No meat of this species is left and none is on its way. */
   wantedIn(sp) {
     return !this.bodies.length && !this.stations.some((s) => s.proc === sp) && !this.allItems().some(({ k }) => (!isFill(k) && speciesOf(k) === sp) || (isPlate(k) && (k - PLATE) & partOf(grilledOf(sp))));
@@ -886,7 +888,14 @@ export class Sim {
     if (c.shock > 0) { c.shock -= dt; c.mv = false; c.v = 0; if (c.shock <= 0 && c.st === S.PANIC) shout(this, c); return; }
     if (c.dial > 0 && hotline(this, c, dt)) { c.mv = false; c.v = 0; return; }
     if (c.sp === CHICK) deals(this, c, dt);
-    c.mv = c.way.length > 0;
+    const car = c.st === S.SEATED ? null : clowns(this, c);
+    if (car) { // stops on the spot and stares
+      c.v = 0;
+      c.r = lerpAngle(c.r, Math.atan2(car.x - c.x, car.z - c.z), Math.min(1, dt * 7));
+      c.fx = Math.sin(c.r);
+      c.fz = Math.cos(c.r);
+    }
+    c.mv = c.way.length > 0 && !car;
     if (c.mv) {
       this.stride(c, dt);
       if (!this.customers.includes(c)) return;
@@ -922,7 +931,7 @@ export class Sim {
       const odd = curious(this, c), jumpy = c.sp === DEER && c.st === S.IN_RESTROOM;
       if (c.on) { if (c.secluded <= 0) { relax(this, c); this.returnToSeat(c); } return; } // sits there with closed eyes
       if (jumpy) c.look += dt;
-      if (!c.mv && spot) { // the back to the room, unless something odd is going on. Jumpy guests check behind them now and then
+      if (!c.mv && spot && !car) { // the back to the room, unless something odd is going on. Jumpy guests check behind them now and then
         const back = jumpy && c.look % GLANCE_EVERY > GLANCE_EVERY - GLANCE ? Math.PI + Math.sin((c.look % GLANCE_EVERY) * 4) * 0.5 : 0;
         c.r = lerpAngle(c.r, odd ? Math.atan2(odd.x - c.x, odd.z - c.z) : Math.atan2(spot.fx, spot.fz) + back, Math.min(1, dt * 7));
         c.fx = Math.sin(c.r);
@@ -933,7 +942,7 @@ export class Sim {
         if (c.rude || c.id % 7 === 0) { this.popup(c, 1.7, 'NO TIME TO WASH HANDS!', '#C9E265'); c.secluded = 0; } else { c.at = 1; c.mv = true; this.walk(c, this.map.restroom.spots[1]); }
       }
       if (c.secluded <= 0) this.returnToSeat(c);
-    } else if (c.st === S.LOOKING) {
+    } else if (c.st === S.LOOKING && !car) {
       c.look -= dt;
       c.r = Math.sin(c.look * 2.6) * 1.9;
       c.fx = Math.sin(c.r);
@@ -1613,7 +1622,7 @@ export class Sim {
   /** Someone the knife could meet: on their feet and not just leaving. */
   prey(p, reach) {
     const { raid } = this;
-    return this.nearest(raid?.cop ? [...this.customers, raid.cop] : this.customers, p, reach, (x) => x.st !== S.LEAVING && (x.st !== S.SEATED || running(this.twist) === 'blackout') && !x.wolf && x.st !== 'leave');
+    return this.nearest(raid?.cop ? [...this.customers, raid.cop] : this.customers, p, reach, (x) => x.st !== S.LEAVING && (x.st !== S.SEATED || ['blackout', 'parade'].includes(running(this.twist))) && !x.wolf && x.st !== 'leave');
   }
 
   /** The knife key goes down. Next to a target it raises the knife, next to a mess it mops. */
@@ -1675,7 +1684,7 @@ export class Sim {
     if (c === this.raid?.cop) return strikeCop(this, p, c);
     this.removeCustomer(c);
     leaveGap(this, c, c.table);
-    if (c.st === S.SEATED) { Object.assign(c, this.approach(c)); this.tally.dark++; } // only in a blackout
+    if (c.st === S.SEATED) { Object.assign(c, this.approach(c)); this.tally[running(this.twist) === 'parade' ? 'parade' : 'dark']++; } // only in a blackout, or while everybody stares at the clowns
     getOff(this, c);
     this.knockOut(c);
   }

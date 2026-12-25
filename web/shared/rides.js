@@ -4,6 +4,8 @@
 //
 //   chair   a massage chair with far too much current. The lever sends it through whoever sits there, or through a body that
 //           was dragged there. Then two crispy thighs can be taken off. What is left falls to ash and has to be mopped up.
+//   facial  a beauty booth. The mask with the sweet smile comes down, holds on, and takes the whole face along when it goes. The
+//           face goes on the grill. The rest of them slides off, never wakes up and has to be hidden like any other body.
 //
 // Rules only: what a ride looks like, and what it does to people, is in public/rides.js and in one file for each of them.
 import { K } from './food.js';
@@ -17,12 +19,16 @@ const [GOLD, RED, SKY, ORANGE] = ['#FFD23F', '#FF5A4E', '#7AE0FF', '#FF9B3D'];
  * many `pieces` of it. `stay`: how long a guest sits there, `soon`: the same while somebody is waiting for their order.
  * `calm`: seconds of patience that a ride gives back. `call`: what a guest thinks on the way there. `end`: what becomes of them
  * once everything was taken off, see END. `words`: when it starts, when it is done, and at the end. `sounds`: the beat, and when
- * it is done. `tally`: what counts for the dares, `tried`: the lessons that are learned by pulling the lever and by emptying it.
+ * it is done; a third one takes over from the beat number `late`. `tally`: what counts for the dares, `tried`: the lessons that are learned by pulling the lever and by emptying it.
  */
 export const RIDES = {
   chair: {
     time: 3.4, beat: 0.55, item: K.THIGH, pieces: 2, stay: [8, 11], soon: [13, 17], calm: 10, call: 'Free massage!', end: 'ash',
     words: ['BZZZZZT!', 'DING! EXTRA CRISPY!', 'DUST TO DUST! SWEEP UP'], sounds: ['zap', 'ding'], tally: 'fried', tried: ['zap', 'legs'],
+  },
+  facial: {
+    time: 3.6, beat: 0.6, item: K.FACE, pieces: 1, stay: [8, 11], soon: [13, 17], calm: 10, call: 'Free facial!', end: 'body',
+    words: ['HOLD STILL!', 'WHAT A FRESH FACE!', 'NOW HIDE THE REST'], sounds: ['suck', 'peel', 'stretch'], late: 3, tally: 'peeled', tried: ['peel', 'skin'],
   },
 };
 export const ASH = 9; // a puddle of its own, where others have a species
@@ -96,7 +102,7 @@ export function updateRides(sim, dt) {
     if (!st.body || st.done) continue;
     const was = Math.floor(st.prog / R.beat);
     st.prog += dt;
-    if (st.prog < R.time) { if (Math.floor(st.prog / R.beat) !== was) sim.sfx(R.sounds[0]); continue; }
+    if (st.prog < R.time) { const n = Math.floor(st.prog / R.beat); if (n !== was) sim.sfx(R.sounds[n >= R.late ? 2 : 0]); continue; }
     Object.assign(st, { done: true, prog: 0, item: sim.makeItem(R.item), more: R.pieces - 1 });
     sim.sfx(R.sounds[1]);
     sim.popup(st, 2.3, R.words[1], GOLD);
